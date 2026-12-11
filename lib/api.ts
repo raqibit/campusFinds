@@ -515,10 +515,6 @@ export async function searchReports(input: {
   return request<{ data: ApiReport[]; meta: ApiPageMeta }>(`/reports?${query.toString()}`, { signal });
 }
 
-export async function listReports() {
-  return (await searchReports()).data;
-}
-
 export interface ManagedReport {
   id: string;
   type: ApiReport["type"];

@@ -23,5 +23,8 @@ jobs:
       - run: npm run typecheck
       - run: npm run server:build
       - run: npm test
+        env:
+          NODE_ENV: test
+          JWT_SECRET: campusfind-ci-test-only-signing-key
       - run: npm run build
       - run: npm run test:web

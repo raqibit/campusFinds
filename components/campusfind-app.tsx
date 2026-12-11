@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { AccountSettingsView } from "@/components/account-settings-view";
 import { AlertsView } from "@/components/alerts-view";
 import { AlertSettingsView } from "@/components/alert-settings-view";
 import { AuthSheet, type AuthReason } from "@/components/auth-sheet";
 import { CampusCardView } from "@/components/campus-card-view";
 import { CampusHeader, OnboardingScreen, SplashScreen, WelcomeScreen } from "@/components/campusfind-shell";
-import { AdminView } from "@/components/claim-review-view";
 import { ClaimStartView } from "@/components/claim-start-view";
 import ForumView from "@/components/forum-view";
 import { MyReportsView } from "@/components/my-reports-view";
@@ -20,10 +20,9 @@ import { SavedSearchesView } from "@/components/saved-searches-view";
 import type { ReportWatchInput } from "@/lib/api";
 import type { MatchFeedbackReason } from "@/server/src/config/match-feedback";
 import { ClaimView, HandoverView, MatchView, NoMatchView } from "@/components/recovery-views";
-import { CampusRoomsView, ChatView } from "@/components/chat-view";
 import { CreateView } from "@/components/report-create-view";
 import { ReportEditView } from "@/components/report-edit-view";
-import { BrowseView, DetailView, HomeView } from "@/components/report-views";
+import { BrowseView, DetailView } from "@/components/report-views";
 import { useNotifications } from "@/components/use-notifications";
 import { ConnectionStatus, useConnectionStatus } from "@/components/connection-status";
 import {
@@ -38,7 +37,6 @@ import {
   getMyProfile,
   listMyMatches,
   listMyReports,
-  listReports,
   logout,
   publishReport,
   readSession,
@@ -69,6 +67,32 @@ const ONBOARDING_KEY = "campusfind_mobile_onboarding_v1";
 
 const topLevelScreens: Screen[] = ["home", "reports", "cases", "forum", "profile"];
 
+function ViewLoading() {
+  return <p className="mobile-page workflow-note" role="status">Opening view…</p>;
+}
+
+function ViewUnavailable() {
+  return (
+    <section className="mobile-page">
+      <p className="workflow-note" role="status">This view couldn’t load. Try reloading when you’re connected.</p>
+      <button type="button" className="secondary-app-button" onClick={() => window.location.reload()}>Reload CampusFind</button>
+    </section>
+  );
+}
+
+const AdminView = dynamic(
+  () => import("@/components/claim-review-view").then(module => module.AdminView, () => ViewUnavailable),
+  { loading: ViewLoading },
+);
+const ChatView = dynamic(
+  () => import("@/components/chat-view").then(module => module.ChatView, () => ViewUnavailable),
+  { loading: ViewLoading },
+);
+const CampusRoomsView = dynamic(
+  () => import("@/components/chat-view").then(module => module.CampusRoomsView, () => ViewUnavailable),
+  { loading: ViewLoading },
+);
+
 export default function CampusFindApp() {
   const connection = useConnectionStatus();
   const connectionRevision = connection.revision;
@@ -81,9 +105,6 @@ export default function CampusFindApp() {
   const [profileEditorOrigin, setProfileEditorOrigin] = useState<"profile" | "settings" | "campus-card">("profile");
   const [caseAttention, setCaseAttention] = useState<{ accountId: string; needed: boolean }>();
   const [reports, setReports] = useState(apiConfigured ? [] : seedReports);
-  const [reportsLoading, setReportsLoading] = useState(apiConfigured);
-  const [reportsError, setReportsError] = useState("");
-  const [reportsAttempt, setReportsAttempt] = useState(0);
   const [browseSearch, setBrowseSearch] = useState("");
   const [browseCategory, setBrowseCategory] = useState<ItemCategory | "All">("All");
   const [browseType, setBrowseType] = useState<ReportType | "all">("all");
@@ -98,8 +119,6 @@ export default function CampusFindApp() {
   const [alertsOrigin, setAlertsOrigin] = useState<Screen>("reports");
   const [dismissBusy, setDismissBusy] = useState(false);
   const [matches, setMatches] = useState<ApiMatch[]>([]);
-  const [matchesLoadedFor, setMatchesLoadedFor] = useState<string | null>(null);
-  const [matchesError, setMatchesError] = useState("");
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
   const [claimTarget, setClaimTarget] = useState<ItemReport | null>(null);
   const [postingForClaim, setPostingForClaim] = useState(false);
@@ -112,7 +131,6 @@ export default function CampusFindApp() {
   const [forumThreadId, setForumThreadId] = useState<string | null>(null);
   const [forumProfileId, setForumProfileId] = useState<string | null>(null);
   const [studyGroupView, setStudyGroupView] = useState<{ mine: boolean; id?: string; origin: Screen }>({ mine: false, origin: "forum" });
-  const [forumCompose, setForumCompose] = useState(false);
   const notifications = useNotifications(session);
   const [selectedReport, setSelectedReport] = useState(seedReports[2]);
   const [detailOrigin, setDetailOrigin] = useState<"home" | "reports" | "my-reports">("home");
@@ -260,26 +278,6 @@ export default function CampusFindApp() {
   }, [showToast]);
 
   useEffect(() => {
-    if (!apiConfigured || screen !== "home") return;
-    let active = true;
-    void listReports().then((items) => {
-      if (active) { setReports(items.map(mapApiReport)); setReportsError(""); }
-    }).catch((issue) => {
-      if (!active) return;
-      setReportsError(issue instanceof Error ? issue.message : "Campus reports could not be loaded.");
-    }).finally(() => {
-      if (active) setReportsLoading(false);
-    });
-    return () => { active = false; };
-  }, [reportsAttempt, connectionRevision, screen]);
-
-  function retryReports() {
-    setReportsError("");
-    setReportsLoading(true);
-    setReportsAttempt((attempt) => attempt + 1);
-  }
-
-  useEffect(() => {
     const activeSession = session;
     if (!apiConfigured || !activeSession || activeSession.token === "campusfind-demo-session") return;
     const sessionToken = activeSession.token;
@@ -292,12 +290,10 @@ export default function CampusFindApp() {
         const items = await listMyMatches(sessionToken);
         if (!active) return;
         setMatches(items);
-        setMatchesError("");
         setActiveMatchId((current) => current ?? items[0]?._id ?? null);
-      } catch (issue) {
-        if (active) setMatchesError(issue instanceof Error ? issue.message : "Possible matches could not be loaded.");
+      } catch {
+        // Keep the current suggestions until the next refresh.
       } finally {
-        if (active) setMatchesLoadedFor(sessionToken);
         refreshing = false;
       }
     }
@@ -320,7 +316,6 @@ export default function CampusFindApp() {
     : reports.find((item) => item.id === featuredMatch.foundReportId) || reports[1] || seedReports[1];
   const matchScore = activeMatch?.score ?? featuredMatch.score;
   const matchFactors = activeMatch?.factors ?? featuredMatch.factors;
-  const matchesLoading = Boolean(apiConfigured && session && session.token !== "campusfind-demo-session" && matchesLoadedFor !== session.token);
   const hasMatch = Boolean(activeMatch || demoMode);
   const canClaim = demoMode || Boolean(session && activeMatch && reportOwnerId(activeMatch.lostReport) === session.user.id);
 
@@ -333,7 +328,6 @@ export default function CampusFindApp() {
     if (next !== "forum") {
       setForumThreadId(null);
       setForumProfileId(null);
-      setForumCompose(false);
     }
     if (window.location.search.includes("report=") || (next !== "forum" && window.location.search.includes("profile="))) {
       const url = new URL(window.location.href); url.searchParams.delete("report");
@@ -435,7 +429,6 @@ export default function CampusFindApp() {
     setCaseAttention(undefined);
     notifications.reset();
     setMatches([]);
-    setMatchesLoadedFor(null);
     setActiveMatchId(null);
   }
 
@@ -524,13 +517,6 @@ export default function CampusFindApp() {
     setEditingReportId(null);
     navigate("my-reports");
     showToast("Changes saved. Checking for possible matches.");
-  }
-
-  function startForumPost() {
-    setForumProfileId(null);
-    setForumThreadId(null);
-    setForumCompose(true);
-    navigate("forum");
   }
 
   function openClaimMatch(report: ItemReport) {
@@ -753,11 +739,7 @@ export default function CampusFindApp() {
         throw issue instanceof Error ? issue : new Error("The report could not be saved. Please try again.");
       }
       try {
-        const [remoteReports, remoteMatches] = await Promise.all([
-          listReports(),
-          listMyMatches(session.token),
-        ]);
-        setReports(remoteReports.map(mapApiReport));
+        const remoteMatches = await listMyMatches(session.token);
         setMatches(remoteMatches);
         setActiveMatchId(remoteMatches[0]?._id || null);
       } catch {
@@ -846,33 +828,12 @@ export default function CampusFindApp() {
           />
         {!authReason && <ConnectionStatus connection={connection} />}
         <div className="app-scroll" ref={scrollRef} data-browse-detail={browseDetail || undefined}>
-          {(screen === "home" || (screen === "detail" && detailOrigin === "home")) && (
-            <div hidden={screen !== "home"}><HomeView
-              session={session}
-              reports={reports}
-              reportsLoading={reportsLoading}
-              reportsError={reportsError}
-              onRetryReports={retryReports}
-              lostReport={lostReport}
-              foundReport={foundReport}
-              matchScore={matchScore}
-              hasMatch={hasMatch}
-              matchesLoading={matchesLoading}
-              matchesError={matchesError}
-              onOpenReport={openReport}
-              onBrowse={openBrowse}
-              onMatch={openMatch}
-              onCases={openCases}
-              onNewForumPost={startForumPost}
-              onReport={(type) => startCreateReport({ type, skipTypeStep: true })}
-            /></div>
-          )}
           {(screen === "reports" || (screen === "detail" && detailOrigin === "reports") || (screen === "saved-searches" && watchOrigin === "reports")) && (
             <div className="discover-pane" hidden={screen === "saved-searches"}><BrowseView key={browseViewKey} connectionRevision={connectionRevision} initialQuery={browseSearch} initialType={browseType} initialCategory={browseCategory} initialLandmark={browseLandmark} reports={reports} apiMode={apiConfigured} onOpen={openReport} onSavedSearches={apiConfigured ? draft => openSavedSearches("reports", draft) : undefined} onActivity={() => { setCaseReportId(undefined); navigate("cases"); }} needsAttention={Boolean(session && caseAttention?.accountId === accountId && caseAttention?.needed)} onReportLost={(prefill) => startCreateReport({ ...prefill, type: "lost", skipTypeStep: true })} /></div>
           )}
           {screen === "saved-searches" && session && <SavedSearchesView key={session.user.id} session={session} initialDraft={watchDraft}
             onBack={() => navigate(watchOrigin)} onOpen={watch => openBrowse(watch.q, watch.category, watch.type, watch.landmark)} showToast={showToast} />}
-          {screen === "forum" && <ForumView key={`${session?.user.id ?? "guest"}:${forumThreadId ?? ""}:${forumProfileId ?? ""}`} session={session} initialThreadId={forumThreadId} initialProfileId={forumProfileId} composeOnTopic={forumCompose} onComposeStart={() => setForumCompose(false)} onSignIn={() => { setProtectedDestination("forum"); setAuthReason("account"); }}
+          {screen === "forum" && <ForumView key={`${session?.user.id ?? "guest"}:${forumThreadId ?? ""}:${forumProfileId ?? ""}`} session={session} initialThreadId={forumThreadId} initialProfileId={forumProfileId} onSignIn={() => { setProtectedDestination("forum"); setAuthReason("account"); }}
             onRooms={() => requireAccount("chat-rooms", "account")} onStudyGroups={() => openStudyGroups(false)} onOpenGroup={id => openStudyGroups(false, id)} showToast={showToast} />}
           {screen === "chat-rooms" && session && <CampusRoomsView key={session.user.id} session={session} onBack={() => navigate("forum")} showToast={showToast} />}
           {screen === "study-groups" && session && <StudyGroupsView key={`${session.user.id}:${studyGroupView.id ?? ""}:${studyGroupView.mine}`} token={session.token} mine={studyGroupView.mine} initialId={studyGroupView.id}

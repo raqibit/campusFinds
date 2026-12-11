@@ -154,13 +154,11 @@ function ForumFlagDialog({ token, target, onClose, onSent }: {
 }
 
 export default function ForumView({
-  session, initialThreadId, initialProfileId, composeOnTopic, onComposeStart, onSignIn, onRooms, onStudyGroups, onOpenGroup, showToast,
+  session, initialThreadId, initialProfileId, onSignIn, onRooms, onStudyGroups, onOpenGroup, showToast,
 }: {
   session: ApiSession | null;
   initialThreadId?: string | null;
   initialProfileId?: string | null;
-  composeOnTopic: boolean;
-  onComposeStart: () => void;
   onSignIn: () => void;
   onRooms: () => void;
   onStudyGroups: () => void;
@@ -194,8 +192,7 @@ export default function ForumView({
   const forumHeading = useRef<HTMLHeadingElement>(null);
   const communityPage = useRef<HTMLElement>(null);
   const currentKey = `${filter ?? ""}/${page}/${revision}`;
-  const composerVisible = composeOpen || composeOnTopic;
-  const peopleVisible = Boolean(token !== undefined && communityView === "people" && !composeOnTopic);
+  const peopleVisible = token !== undefined && communityView === "people";
 
   useEffect(() => {
     if (token === undefined) return;
@@ -251,8 +248,8 @@ export default function ForumView({
   }, [readyThreadId]);
 
   useEffect(() => {
-    if (!selectedId && composerVisible && topics.length) composerTitle.current?.focus();
-  }, [selectedId, composerVisible, topics.length]);
+    if (!selectedId && composeOpen && topics.length) composerTitle.current?.focus();
+  }, [selectedId, composeOpen, topics.length]);
 
   function selectFilter(slug: TopicFilter) {
     setFilter(slug);
@@ -274,7 +271,6 @@ export default function ForumView({
   function closeComposer() {
     setFormError("");
     setComposeOpen(false);
-    onComposeStart();
   }
 
   function openThread(id: string) {
@@ -435,7 +431,7 @@ export default function ForumView({
               <button type="button" className="secondary-app-button" onClick={onStudyGroups}>Browse study group invites</button>
             </div>}
             {directory?.error && <p className="workflow-error" role="alert">{directory.error} <button className="forum-text-button" type="button" onClick={() => refresh(value => value + 1)}>Retry</button></p>}
-            {composerVisible && <form className="forum-compose-card" onSubmit={submitThread} aria-labelledby="forum-compose-title">
+            {composeOpen && <form className="forum-compose-card" onSubmit={submitThread} aria-labelledby="forum-compose-title">
               <h2 id="forum-compose-title">New discussion</h2>
               <div className="forum-field"><label htmlFor="forum-compose-topic">Topic</label><select id="forum-compose-topic" value={composeTopic} onChange={event => setComposeTopic(event.target.value)} required>
                 <option value="">{topics.length ? "Choose a topic" : "Topics unavailable"}</option>
@@ -467,7 +463,7 @@ export default function ForumView({
                 <span className="forum-topic-icon studies"><MessageCircle size={21} aria-hidden="true" /></span>
                 <h3>{page > 1 ? "No more discussions" : "Start the first discussion"}</h3>
                 {page === 1 && <p>Ask a question or invite other students to study.</p>}
-                {page === 1 && !composerVisible && <button type="button" className="secondary-app-button" onClick={openComposer}><Plus size={17} aria-hidden="true" />New discussion</button>}
+                {page === 1 && !composeOpen && <button type="button" className="secondary-app-button" onClick={openComposer}><Plus size={17} aria-hidden="true" />New discussion</button>}
               </div>}
             {!loading && !currentFeed?.error && <Pagination label="Discussion pages" page={page} pageCount={Math.min(500, Math.ceil(total / forumPageSize))} onPage={setPage} />}
           </section>
