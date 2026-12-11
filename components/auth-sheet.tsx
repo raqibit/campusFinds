@@ -1,0 +1,289 @@
+import { campusShortName, campusEmailDomain, campusName } from "@/lib/campus";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Apple, ArrowLeft, ArrowRight, BadgeCheck, Mail, ShieldCheck, X } from "lucide-react";
+import { apiConfigured, ApiRequestError, appleSignInEnabled, login, register, type ApiEmailRequestResult, type ApiSession } from "@/lib/api";
+import { CampusEmblem } from "@/components/campusfind-ui";
+import { ConnectionStatus, type useConnectionStatus } from "@/components/connection-status";
+
+type AuthMode = "options" | "signin" | "signup" | "verify" | "reset";
+
+export type AuthReason = "post" | "claim" | "account";
+
+
+type PendingEmailRegistration = { fullName: string; email: string; matricNumber?: string; password: string };
+
+export function AuthSheet({ connection, reason, onClose, onAuthenticated, onAppleSignIn, onResetRequest, onResetPassword, onResendVerification, onVerifyEmail }: {
+  reason: AuthReason;
+  connection: ReturnType<typeof useConnectionStatus>;
+  onClose: () => void;
+  onAuthenticated: (session: ApiSession) => Promise<void>;
+  onAppleSignIn: () => Promise<void>;
+  onResetRequest: (email: string) => Promise<ApiEmailRequestResult>;
+  onResetPassword: (input: { email: string; code: string; password: string }) => Promise<void>;
+  onResendVerification: (email: string) => Promise<ApiEmailRequestResult>;
+  onVerifyEmail: (input: { email: string; code: string; registration?: { fullName: string; matricNumber?: string; password: string } }) => Promise<void>;
+}) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeHandler = useRef(onClose);
+  const [mode, setMode] = useState<AuthMode>("options");
+  const [loading, setLoading] = useState(false);
+  const [slowRequest, setSlowRequest] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [localInbox, setLocalInbox] = useState(false);
+  const [verificationEmail, setVerificationEmail] = useState("");
+  const [pendingEmailRegistration, setPendingEmailRegistration] = useState<PendingEmailRegistration | null>(null);
+  const [signupEmail, setSignupEmail] = useState("");
+  const [resetCodeSent, setResetCodeSent] = useState(false);
+  const [resendAvailableAt, setResendAvailableAt] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!loading) return;
+    const timer = window.setTimeout(() => setSlowRequest(true), 1200);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
+
+  function handleFailure(issue: unknown, fallback: string) {
+    if (issue instanceof ApiRequestError && issue.code === "API_UNAVAILABLE") {
+      setError("Please submit again when you’re connected.");
+    } else {
+      setError(issue instanceof Error ? issue.message : fallback);
+    }
+  }
+
+  useEffect(() => {
+    closeHandler.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusable = () => Array.from(dialog.querySelectorAll<HTMLElement>(
+      ".auth-sheet button:not([disabled]), .auth-sheet a[href], .auth-sheet input:not([disabled]), .auth-sheet select:not([disabled]), .auth-sheet textarea:not([disabled])",
+    ));
+    focusable()[0]?.focus();
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        closeHandler.current();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const controls = focusable();
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (!first || !last) return;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      previouslyFocused?.focus();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!resendAvailableAt || resendAvailableAt <= Date.now()) return;
+    const updateClock = () => setNow(Date.now());
+    const timer = window.setInterval(updateClock, 1_000);
+    document.addEventListener("visibilitychange", updateClock);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", updateClock);
+    };
+  }, [resendAvailableAt]);
+
+  function startResendCooldown() {
+    const currentTime = Date.now();
+    setNow(currentTime);
+    setResendAvailableAt(currentTime + 60_000);
+  }
+
+  const reasonCopy = reason === "post" ? "Create an account to publish a trusted campus report." : reason === "claim" ? "Create an account so your ownership claim can be reviewed securely." : "Sign in to keep your reports and alerts in one place.";
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loading || connection.waiting) return;
+    setSlowRequest(false);
+    setLoading(true);
+    setError("");
+    setNotice("");
+    const form = new FormData(event.currentTarget);
+    try {
+      if (!apiConfigured) {
+        throw new Error("Account services are unavailable. Please try again after CampusFind finishes connecting.");
+      }
+      if (mode === "signin") {
+        await onAuthenticated(await login({ email: String(form.get("email")), password: String(form.get("password")) }));
+      } else {
+        const matricNumber = String(form.get("matricNumber") || "").trim();
+        const registration: PendingEmailRegistration = {
+          fullName: String(form.get("fullName") || ""),
+          email: String(form.get("email") || ""),
+          ...(matricNumber ? { matricNumber } : {}),
+          password: String(form.get("password") || ""),
+        };
+        const result = await register(registration);
+        setLocalInbox(Boolean(result.localInbox));
+        setPendingEmailRegistration(registration);
+        setVerificationEmail(result.email);
+        setMode("verify");
+        startResendCooldown();
+        if (result.delivery === "development_log") setNotice("Your local verification code is in the API terminal.");
+        if (result.delivery === "cooldown") setNotice("A code was sent recently. Check your inbox before requesting another one.");
+      }
+    } catch (issue) {
+      handleFailure(issue, "We could not complete sign-in.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function verify(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loading || connection.waiting) return;
+    setSlowRequest(false);
+    setLoading(true);
+    setError("");
+    setNotice("");
+    const form = new FormData(event.currentTarget);
+    try {
+      if (!pendingEmailRegistration) {
+        throw new Error("For your security, start registration again before using this verification code.");
+      }
+      await onVerifyEmail({
+        email: verificationEmail,
+        code: String(form.get("code") || ""),
+        registration: pendingEmailRegistration,
+      });
+    } catch (issue) {
+      handleFailure(issue, "We could not verify this email.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function reset(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loading || connection.waiting) return;
+    setSlowRequest(false);
+    setLoading(true);
+    setError("");
+    setNotice("");
+    const form = new FormData(event.currentTarget);
+    const email = String(form.get("email") || "");
+    try {
+      if (!resetCodeSent) {
+        const result = await onResetRequest(email);
+        setLocalInbox(Boolean(result.localInbox));
+        setVerificationEmail(email);
+        setResetCodeSent(true);
+      } else {
+        await onResetPassword({ email: verificationEmail, code: String(form.get("code") || ""), password: String(form.get("password") || "") });
+        setMode("signin");
+        setResetCodeSent(false);
+        setNotice("Password updated. Sign in with your new password.");
+      }
+    } catch (issue) {
+      handleFailure(issue, "The password reset could not be completed.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function resend() {
+    if (loading || connection.waiting) return;
+    setSlowRequest(false);
+    setLoading(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await onResendVerification(verificationEmail);
+      setLocalInbox(Boolean(result.localInbox));
+      startResendCooldown();
+      setNotice(result.localInbox ? "Check the local inbox for the latest code." : "If this school email is awaiting verification, a new code has been sent.");
+    }
+    catch (issue) { handleFailure(issue, "A new code could not be sent."); }
+    finally { setLoading(false); }
+  }
+
+  const resendSeconds = Math.max(0, Math.ceil((resendAvailableAt - now) / 1_000));
+  const inboxLink = localInbox && <a className="auth-inbox-link" href="http://127.0.0.1:8025/" target="_blank" rel="noreferrer">Open local inbox <ArrowRight size={16} aria-hidden="true" /></a>;
+  const isDlcSignup = campusShortName === "UI" && mode === "signup" && signupEmail.trim().toLowerCase().endsWith("@dlc.ui.edu.ng");
+  const title = mode === "options"
+    ? "Your campus account"
+    : mode === "signin"
+      ? "Sign in"
+      : mode === "signup"
+        ? "Create your account"
+        : mode === "verify"
+          ? "Verify your school email"
+          : "Reset your password";
+  return <div className="sheet-layer" ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="auth-sheet-title">
+    <button type="button" className="sheet-scrim" aria-label="Close sign in" onClick={onClose} />
+    <section className="auth-sheet">
+      <span className="sheet-handle" />
+      <div className="sheet-heading"><div><CampusEmblem /><span><small>{campusName}</small><h2 id="auth-sheet-title">{title}</h2></span></div><button type="button" aria-label="Close sign-in dialog" onClick={onClose}><X size={19} /></button></div>
+      <ConnectionStatus connection={connection} />
+      {loading && slowRequest && !connection.waiting && <p className="auth-wait" role="status"><span aria-hidden="true" />Waiting for a response from CampusFind…</p>}
+      {mode === "signup" && (
+        <div className="campus-email-callout">
+          <ShieldCheck size={18} aria-hidden="true" />
+          <p>Use your school email. Staff can use an address registered by a campus administrator.</p>
+        </div>
+      )}
+      {mode === "options" && <>
+        <p className="auth-reason">{reasonCopy}</p>
+        <button type="button" className="email-button" disabled={!apiConfigured} onClick={() => setMode("signin")}><Mail size={18} />Log in with school email</button>
+        <button type="button" className="existing-link" disabled={!apiConfigured} onClick={() => setMode("signup")}>Sign up for a campus account</button>
+        {appleSignInEnabled && <div className="auth-divider"><span />or<span /></div>}
+        {appleSignInEnabled && <button type="button" className="apple-button" disabled={loading || connection.waiting} onClick={() => void onAppleSignIn()}><Apple size={18} aria-hidden="true" />Continue with Apple</button>}
+        <button type="button" className="guest-choice" onClick={onClose}>Continue as guest</button>
+      </>}
+      {mode === "verify" && <form className="auth-form" onSubmit={(event) => void verify(event)}>
+        <div className="verification-state"><BadgeCheck size={19} /><span><b>{localInbox ? "Check the local inbox" : "Check your school inbox"}</b><small>{localInbox ? "The development inbox collects mail for this device." : "We protect reports, claims and case chat with verified accounts."}</small></span></div>
+        <p className="auth-reason">Enter the six-digit code for <strong>{verificationEmail}</strong>.</p>
+        {inboxLink}
+        <label><span>Verification code</span><input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required placeholder="000000" /></label>
+        {notice && <p className="auth-notice" role="status">{notice}</p>}
+        {error && <p className="auth-error" role="alert">{error}</p>}
+        <button type="submit" className="primary-app-button" disabled={loading || connection.waiting}>{loading ? "Checking…" : "Verify email"}<ArrowRight size={17} /></button>
+        <button type="button" className="back-to-options" disabled={loading || connection.waiting || resendSeconds > 0} onClick={() => void resend()}>{resendSeconds > 0 ? `Resend available in ${resendSeconds}s` : "Resend code"}</button>
+        <button type="button" className="back-to-options" disabled={loading} onClick={() => { setPendingEmailRegistration(null); setMode("signup"); setError(""); setNotice(""); }}>Use a different email</button>
+      </form>}
+      {mode === "reset" && <form className="auth-form" onSubmit={(event) => void reset(event)}>
+        {!resetCodeSent ? <><p className="auth-reason">Use your verified school email to set or reset your CampusFind password.</p><label><span>School email</span><input name="email" type="email" autoComplete="email" required placeholder={`you@${campusEmailDomain}`} /></label></> : <>
+          <p className="auth-reason">If you have an account, enter the code for {verificationEmail} and choose a new password.</p>
+          {inboxLink}
+          <input type="hidden" name="email" value={verificationEmail} />
+          <label><span>Reset code</span><input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required placeholder="000000" /></label>
+          <label><span>New password</span><input name="password" type="password" autoComplete="new-password" minLength={8} required placeholder="At least 8 characters" /></label>
+        </>}
+        {notice && <p className="auth-notice" role="status">{notice}</p>}
+        {error && <p className="auth-error" role="alert">{error}</p>}
+        <button type="submit" className="primary-app-button" disabled={loading || connection.waiting}>{loading ? "Please wait…" : resetCodeSent ? "Update password" : "Send reset code"}<ArrowRight size={17} /></button>
+        <button type="button" className="back-to-options" onClick={() => { setMode("signin"); setResetCodeSent(false); setError(""); }}><ArrowLeft size={15} />Back to sign in</button>
+      </form>}
+      {(mode === "signin" || mode === "signup") && <>
+        <form className="auth-form" onSubmit={(event) => void submit(event)}>
+          {mode === "signup" && <><label><span>Full name</span><input name="fullName" autoComplete="name" minLength={3} maxLength={80} required placeholder="Your full name" /></label><label><span>Matric or staff number</span><input name="matricNumber" autoCapitalize="characters" minLength={isDlcSignup ? undefined : 4} maxLength={30} required={!isDlcSignup} placeholder={isDlcSignup ? "Derived from your DLC email" : "Your campus identifier"} /><small>{isDlcSignup ? "Your DLC email will verify and lock this automatically." : "Use the student or staff number issued by your institution."}</small></label></>}
+          <label><span>School email</span><input name="email" type="email" autoComplete="email" required placeholder={`you@${campusEmailDomain}`} value={mode === "signup" ? signupEmail : undefined} onChange={(event) => { if (mode === "signup") setSignupEmail(event.target.value); }} /></label>
+          <label><span>Password</span><input name="password" type="password" autoComplete={mode === "signin" ? "current-password" : "new-password"} minLength={8} maxLength={128} required placeholder="At least 8 characters" /></label>
+          {mode === "signin" && <button type="button" className="forgot-password" onClick={() => { setMode("reset"); setResetCodeSent(false); setError(""); }}>Forgot password?</button>}
+          {notice && <p className="auth-notice" role="status">{notice}</p>}
+          {error && <p className="auth-error" role="alert">{error}</p>}
+          <button type="submit" className="primary-app-button" disabled={loading || connection.waiting}>{loading ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}<ArrowRight size={17} /></button>
+          <button type="button" className="back-to-options" onClick={() => { setMode("options"); setError(""); }}><ArrowLeft size={15} />Other sign-in options</button>
+          {mode === "signup" && <p className="auth-terms">By continuing, you agree to the CampusFind safety and privacy rules.</p>}
+        </form>
+      </>}
+    </section>
+  </div>;
+}

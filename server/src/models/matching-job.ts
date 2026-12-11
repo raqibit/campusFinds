@@ -6,6 +6,7 @@ const matchingJobSchema = new Schema(
     status: { type: String, enum: ["pending", "processing", "completed", "failed"], default: "pending", index: true },
     attempts: { type: Number, default: 0 },
     revision: { type: Number, default: 0 },
+    shadow: { type: Schema.Types.Mixed, select: false },
     nextRunAt: { type: Date, default: Date.now, index: true },
     lockedAt: { type: Date, default: null },
     lastError: { type: String, trim: true, maxlength: 500, default: null },

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cosineSimilarity, scoreReports, tokenSimilarity, type MatchableReport } from "../src/services/matching.js";
+import { actualPhotoForMatching } from "../src/services/matching-queue.js";
 
 const lost: MatchableReport = {
   type: "lost",
@@ -32,6 +33,20 @@ test("token similarity rewards shared descriptive terms", () => {
 
 test("cosine similarity is neutral without embeddings", () => {
   assert.equal(cosineSimilarity(undefined, undefined), 50);
+});
+
+test("only actual photos are eligible for visual matching, including legacy uploads", () => {
+  assert.equal(actualPhotoForMatching(["shop", "my-camera"], ["reference", "actual"]), "my-camera");
+  assert.equal(actualPhotoForMatching(["shop"], ["reference"]), undefined);
+  assert.equal(actualPhotoForMatching(["legacy"]), "legacy");
+});
+
+test("matching recognises either endpoint and treats unknown event details as missing evidence", () => {
+  const route = { ...lost, location: { label: "Main Gate", noticedAt: found.location.label }, happenedAt: null };
+  const factors = scoreReports(route, found).factors;
+  assert.equal(factors.location, 100);
+  assert.equal(factors.date, 50);
+  assert.equal(scoreReports({ ...route, location: { label: "Location unknown", unknown: true } }, found).factors.location, 50);
 });
 
 test("the documented weighted model ranks a strong match highly", () => {

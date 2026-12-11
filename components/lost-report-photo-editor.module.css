@@ -1,0 +1,52 @@
+.editor {
+  display: grid;
+  min-width: 0;
+  gap: 0.8rem;
+  color: var(--ink);
+}
+
+.editor h2, .editor p { margin: 0; }
+.editor p { color: var(--muted); line-height: 1.5; }
+
+.stage {
+  position: relative;
+  justify-self: center;
+  overflow: hidden;
+  background: white;
+}
+
+.stage[data-selecting="true"] { touch-action: none; cursor: crosshair; user-select: none; }
+.stage canvas { display: block; width: 100%; height: 100%; }
+.selection { position: absolute; pointer-events: none; outline: 2px solid white; outline-offset: -2px; }
+.selection[data-tool="crop"] { box-shadow: 0 0 0 100vmax rgb(0 0 0 / 65%); }
+.selection[data-tool="cover"] { background: #121619; }
+
+.controls summary {
+  padding-block: 0.6rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+.controls label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin-block: 0.5rem;
+}
+.controls input { grid-column: 1 / -1; width: 100%; min-height: 2rem; accent-color: var(--brand-fill); }
+.controls label span { font-variant-numeric: tabular-nums; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.actions button {
+  min-height: 44px;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+}
+.actions button.save { background: var(--brand-fill); border-color: transparent; color: white; }
+.actions button.remove, .editor p.error { color: var(--red); }
+.actions button:disabled { opacity: 0.55; }
+.editor :is(button, input, summary):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

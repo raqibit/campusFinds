@@ -2,32 +2,28 @@ import { createRemoteJWKSet, importPKCS8, jwtVerify, SignJWT } from "jose";
 import { AppError } from "../lib/errors.js";
 import { env } from "../config/env.js";
 
-export type OAuthProvider = "google" | "apple";
+export type OAuthProvider = "apple";
 
 const keySets = {
-  google: createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs")),
   apple: createRemoteJWKSet(new URL("https://appleid.apple.com/auth/keys")),
 };
 
-function providerClientId(provider: OAuthProvider) {
-  const id = provider === "google" ? env.GOOGLE_CLIENT_ID : env.APPLE_CLIENT_ID;
-  if (!id) throw new AppError(503, `${provider === "google" ? "Google" : "Apple"} sign-in is not configured.`, "OAUTH_NOT_CONFIGURED");
-  return id;
+function appleClientId() {
+  if (!env.APPLE_CLIENT_ID) throw new AppError(503, "Apple sign-in is not configured.", "OAUTH_NOT_CONFIGURED");
+  return env.APPLE_CLIENT_ID;
 }
 
 export function providerAuthorizationUrl(provider: OAuthProvider, state: string, nonce: string) {
-  const clientId = providerClientId(provider);
+  const clientId = appleClientId();
   const redirectUri = `${(env.AUTH_CALLBACK_URL || `${env.API_PUBLIC_URL}/api/auth/oauth`).replace(/\/+$/, "")}/${provider}/callback`;
-  const url = new URL(provider === "google"
-    ? "https://accounts.google.com/o/oauth2/v2/auth"
-    : "https://appleid.apple.com/auth/authorize");
+  const url = new URL("https://appleid.apple.com/auth/authorize");
   url.searchParams.set("client_id", clientId);
   url.searchParams.set("redirect_uri", redirectUri);
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", provider === "google" ? "openid email profile" : "openid email");
+  url.searchParams.set("scope", "openid email");
   url.searchParams.set("state", state);
   url.searchParams.set("nonce", nonce);
-  if (provider === "apple") url.searchParams.set("response_mode", "form_post");
+  url.searchParams.set("response_mode", "form_post");
   return url.toString();
 }
 
@@ -47,7 +43,7 @@ async function appleClientSecret() {
 }
 
 export async function exchangeOAuthCode(provider: OAuthProvider, code: string) {
-  const clientId = providerClientId(provider);
+  const clientId = appleClientId();
   const redirectUri = `${(env.AUTH_CALLBACK_URL || `${env.API_PUBLIC_URL}/api/auth/oauth`).replace(/\/+$/, "")}/${provider}/callback`;
   const form = new URLSearchParams({
     grant_type: "authorization_code",
@@ -55,13 +51,8 @@ export async function exchangeOAuthCode(provider: OAuthProvider, code: string) {
     redirect_uri: redirectUri,
     client_id: clientId,
   });
-  if (provider === "google") {
-    if (!env.GOOGLE_CLIENT_SECRET) throw new AppError(503, "Google sign-in is not configured.", "OAUTH_NOT_CONFIGURED");
-    form.set("client_secret", env.GOOGLE_CLIENT_SECRET);
-  } else {
-    form.set("client_secret", await appleClientSecret());
-  }
-  const response = await fetch(provider === "google" ? "https://oauth2.googleapis.com/token" : "https://appleid.apple.com/auth/token", {
+  form.set("client_secret", await appleClientSecret());
+  const response = await fetch("https://appleid.apple.com/auth/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: form,
@@ -73,12 +64,11 @@ export async function exchangeOAuthCode(provider: OAuthProvider, code: string) {
 }
 
 export async function verifyProviderIdToken(provider: OAuthProvider, token: string, nonce: string) {
-  const clientId = providerClientId(provider);
-  const issuer = provider === "google" ? ["https://accounts.google.com", "accounts.google.com"] : "https://appleid.apple.com";
-  const { payload } = await jwtVerify(token, keySets[provider], {
+  const clientId = appleClientId();
+  const { payload } = await jwtVerify(token, keySets.apple, {
     algorithms: ["RS256"],
     audience: clientId,
-    issuer,
+    issuer: "https://appleid.apple.com",
   });
   if (payload.nonce !== nonce || typeof payload.sub !== "string" || !payload.sub) {
     throw new AppError(401, "The identity response did not match this sign-in request.", "OAUTH_TOKEN_INVALID");

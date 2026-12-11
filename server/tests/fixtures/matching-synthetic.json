@@ -1,0 +1,287 @@
+[
+  {
+    "item": "fixture-0",
+    "split": "validation",
+    "type": "lost",
+    "title": "green library wallet",
+    "category": "Wallet",
+    "publicDescription": "green library wallet with a small tag",
+    "location": {
+      "label": "Main Gate"
+    },
+    "happenedAt": "2026-08-24",
+    "imageEmbedding": [
+      0.125,
+      1
+    ],
+    "imageEmbeddingModel": "synthetic"
+  },
+  {
+    "item": "fixture-0",
+    "split": "validation",
+    "type": "found",
+    "title": "wallet library green",
+    "category": "Wallet",
+    "publicDescription": "Item handed in near entrance",
+    "location": {
+      "label": "Main Gate"
+    },
+    "happenedAt": "2026-08-24",
+    "imageEmbedding": [
+      0.125,
+      1
+    ],
+    "imageEmbeddingModel": "synthetic"
+  },
+  {
+    "item": "fixture-1",
+    "split": "validation",
+    "type": "lost",
+    "title": "blue library wallet",
+    "category": "Wallet",
+    "publicDescription": "blue library wallet with a small tag",
+    "location": {
+      "label": "Library"
+    },
+    "happenedAt": "2026-08-24"
+  },
+  {
+    "item": "fixture-1",
+    "split": "validation",
+    "type": "found",
+    "title": "wallet library blue",
+    "category": "Wallet",
+    "publicDescription": "Item handed in near entrance",
+    "location": {
+      "label": "Library"
+    },
+    "happenedAt": "2026-08-24"
+  },
+  {
+    "item": "fixture-2",
+    "split": "validation",
+    "type": "lost",
+    "title": "biology keys",
+    "category": "Keys",
+    "publicDescription": "biology keys with a small tag",
+    "location": {
+      "label": "Main Gate"
+    },
+    "happenedAt": "2026-08-24",
+    "imageEmbedding": [
+      0.375,
+      0.75
+    ],
+    "imageEmbeddingModel": "synthetic"
+  },
+  {
+    "item": "fixture-2",
+    "split": "validation",
+    "type": "found",
+    "title": "keys biology",
+    "category": "Keys",
+    "publicDescription": "Item handed in near entrance",
+    "location": {
+      "label": "Main Gate"
+    },
+    "happenedAt": "2026-08-24",
+    "imageEmbedding": [
+      0.375,
+      0.75
+    ],
+    "imageEmbeddingModel": "synthetic"
+  },
+  {
+    "item": "fixture-3",
+    "split": "validation",
+    "type": "lost",
+    "title": "brown hostel bag",
+    "category": "Bag",
+    "publicDescription": "brown hostel bag with a small tag",
+    "location": {
+      "label": "Library"
+    },
+    "happenedAt": "2026-08-24"
+  },
+  {
+    "item": "fixture-3",
+    "split": "validation",
+    "type": "found",
+    "title": "bag hostel brown",
+    "category": "Bag",
+    "publicDescription": "Item handed in near entrance",
+    "location": {
+      "label": "Library"
+    },
+    "happenedAt": "2026-08-24"
+  },
+  {
+    "item": "fixture-4",
+    "split": "held-out",
+    "type": "lost",
+    "title": "black hostel bag",
+    "category": "Bag",
+    "publicDescription": "black hostel bag with a small tag",
+    "location": {
+      "label": "Main Gate"
+    },
+    "happenedAt": "2026-08-24",
+    "imageEmbedding": [
+      0.625,
+      0.5
+    ],
+    "imageEmbeddingModel": "synthetic"
+  },
+  {
+    "item": "fixture-4",
+    "split": "held-out",
+    "type": "found",
+    "title": "bag hostel black",
+    "category": "Bag",
+    "publicDescription": "Item handed in near entrance",
+    "location": {
+      "label": "Main Gate"
+    },
+    "happenedAt": "2026-08-24",
+    "imageEmbedding": [
+      0.625,
+      0.5
+    ],
+    "imageEmbeddingModel": "synthetic"
+  },
+  {
+    "item": "fixture-5",
+    "split": "held-out",
+    "type": "lost",
+    "title": "hostel keys",
+    "category": "Keys",
+    "publicDescription": "hostel keys with a small tag",
+    "location": {
+      "label": "Library"
+    },
+    "happenedAt": "2026-08-24"
+  },
+  {
+    "item": "fixture-5",
+    "split": "held-out",
+    "type": "found",
+    "title": "keys hostel",
+    "category": "Keys",
+    "publicDescription": "Item handed in near entrance",
+    "location": {
+      "label": "Library"
+    },
+    "happenedAt": "2026-08-24"
+  },
+  {
+    "item": "fixture-6",
+    "split": "held-out",
+    "type": "lost",
+    "title": "study hall wallet",
+    "category": "Wallet",
+    "publicDescription": "study hall wallet with a small tag",
+    "location": {
+      "label": "Main Gate"
+    },
+    "happenedAt": "2026-08-24",
+    "imageEmbedding": [
+      0.875,
+      0.25
+    ],
+    "imageEmbeddingModel": "synthetic"
+  },
+  {
+    "item": "fixture-6",
+    "split": "held-out",
+    "type": "found",
+    "title": "wallet hall study",
+    "category": "Wallet",
+    "publicDescription": "Item handed in near entrance",
+    "location": {
+      "label": "Main Gate"
+    },
+    "happenedAt": "2026-08-24",
+    "imageEmbedding": [
+      0.875,
+      0.25
+    ],
+    "imageEmbeddingModel": "synthetic"
+  },
+  {
+    "item": "fixture-7",
+    "split": "held-out",
+    "type": "lost",
+    "title": "yellow library bag",
+    "category": "Bag",
+    "publicDescription": "yellow library bag with a small tag",
+    "location": {
+      "label": "Library"
+    },
+    "happenedAt": "2026-08-24"
+  },
+  {
+    "item": "fixture-7",
+    "split": "held-out",
+    "type": "found",
+    "title": "bag library yellow",
+    "category": "Bag",
+    "publicDescription": "Item handed in near entrance",
+    "location": {
+      "label": "Library"
+    },
+    "happenedAt": "2026-08-24"
+  },
+  {
+    "item": "validation-second-keyring",
+    "split": "validation",
+    "type": "found",
+    "title": "keys biology",
+    "category": "Keys",
+    "publicDescription": "Item handed in near entrance",
+    "location": {
+      "label": "Main Gate"
+    },
+    "happenedAt": "2026-08-24",
+    "imageEmbedding": [
+      0.375,
+      0.75
+    ],
+    "imageEmbeddingModel": "synthetic"
+  },
+  {
+    "item": "validation-unmatched",
+    "split": "validation",
+    "type": "lost",
+    "title": "Keys",
+    "category": "Keys",
+    "publicDescription": "green keyring",
+    "location": {
+      "label": "Main Gate"
+    },
+    "happenedAt": "2026-08-24"
+  },
+  {
+    "item": "held-out-second-keyring",
+    "split": "held-out",
+    "type": "found",
+    "title": "keys hostel",
+    "category": "Keys",
+    "publicDescription": "Item handed in near entrance",
+    "location": {
+      "label": "Library"
+    },
+    "happenedAt": "2026-08-24"
+  },
+  {
+    "item": "held-out-unmatched",
+    "split": "held-out",
+    "type": "lost",
+    "title": "Keys",
+    "category": "Keys",
+    "publicDescription": "brass keyring",
+    "location": {
+      "label": "Library"
+    },
+    "happenedAt": "2026-08-24"
+  }
+]

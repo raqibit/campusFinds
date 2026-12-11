@@ -12,6 +12,7 @@ const registrationSchema = new Schema(
 
 const emailVerificationSchema = new Schema(
   {
+    campus: { type: String, default: "UI" },
     user: { type: Types.ObjectId, ref: "User", default: null, index: true },
     email: { type: String, required: true, trim: true, lowercase: true },
     purpose: { type: String, enum: ["email_verification", "password_reset"], required: true },

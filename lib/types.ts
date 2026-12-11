@@ -2,18 +2,33 @@ export type Screen =
   | "home"
   | "reports"
   | "detail"
+  | "published"
   | "create"
   | "notifications"
+  | "forum"
   | "match"
   | "claim"
-  | "chat"
+  | "claim-start"
   | "handover"
   | "chat"
+  | "chat-rooms"
   | "admin"
-  | "profile";
+  | "profile"
+  | "campus-card"
+  | "edit-profile"
+  | "study-groups"
+  | "study-tracker"
+  | "settings"
+  | "my-reports"
+  | "edit-report"
+  | "cases"
+  | "saved-searches"
+  | "alert-settings";
 
 export type ReportType = "lost" | "found";
-export type ReportStatus = "open" | "matched" | "claimed" | "returned" | "archived";
+export type PhotoKind = "actual" | "reference";
+export type TimeWindow = "morning" | "afternoon" | "evening" | "night";
+export type ReportStatus = "open" | "matched" | "claimed" | "returned" | "archived" | "rejected";
 export type ItemCategory =
   | "Identity card"
   | "Wallet"
@@ -23,12 +38,37 @@ export type ItemCategory =
   | "Books"
   | "Other";
 
+export interface ReportAttributes {
+  colour?: string;
+  brand?: string;
+  model?: string;
+}
+
+export interface CreatePrefill {
+  type: ReportType;
+  title?: string;
+  category?: ItemCategory;
+  description?: string;
+  location?: string;
+  attributes?: ReportAttributes;
+  skipTypeStep?: boolean;
+}
+
 export interface ItemReport {
+  ownerId?: string;
   id: string;
+  photoKinds?: PhotoKind[];
+  noticedAt?: string;
+  locationUnknown?: boolean;
+  timeWindow?: TimeWindow;
+  happenedAt?: string | null;
+  resolution?: "self_recovered";
+  isSample?: boolean;
   type: ReportType;
   title: string;
   category: ItemCategory;
   description: string;
+  attributes?: { colour?: string; brand?: string; model?: string };
   location: string;
   latitude?: number;
   longitude?: number;
@@ -36,6 +76,7 @@ export interface ItemReport {
   reporter: string;
   status: ReportStatus;
   image?: string;
+  images?: string[];
   accent: string;
   initials: string;
 }
@@ -60,8 +101,9 @@ export interface NotificationItem {
   title: string;
   message: string;
   time: string;
-  kind: "match" | "claim" | "handover" | "chat" | "system";
+  kind: "lost" | "found" | "match" | "claim" | "handover" | "chat" | "forum" | "system";
   read: boolean;
+  watched?: boolean;
   actionPath?: string;
 }
 

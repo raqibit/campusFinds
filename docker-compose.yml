@@ -18,7 +18,26 @@ services:
       - "9001:9001"
     volumes:
       - campusfind_objects:/data
+  local-ai:
+    profiles: ["ai"]
+    build: ./worker
+    ports:
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - campusfind_models:/root/.cache/huggingface
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    restart: unless-stopped
+    environment:
+      MP_DISABLE_VERSION_CHECK: "true"
+      MP_ALLOWED_HOSTS: 127.0.0.1,localhost
+      MP_MAX_MESSAGES: "50"
+      MP_MAX_AGE: 1h
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
 
 volumes:
   campusfind_mongo:
   campusfind_objects:
+  campusfind_models:

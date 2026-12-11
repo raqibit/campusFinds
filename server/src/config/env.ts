@@ -1,33 +1,48 @@
-import "dotenv/config";
+import dotenv from "dotenv";
 import { z } from "zod";
 
+dotenv.config();
+dotenv.config({ path: ".env.local" });
+
 const schema = z.object({
+  CAMPUS_SHORT_NAME: z.string().trim().min(1).max(20).transform(s => s.toUpperCase()).default("UI"),
+  CAMPUS_NAME: z.string().trim().min(1).default("University of Ibadan"),
+  CAMPUS_EMAIL_DOMAIN: z.string().trim().toLowerCase().default("ui.edu.ng"),
+  CAMPUS_STAFF_EMAILS: z.string().default(""),
+  MATCH_SCORING_VERSION: z.enum(["baseline-v1", "available-evidence-v2"]).default("baseline-v1"),
+  MATCH_CANDIDATE_THRESHOLD: z.coerce.number().int().min(0).max(100).default(60),
+  MATCH_ALERT_THRESHOLD: z.coerce.number().int().min(0).max(100).default(75),
+  CHAT_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).optional(),
   PORT: z.coerce.number().int().positive().default(5000),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
   MONGODB_URI: z.string().min(1).default("mongodb://127.0.0.1:27017/campusfind"),
   JWT_SECRET: z.string().min(32),
-  CLIENT_ORIGIN: z.string().default("http://localhost:5173,http://localhost:3000"),
+  CLIENT_ORIGIN: z.string().default("http://localhost:5173,http://localhost:3000,http://127.0.0.1:3000"),
+  LOCAL_AI_URL: z.string().url().optional().or(z.literal("")),
+  LOCAL_AI_MODE: z.enum(["shadow", "live"]).default("shadow"),
   IMAGE_EMBEDDING_API_URL: z.string().url().optional().or(z.literal("")),
   IMAGE_EMBEDDING_API_KEY: z.string().optional(),
   IMAGE_EMBEDDING_MODEL: z.string().trim().min(1).default("external-image-embedding"),
   OPENAI_API_KEY: z.string().optional(),
   OPENAI_EMBEDDING_MODEL: z.string().default("text-embedding-3-small"),
-  OPENAI_VISION_MODEL: z.string().default("gpt-4o-mini"),
   API_PUBLIC_URL: z.string().url().default("http://localhost:5000"),
+  UPLOAD_STORAGE: z.enum(["s3", "local-mongo"]).default("s3"),
   S3_ENDPOINT: z.string().url().optional().or(z.literal("")),
   S3_PUBLIC_ENDPOINT: z.string().url().optional().or(z.literal("")),
   S3_REGION: z.string().default("us-east-1"),
   S3_BUCKET: z.string().default("campusfind"),
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
+  VAPID_PUBLIC_KEY: z.string().trim().regex(/^B[A-Za-z0-9_-]{86}$/).optional().or(z.literal("")),
+  VAPID_PRIVATE_KEY: z.string().trim().regex(/^[A-Za-z0-9_-]{43}$/).optional().or(z.literal("")),
+  VAPID_SUBJECT: z.string().trim().regex(/^(mailto:|https:\/\/)\S+$/).optional().or(z.literal("")),
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_SECURE: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
   SMTP_USER: z.string().optional(),
   SMTP_PASSWORD: z.string().optional(),
   EMAIL_FROM: z.string().email().optional(),
-  GOOGLE_CLIENT_ID: z.string().optional(),
-  GOOGLE_CLIENT_SECRET: z.string().optional(),
   APPLE_CLIENT_ID: z.string().optional(),
   APPLE_TEAM_ID: z.string().optional(),
   APPLE_KEY_ID: z.string().optional(),
@@ -36,4 +51,78 @@ const schema = z.object({
   AUTH_COOKIE_SAME_SITE: z.enum(["lax", "none", "strict"]).default("lax"),
 });
 
-export const env = schema.parse(process.env);
+export function parseEnv(source: NodeJS.ProcessEnv = process.env) {
+  return schema.superRefine((config, context) => {
+    if (config.CAMPUS_SHORT_NAME !== "UI" && (config.CAMPUS_EMAIL_DOMAIN === "ui.edu.ng" || config.CAMPUS_NAME === "University of Ibadan")) {
+      context.addIssue({ code: "custom", message: "Set a distinct institution name and email domain for this campus." });
+    }
+    if (config.MATCH_ALERT_THRESHOLD < config.MATCH_CANDIDATE_THRESHOLD) {
+      context.addIssue({ code: "custom", path: ["MATCH_ALERT_THRESHOLD"], message: "The alert threshold must be at least the candidate threshold." });
+    }
+    const origins = config.CLIENT_ORIGIN.split(",").map((origin) => origin.trim());
+    if (!origins.length || origins.some((origin) => {
+      try {
+        const parsed = new URL(origin);
+        return !["http:", "https:"].includes(parsed.protocol) || parsed.origin !== origin;
+      } catch {
+        return true;
+      }
+    })) {
+      context.addIssue({ code: "custom", path: ["CLIENT_ORIGIN"], message: "CLIENT_ORIGIN must be a comma-separated list of exact HTTP origins." });
+    }
+    if (Boolean(config.S3_ACCESS_KEY_ID) !== Boolean(config.S3_SECRET_ACCESS_KEY)) {
+      context.addIssue({ code: "custom", path: ["S3_ACCESS_KEY_ID"], message: "Set both S3 access credentials or use the host's default credential provider." });
+    }
+    const vapid = [config.VAPID_PUBLIC_KEY, config.VAPID_PRIVATE_KEY, config.VAPID_SUBJECT];
+    if (vapid.some(Boolean) && !vapid.every(Boolean)) {
+      context.addIssue({ code: "custom", path: ["VAPID_PUBLIC_KEY"], message: "Set the public key, private key and contact for Web Push together." });
+    }
+    if (Boolean(config.SMTP_USER) !== Boolean(config.SMTP_PASSWORD)) {
+      context.addIssue({ code: "custom", path: ["SMTP_USER"], message: "Set both SMTP credentials or use an unauthenticated relay." });
+    }
+    const appleSettings = [config.APPLE_CLIENT_ID, config.APPLE_TEAM_ID, config.APPLE_KEY_ID, config.APPLE_PRIVATE_KEY];
+    if (appleSettings.some(Boolean) && appleSettings.some((value) => !value)) {
+      context.addIssue({ code: "custom", path: ["APPLE_CLIENT_ID"], message: "Apple sign-in needs client ID, team ID, key ID and private key." });
+    }
+    if (config.NODE_ENV === "production") {
+      if (config.UPLOAD_STORAGE !== "s3") {
+        context.addIssue({ code: "custom", path: ["UPLOAD_STORAGE"], message: "Production uploads require private S3 storage." });
+      }
+      if (config.JWT_SECRET.length < 64) {
+        context.addIssue({ code: "custom", path: ["JWT_SECRET"], message: "Production JWT_SECRET must contain at least 64 characters." });
+      }
+      if (origins.some((origin) => !origin.startsWith("https://"))) {
+        context.addIssue({ code: "custom", path: ["CLIENT_ORIGIN"], message: "Production client origins must use HTTPS." });
+      }
+      if (!config.API_PUBLIC_URL.startsWith("https://")) {
+        context.addIssue({ code: "custom", path: ["API_PUBLIC_URL"], message: "Production API_PUBLIC_URL must use HTTPS." });
+      }
+      if (!config.SMTP_HOST || !config.EMAIL_FROM) {
+        context.addIssue({ code: "custom", path: ["SMTP_HOST"], message: "Production email verification requires SMTP_HOST and EMAIL_FROM." });
+      }
+      if (!source.MONGODB_URI?.trim()) {
+        context.addIssue({ code: "custom", path: ["MONGODB_URI"], message: "Production requires an explicit MONGODB_URI." });
+      } else {
+        try {
+          const databaseUrl = new URL(config.MONGODB_URI);
+          const isLoopback = ["localhost", "127.0.0.1", "::1"].includes(databaseUrl.hostname.toLowerCase());
+          if (!["mongodb:", "mongodb+srv:"].includes(databaseUrl.protocol) || isLoopback) {
+            context.addIssue({ code: "custom", path: ["MONGODB_URI"], message: "Production MONGODB_URI must point to a remote MongoDB deployment." });
+          } else if (databaseUrl.protocol === "mongodb:" && !["true", "1"].includes((databaseUrl.searchParams.get("tls") || databaseUrl.searchParams.get("ssl") || "").toLowerCase())) {
+            context.addIssue({ code: "custom", path: ["MONGODB_URI"], message: "Production mongodb:// connections must enable TLS." });
+          }
+        } catch {
+          context.addIssue({ code: "custom", path: ["MONGODB_URI"], message: "Production MONGODB_URI must be a valid MongoDB connection URI." });
+        }
+      }
+      if (!source.S3_BUCKET?.trim()) {
+        context.addIssue({ code: "custom", path: ["S3_BUCKET"], message: "Production requires an explicitly configured private S3 bucket." });
+      }
+      if ([config.S3_ENDPOINT, config.S3_PUBLIC_ENDPOINT].some((endpoint) => endpoint && !endpoint.startsWith("https://"))) {
+        context.addIssue({ code: "custom", path: ["S3_ENDPOINT"], message: "Production custom S3 endpoints must use HTTPS." });
+      }
+    }
+  }).parse(source);
+}
+
+export const env = parseEnv();

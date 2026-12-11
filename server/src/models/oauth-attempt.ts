@@ -4,7 +4,7 @@ import { Types } from "mongoose";
 const oauthAttemptSchema = new Schema(
   {
     stateHash: { type: String, required: true, unique: true },
-    provider: { type: String, enum: ["google", "apple"], required: true },
+    provider: { type: String, enum: ["apple"], required: true },
     nonce: { type: String, required: true },
     linkUser: { type: Types.ObjectId, ref: "User", default: null },
     expiresAt: { type: Date, required: true, index: { expires: 0 } },

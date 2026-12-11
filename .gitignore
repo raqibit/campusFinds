@@ -36,9 +36,14 @@ yarn-error.log*
 
 # typescript
 next-env.d.ts
+*.tsbuildinfo
 /dist/
 /server/dist/
 /.wrangler/
 /.sites-runtime/
 /outputs/
 /work/
+
+# Local design references
+/imgTemp/
+/temp2/

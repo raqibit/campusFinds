@@ -1,10 +1,12 @@
 declare global {
   namespace Express {
     interface Request {
+      id?: string;
       auth?: {
+        sessionId: string;
         userId: string;
         universityId: string;
-        role: "student" | "finder" | "admin";
+        role: "student" | "finder" | "security" | "admin";
       };
     }
   }

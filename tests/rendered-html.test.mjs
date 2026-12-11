@@ -1,33 +1,16 @@
 import assert from "node:assert/strict";
+import { access, readFile } from "node:fs/promises";
 import test from "node:test";
 
-const developmentPreviewMeta =
-  /<meta(?=[^>]*\bname=["']codex-preview["'])(?=[^>]*\bcontent=["']development["'])[^>]*>/i;
+const buildDir = new URL("../.next/", import.meta.url);
 
-test("renders development preview metadata", async () => {
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-  workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
-  const { default: worker } = await import(workerUrl.href);
+test("the production build renders the CampusFind entry and serves its client assets", async () => {
+  const html = await readFile(new URL("server/app/index.html", buildDir), "utf8");
+  assert.match(html, /<title>CampusFind/);
+  assert.match(html, /class="[^"]*splash-orbit/);
+  assert.match(html, /rel="manifest" href="\/manifest\.webmanifest"/);
 
-  const response = await worker.fetch(
-    new Request("http://localhost/", {
-      headers: { accept: "text/html" },
-    }),
-    {
-      ASSETS: {
-        fetch: async () => new Response("Not found", { status: 404 }),
-      },
-    },
-    {
-      waitUntil() {},
-      passThroughOnException() {},
-    },
-  );
-
-  assert.equal(response.status, 200);
-  assert.match(
-    response.headers.get("content-type") ?? "",
-    /^text\/html\b/i,
-  );
-  assert.match(await response.text(), developmentPreviewMeta);
+  const clientScripts = [...html.matchAll(/<script[^>]+src="\/_next\/(static\/[^"]+\.js)"/g)];
+  assert.ok(clientScripts.length > 0, "the entry needs a client script for onboarding");
+  await Promise.all(clientScripts.map(([, path]) => access(new URL(path, buildDir))));
 });

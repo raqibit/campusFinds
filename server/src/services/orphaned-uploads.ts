@@ -1,0 +1,50 @@
+import { Claim } from "../models/claim.js";
+import { Report } from "../models/report.js";
+import { CampusStatus } from "../models/campus-status.js";
+import { deletePrivateObjects, listPrivateObjects } from "./object-storage.js";
+
+const uploadPrefixes = ["report-media/", "claim-evidence/", "status-media/"];
+const uploadGracePeriodMs = 48 * 60 * 60 * 1000;
+
+export async function cleanupOrphanedUploads(now = new Date()) {
+  const cutoff = new Date(now.getTime() - uploadGracePeriodMs);
+  let deletedCount = 0;
+
+  for (const prefix of uploadPrefixes) {
+    let continuationToken: string | undefined;
+    do {
+      const page = await listPrivateObjects(prefix, continuationToken);
+      const candidates = (page.Contents || [])
+        .filter((object) => object.Key && object.LastModified && object.LastModified < cutoff)
+        .map((object) => object.Key!);
+      if (candidates.length) {
+        const candidateSet = new Set(candidates);
+        const [reports, claims, statuses] = await Promise.all([
+          Report.find({ imageKeys: { $in: candidates } }).select("+imageKeys").lean(),
+          Claim.find({
+            $or: [
+              { proofKeys: { $in: candidates } },
+              { "evidenceHistory.proofKeys": { $in: candidates } },
+            ],
+          }).select("+proofKeys +evidenceHistory").lean(),
+          prefix === "status-media/" ? CampusStatus.find({ imageKey: { $in: candidates } }).select("+imageKey").lean() : [],
+        ]);
+        const referenced = new Set<string>();
+        for (const status of statuses) if (status.imageKey) referenced.add(status.imageKey);
+        for (const report of reports) for (const key of report.imageKeys || []) if (candidateSet.has(key)) referenced.add(key);
+        for (const claim of claims) {
+          for (const key of claim.proofKeys || []) if (candidateSet.has(key)) referenced.add(key);
+          for (const version of claim.evidenceHistory || []) {
+            for (const key of version.proofKeys || []) if (candidateSet.has(key)) referenced.add(key);
+          }
+        }
+        const orphaned = candidates.filter((key) => !referenced.has(key));
+        await deletePrivateObjects(orphaned);
+        deletedCount += orphaned.length;
+      }
+      continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (continuationToken);
+  }
+
+  return deletedCount;
+}

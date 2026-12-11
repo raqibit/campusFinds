@@ -4,10 +4,11 @@ import { MatchingJob } from "../models/matching-job.js";
 import { Report } from "../models/report.js";
 import { env } from "../config/env.js";
 import { createImageEmbedding } from "./image-embedding.js";
-import { analyzeReportImage } from "./image-analysis.js";
 import { createTextEmbedding, textEmbeddingModel } from "./openai.js";
-import { createDownloadUrl, getObjectMetadata, getPrivateObjectBuffer } from "./object-storage.js";
+import { embedText, embedImage, localVersion } from "./local-ai.js";
+import { createDownloadUrl, getPrivateObjectBuffer } from "./object-storage.js";
 import { createMatchSuggestions } from "./matching.js";
+import { fingerprintPhoto, type PhotoFingerprint } from "./photo-fingerprint.js";
 
 const maxAttempts = 5;
 const staleLockMs = 2 * 60_000;
@@ -20,7 +21,7 @@ export async function enqueueMatchingJob(reportId: string) {
       $inc: { revision: 1 },
       $setOnInsert: { report: reportId },
     },
-    { upsert: true, new: true },
+    { upsert: true, returnDocument: "after" },
   );
 }
 
@@ -29,13 +30,6 @@ function embeddingInput(report: {
   publicDescription: string;
   category: string;
   attributes?: { colour?: string | null; brand?: string | null; model?: string | null } | null;
-  imageAnalysis?: {
-    itemType?: string | null;
-    dominantColours?: string[];
-    visibleMaterials?: string[];
-    distinctiveFeatures?: string[];
-    brand?: string | null;
-  } | null;
 }) {
   return [
     report.title,
@@ -44,61 +38,48 @@ function embeddingInput(report: {
     report.attributes?.colour,
     report.attributes?.brand,
     report.attributes?.model,
-    report.imageAnalysis?.itemType,
-    report.imageAnalysis?.brand,
-    ...(report.imageAnalysis?.dominantColours || []),
-    ...(report.imageAnalysis?.visibleMaterials || []),
-    ...(report.imageAnalysis?.distinctiveFeatures || []),
   ].filter(Boolean).join(". ");
+}
+
+export function actualPhotoForMatching(keys: string[] = [], kinds?: readonly string[] | null) {
+  return keys.find((_, index) => kinds?.[index] !== "reference");
 }
 
 async function enrichReport(reportId: string) {
   const report = await Report.findById(reportId)
-    .select("+imageKeys +matchingConsentAt +imageEmbedding +imageEmbeddingModel +imageDescriptorEmbedding +imageDescriptorEmbeddingModel +imageAnalysis +imageAnalysisModel +textEmbedding +textEmbeddingSourceHash")
+    .select("+localFeatures +photoFingerprints +imageKeys +editRevision +matchingConsentAt +imageEmbedding +imageEmbeddingModel +textEmbedding +textEmbeddingSourceHash")
     .lean();
-  if (!report) return;
+  if (!report || report.isSample || !["open", "matched"].includes(report.status)) return;
 
   const update: Record<string, unknown> = {};
-  if (report.matchingConsentAt && report.imageKeys?.[0]) {
-    const key = report.imageKeys[0];
-    const metadata = await getObjectMetadata(key);
-    const contentType = metadata.contentType;
-    if (env.OPENAI_API_KEY && contentType && ["image/jpeg", "image/png", "image/webp"].includes(contentType) &&
-      (!report.imageAnalysis || report.imageAnalysisModel !== env.OPENAI_VISION_MODEL)) {
-      try {
-        const imageAnalysis = await analyzeReportImage(
-          await getPrivateObjectBuffer(key),
-          contentType as "image/jpeg" | "image/png" | "image/webp",
-        );
-        if (imageAnalysis) {
-          update.imageAnalysis = imageAnalysis;
-          update.imageAnalysisModel = env.OPENAI_VISION_MODEL;
-        }
-      } catch (error) {
-        console.warn("Visual description was skipped; other match signals remain available.", error);
-      }
-    }
-    const imageAnalysis = (update.imageAnalysis || report.imageAnalysis) as typeof report.imageAnalysis;
-    if (env.OPENAI_API_KEY && imageAnalysis && report.imageDescriptorEmbeddingModel !== env.OPENAI_EMBEDDING_MODEL) {
-      try {
-        const imageText = [imageAnalysis.itemType, imageAnalysis.brand, ...imageAnalysis.dominantColours, ...imageAnalysis.visibleMaterials, ...imageAnalysis.distinctiveFeatures]
-          .filter(Boolean)
-          .join(". ");
-        update.imageDescriptorEmbedding = await createTextEmbedding(imageText);
-        update.imageDescriptorEmbeddingModel = update.imageDescriptorEmbedding ? env.OPENAI_EMBEDDING_MODEL : undefined;
-      } catch (error) {
-        console.warn("Visual descriptor embedding was skipped; other match signals remain available.", error);
-      }
-    }
+  let retryLocal = false;
+  const key = actualPhotoForMatching(report.imageKeys ?? [], report.photoKinds);
+  const photoKeys = report.matchingConsentAt ? (report.imageKeys ?? []).filter((_, index) => report.photoKinds?.[index] !== "reference") : [];
+  let photoBuffers: Promise<Buffer[]> | undefined;
+  const readPhotos = () => photoBuffers ??= Promise.all(photoKeys.map(image => getPrivateObjectBuffer(image)));
+  if (photoKeys.length && !report.photoFingerprints) {
+    try {
+      const photos = await Promise.all((await readPhotos()).map(fingerprintPhoto));
+      update.photoFingerprints = photos.filter((photo): photo is PhotoFingerprint => Boolean(photo));
+    } catch { retryLocal = true; }
+  }
+  if (env.IMAGE_EMBEDDING_API_URL && report.matchingConsentAt && key) {
     if (!report.imageEmbedding || report.imageEmbeddingModel !== env.IMAGE_EMBEDDING_MODEL) {
       try { update.imageEmbedding = await createImageEmbedding(await createDownloadUrl(key, 300)); }
       catch (error) { console.warn("Image-vector provider was skipped; other match signals remain available.", error); }
-      if (env.IMAGE_EMBEDDING_API_URL) update.imageEmbeddingModel = env.IMAGE_EMBEDDING_MODEL;
+      if (update.imageEmbedding) update.imageEmbeddingModel = env.IMAGE_EMBEDDING_MODEL;
     }
   }
 
-  const workingReport = { ...report, ...update };
-  const input = embeddingInput(workingReport);
+  const input = embeddingInput(report);
+  if (env.LOCAL_AI_URL && report.localFeatures?.version !== localVersion) {
+    try {
+      const text = await embedText(input);
+      const photos: number[][] = [];
+      for (const photo of await readPhotos()) photos.push(await embedImage(photo));
+      update.localFeatures = { version: localVersion, text, photos };
+    } catch { retryLocal = true; }
+  }
   const sourceHash = createHash("sha256").update(input).digest("hex");
   const model = textEmbeddingModel();
   if (env.OPENAI_API_KEY && (report.textEmbeddingSourceHash !== sourceHash || report.textEmbeddingModel !== model || !report.textEmbedding?.length)) {
@@ -111,8 +92,12 @@ async function enrichReport(reportId: string) {
     }
   }
 
-  if (Object.keys(update).length) await Report.updateOne({ _id: report._id }, { $set: update });
+  if (Object.keys(update).length) {
+    // An edit may replace the image, its classification or consent while the provider responds.
+    await Report.updateOne({ _id: report._id, editRevision: report.editRevision ?? null }, { $set: update });
+  }
   await createMatchSuggestions(reportId);
+  if (retryLocal) throw new Error("Local photo or model enrichment was unavailable. Existing clues have been matched.");
 }
 
 async function runJob(job: { _id: unknown; report: unknown; revision: number }) {
@@ -160,7 +145,7 @@ export function startMatchingWorker() {
         const job = await MatchingJob.findOneAndUpdate(
           { status: "pending", nextRunAt: { $lte: now } },
           { $set: { status: "processing", lockedAt: now } },
-          { new: true, sort: { nextRunAt: 1, createdAt: 1 } },
+          { returnDocument: "after", sort: { nextRunAt: 1, createdAt: 1 } },
         ).select("report revision").lean();
         if (!job) {
           await delay(1500);

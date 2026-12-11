@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { assertSeedAllowed } from "../src/services/seed-guard.js";
+
+const previousNodeEnv = process.env.NODE_ENV;
+const previousJwtSecret = process.env.JWT_SECRET;
+process.env.NODE_ENV = "test";
+process.env.JWT_SECRET = "test-only-secret-for-config-test-1234567890";
+const { parseEnv } = await import("../src/config/env.js");
+if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+else process.env.NODE_ENV = previousNodeEnv;
+if (previousJwtSecret === undefined) delete process.env.JWT_SECRET;
+else process.env.JWT_SECRET = previousJwtSecret;
+
+const productionConfig: NodeJS.ProcessEnv = {
+  NODE_ENV: "production",
+  JWT_SECRET: `production-signing-key-${"x".repeat(64)}`,
+  MONGODB_URI: "mongodb+srv://campusfind:example-password@campusfind.example.mongodb.net/campusfind?retryWrites=true&w=majority",
+  CLIENT_ORIGIN: "https://campusfind.example.edu.ng",
+  API_PUBLIC_URL: "https://api.campusfind.example.edu.ng",
+  S3_BUCKET: "campusfind-private-prod",
+  SMTP_HOST: "smtp.example.edu.ng",
+  EMAIL_FROM: "no-reply@campusfind.example.edu.ng",
+};
+
+test("accepts explicit production database, storage and mail settings", () => {
+  assert.equal(parseEnv(productionConfig).NODE_ENV, "production");
+  assert.equal(parseEnv(productionConfig).UPLOAD_STORAGE, "s3");
+  assert.throws(() => parseEnv({ ...productionConfig, UPLOAD_STORAGE: "local-mongo" }));
+});
+
+test("production rejects loopback and non-TLS MongoDB URIs", () => {
+  assert.throws(() => parseEnv({
+    ...productionConfig,
+    MONGODB_URI: "mongodb://127.0.0.1:27017/campusfind?tls=true",
+  }));
+  assert.throws(() => parseEnv({
+    ...productionConfig,
+    MONGODB_URI: "mongodb://mongo.example.edu.ng:27017/campusfind",
+  }));
+});
+
+test("production rejects incomplete mail credentials and cleartext custom object-storage endpoints", () => {
+  assert.throws(() => parseEnv({ ...productionConfig, SMTP_USER: "mailer" }));
+  assert.throws(() => parseEnv({ ...productionConfig, S3_ENDPOINT: "http://storage.example.edu.ng" }));
+});
+
+test("production requires explicit infrastructure and sufficiently long JWT signing keys", () => {
+  assert.throws(() => parseEnv({ ...productionConfig, MONGODB_URI: undefined }));
+  assert.throws(() => parseEnv({ ...productionConfig, S3_BUCKET: undefined }));
+  assert.throws(() => parseEnv({ ...productionConfig, JWT_SECRET: "short-production-secret" }));
+});
+
+test("development retains the documented local MongoDB default", () => {
+  const config = parseEnv({ NODE_ENV: "development", JWT_SECRET: "local-development-secret-1234567890" });
+  assert.equal(config.MONGODB_URI, "mongodb://127.0.0.1:27017/campusfind");
+});
+
+test("the seed command requires an explicit development or test mode", () => {
+  assert.doesNotThrow(() => assertSeedAllowed("development"));
+  assert.doesNotThrow(() => assertSeedAllowed("test"));
+  assert.throws(() => assertSeedAllowed("production"));
+  assert.throws(() => assertSeedAllowed(undefined));
+});
