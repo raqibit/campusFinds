@@ -232,12 +232,13 @@ export function ProfileEditor({ profile, session, onBack, onSaved }: {
   </main>;
 }
 
-export function ProfileView({ session, profile, profileError, onRetry, onSignIn, onSettings, onEdit, onCampusCard, onAdmin, onMyReports, onCases, onRecoveryAction, onStudyTracker, onReplay }: {
+export function ProfileView({ session, profile, profileError, onRetry, onSignIn, onBrowse, onSettings, onEdit, onCampusCard, onAdmin, onMyReports, onCases, onRecoveryAction, onStudyTracker, onReplay }: {
   session: ApiSession | null;
   profile: ProfileDetails | null;
   profileError: string;
   onRetry: () => void;
   onSignIn: () => void;
+  onBrowse: () => void;
   onSettings: () => void;
   onEdit: () => void;
   onCampusCard: () => void;
@@ -278,9 +279,12 @@ export function ProfileView({ session, profile, profileError, onRetry, onSignIn,
   if (!session) return <main className="mobile-page student-profile-page">
     <header className="student-profile-header"><h1>Profile</h1></header>
     <section className="guest-profile">
-      <div className="guest-portrait"><User size={30} /></div><h2>Sign in to your profile</h2>
-      <p>Sign in with your school email to manage your reports and recovery cases.</p>
-      <button type="button" className="primary-app-button" onClick={onSignIn}>Sign in or create account</button>
+      <div className="guest-portrait"><User size={30} /></div>
+      <h2>{apiConfigured ? "Sign in to your profile" : "CampusFind preview"}</h2>
+      <p>{apiConfigured ? "Sign in with your school email to manage your reports and recovery cases." : "Campus accounts are unavailable in this preview."}</p>
+      <button type="button" className="primary-app-button" onClick={apiConfigured ? onSignIn : onBrowse}>
+        {apiConfigured ? "Sign in or create account" : "Browse reports"}
+      </button>
     </section>
     <section className="profile-options student-links">
       <button type="button" onClick={onReplay}><span><Sparkles size={18} /> <b>Replay welcome tour</b></span><ArrowUpRight size={16} /></button>

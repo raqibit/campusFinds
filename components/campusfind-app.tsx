@@ -59,7 +59,7 @@ import { featuredMatch, seedReports } from "@/lib/demo-data";
 import { mapApiReport, reportOwnerId } from "@/lib/report-mapping";
 import { clearReportDraft, restoreReportDraft, saveReportDraft } from "@/lib/report-draft";
 import type { CreatePrefill, ItemCategory, ItemReport, ReportType, Screen } from "@/lib/types";
-import { resolveProfileTheme, profileThemeStorageKey, type ProfileDetails } from "@/server/src/config/profile-options";
+import { resolveProfileTheme, profileThemeStoragePrefix, type ProfileDetails } from "@/server/src/config/profile-options";
 
 type EntryPhase = "splash" | "welcome" | "onboarding" | "app";
 
@@ -153,19 +153,23 @@ export default function CampusFindApp() {
   const profile = profileResult?.accountId === accountId ? profileResult?.data ?? null : null;
 
   useEffect(() => {
-    let mode = profile?.theme;
-    try {
-      if (mode) localStorage.setItem(profileThemeStorageKey, mode);
-      else mode = resolveProfileTheme(localStorage.getItem(profileThemeStorageKey));
-    } catch { /* Follow the device when storage is unavailable. */ }
+    if (entry === "splash") return;
+    let mode = profile?.theme ?? "system";
+    if (accountId) {
+      const key = profileThemeStoragePrefix + accountId;
+      try {
+        if (profile?.theme) localStorage.setItem(key, profile.theme);
+        else mode = resolveProfileTheme(localStorage.getItem(key));
+      } catch { /* The device setting is the default when storage is unavailable. */ }
+    }
     const scheme = window.matchMedia("(prefers-color-scheme: dark)");
     const apply = () => {
-      document.documentElement.dataset.theme = !mode || mode === "system" ? (scheme.matches ? "dark" : "light") : mode;
+      document.documentElement.dataset.theme = mode === "system" ? (scheme.matches ? "dark" : "light") : mode;
     };
     apply();
     scheme.addEventListener("change", apply);
     return () => scheme.removeEventListener("change", apply);
-  }, [profile?.theme]);
+  }, [accountId, entry, profile?.theme]);
 
   useEffect(() => {
     if (!apiConfigured || !accountId || accountToken === undefined || accountToken === "campusfind-demo-session") return;
@@ -933,6 +937,7 @@ export default function CampusFindApp() {
                 setProtectedDestination("profile");
                 setAuthReason("account");
               }}
+              onBrowse={() => openBrowse()}
               onSettings={() => navigate("settings")}
               onEdit={() => openProfileEditor("profile")}
               onCampusCard={() => navigate("campus-card")}

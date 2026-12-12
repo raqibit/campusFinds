@@ -240,12 +240,14 @@ export function AuthSheet({ connection, reason, onClose, onAuthenticated, onAppl
         </div>
       )}
       {mode === "options" && <>
-        <p className="auth-reason">{reasonCopy}</p>
-        <button type="button" className="email-button" disabled={!apiConfigured} onClick={() => setMode("signin")}><Mail size={18} />Log in with school email</button>
-        <button type="button" className="existing-link" disabled={!apiConfigured} onClick={() => setMode("signup")}>Sign up for a campus account</button>
-        {appleSignInEnabled && <div className="auth-divider"><span />or<span /></div>}
-        {appleSignInEnabled && <button type="button" className="apple-button" disabled={loading || connection.waiting} onClick={() => void onAppleSignIn()}><Apple size={18} aria-hidden="true" />Continue with Apple</button>}
-        <button type="button" className="guest-choice" onClick={onClose}>Continue as guest</button>
+        <p className="auth-reason">{apiConfigured ? reasonCopy : "Campus accounts are unavailable in this preview."}</p>
+        {apiConfigured && <>
+          <button type="button" className="email-button" onClick={() => setMode("signin")}><Mail size={18} />Log in with school email</button>
+          <button type="button" className="existing-link" onClick={() => setMode("signup")}>Sign up for a campus account</button>
+          {appleSignInEnabled && <div className="auth-divider"><span />or<span /></div>}
+          {appleSignInEnabled && <button type="button" className="apple-button" disabled={loading || connection.waiting} onClick={() => void onAppleSignIn()}><Apple size={18} aria-hidden="true" />Continue with Apple</button>}
+        </>}
+        <button type="button" className={apiConfigured ? "guest-choice" : "primary-app-button"} onClick={onClose}>Continue as guest</button>
       </>}
       {mode === "verify" && <form className="auth-form" onSubmit={(event) => void verify(event)}>
         <div className="verification-state"><BadgeCheck size={19} /><span><b>{localInbox ? "Check the local inbox" : "Check your school inbox"}</b><small>{localInbox ? "The development inbox collects mail for this device." : "We protect reports, claims and case chat with verified accounts."}</small></span></div>

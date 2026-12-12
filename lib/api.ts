@@ -14,7 +14,7 @@ function browserApiBase() {
   if (loopbackHosts.has(url.hostname)) url.hostname = window.location.hostname;
   return url.href.replace(/\/$/, "");
 }
-const SESSION_KEY = "campusfind_session";
+export const sessionStorageKey = "campusfind_session";
 
 import type { CampusMemberScope, ProfileDetails } from "@/server/src/config/profile-options";
 
@@ -467,17 +467,17 @@ export async function logout(token?: string) {
 
 export function saveSession(session: ApiSession) {
   const stored = session.token === "campusfind-demo-session" ? session : { ...session, token: "" };
-  window.localStorage.setItem(SESSION_KEY, JSON.stringify(stored));
+  window.localStorage.setItem(sessionStorageKey, JSON.stringify(stored));
 }
 
 export function readSession(): ApiSession | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(SESSION_KEY);
+    const raw = window.localStorage.getItem(sessionStorageKey);
     if (!raw) return null;
     const session = JSON.parse(raw) as ApiSession;
     if (session.token && session.token !== "campusfind-demo-session") {
-      window.localStorage.setItem(SESSION_KEY, JSON.stringify({ ...session, token: "" }));
+      window.localStorage.setItem(sessionStorageKey, JSON.stringify({ ...session, token: "" }));
     }
     return session;
   } catch {
@@ -486,7 +486,7 @@ export function readSession(): ApiSession | null {
 }
 
 export function removeSession() {
-  window.localStorage.removeItem(SESSION_KEY);
+  window.localStorage.removeItem(sessionStorageKey);
 }
 
 export interface ApiPageMeta {

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
-import { profileThemeStorageKey } from "@/server/src/config/profile-options";
+import { profileThemeStoragePrefix } from "@/server/src/config/profile-options";
+import { sessionStorageKey } from "@/lib/api";
 import { campusFindTagline, campusName } from "@/lib/campus";
 import "./globals.css";
 import "./campus-theme.css";
@@ -48,7 +49,13 @@ export const viewport: Viewport = {
 
 const restoreTheme = `try {
   let mode;
-  try { mode = localStorage.getItem(${JSON.stringify(profileThemeStorageKey)}); } catch {}
+  try {
+    const session = JSON.parse(localStorage.getItem(${JSON.stringify(sessionStorageKey)}) || "null");
+    const accountId = session?.user?.id;
+    if (typeof accountId === "string" && accountId) {
+      mode = localStorage.getItem(${JSON.stringify(profileThemeStoragePrefix)} + accountId);
+    }
+  } catch {}
   document.documentElement.dataset.theme = ["light", "dark", "dim"].includes(mode) ? mode : (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 } catch {}`;
 

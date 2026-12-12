@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
 import test from "node:test";
+import { Script } from "node:vm";
 
 const buildDir = new URL("../.next/", import.meta.url);
 
@@ -13,4 +14,30 @@ test("the production build renders the CampusFind entry and serves its client as
   const clientScripts = [...html.matchAll(/<script[^>]+src="\/_next\/(static\/[^"]+\.js)"/g)];
   assert.ok(clientScripts.length > 0, "the entry needs a client script for onboarding");
   await Promise.all(clientScripts.map(([, path]) => access(new URL(path, buildDir))));
+});
+
+test("the first paint follows the device theme for guests and restores the signed-in account theme", async () => {
+  const html = await readFile(new URL("server/app/index.html", buildDir), "utf8");
+  const themeSource = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
+    .map(([, script]) => script)
+    .find(script => script.includes("document.documentElement.dataset.theme"));
+  assert.ok(themeSource, "the root layout should set a theme before hydration");
+  const bootstrap = new Script(themeSource);
+
+  function firstPaint(stored, dark) {
+    const dataset = {};
+    bootstrap.runInNewContext({
+      document: { documentElement: { dataset } },
+      localStorage: { getItem: key => stored[key] ?? null },
+      matchMedia: () => ({ matches: dark }),
+    });
+    return dataset.theme;
+  }
+
+  const stored = { "campusfind-theme": "dark", "campusfind-theme:campus-user": "dim" };
+  assert.equal(firstPaint(stored, false), "light");
+  assert.equal(firstPaint(stored, true), "dark");
+  assert.equal(firstPaint({ ...stored, campusfind_session: "invalid session" }, false), "light");
+  assert.equal(firstPaint({ ...stored, campusfind_session: JSON.stringify({ user: { id: "other-user" } }) }, false), "light");
+  assert.equal(firstPaint({ ...stored, campusfind_session: JSON.stringify({ user: { id: "campus-user" } }) }, false), "dim");
 });
