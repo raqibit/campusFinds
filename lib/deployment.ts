@@ -26,6 +26,7 @@ export function deploymentOrigin(value: string | undefined, allowLocal = false) 
 export function resolveWebMode(input: {
   apiBase?: string;
   proxyEnabled?: boolean;
+  previewFixtures?: boolean;
   demo?: string;
   maintenance?: string;
   environment: string;
@@ -40,6 +41,8 @@ export function resolveWebMode(input: {
   }
 
   if (input.maintenance === "true") return { mode: "maintenance", apiBase: "" } as const;
+  // An explicit API setting, even a malformed one, must never silently switch to fixtures.
+  if (input.previewFixtures && !input.apiBase?.trim()) return { mode: "demo", apiBase: "" } as const;
   if (local && input.demo === "true") return { mode: "demo", apiBase: "" } as const;
   if (apiBase) return { mode: "app", apiBase } as const;
   return { mode: "configuration", apiBase: "" } as const;

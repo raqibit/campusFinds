@@ -11,6 +11,14 @@ test("a missing API is a configuration error and production ignores demo flags",
   });
 });
 
+test("isolated preview fixtures respect maintenance and explicit API settings", () => {
+  const preview = { environment: "production", previewFixtures: true };
+  assert.deepEqual(resolveWebMode(preview), { mode: "demo", apiBase: "" });
+  assert.equal(resolveWebMode({ ...preview, maintenance: "true" }).mode, "maintenance");
+  assert.equal(resolveWebMode({ ...preview, apiBase: "invalid" }).mode, "configuration");
+  assert.equal(resolveWebMode({ ...preview, apiBase: "https://staging.example.org/api" }).mode, "app");
+});
+
 test("direct and same-origin API bases require the expected origin and path", () => {
   const mode = (apiBase: string, proxyEnabled = false) => resolveWebMode({ environment: "production", apiBase, proxyEnabled });
   assert.equal(mode("https://api.example.invalid/api/").apiBase, "https://api.example.invalid/api");

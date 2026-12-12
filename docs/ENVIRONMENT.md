@@ -9,8 +9,9 @@ Use the Vercel environment scope for each frontend deployment. Every `NEXT_PUBLI
 | Variable | Purpose and visibility | Development value | Production requirement | Action and redeploy |
 | --- | --- | --- | --- | --- |
 | `NEXT_PUBLIC_API_BASE_URL` | Required public API base | `http://127.0.0.1:5000/api` | `https://campusfind-api-c0x0.onrender.com/api` in direct mode | Configured. Rebuild only if changing. |
-| `NEXT_PUBLIC_SITE_URL` | Canonical HTTPS origin and social previews | `http://localhost:3000` | `https://ui-campusfinds.vercel.app` | Configured. Rebuild on change. |
+| `NEXT_PUBLIC_SITE_URL` | Canonical HTTPS origin and social previews | `http://localhost:3000` | `https://ui-campusfinds.vercel.app` | Set explicitly if needed. Defaults to the Vercel production hostname when available. |
 | `NEXT_PUBLIC_DEMO_MODE` | Optional public flag for local demo data | `false` | `false`. Production builds ignore `true`. | Optional. Rebuild if set. |
+| `CAMPUSFIND_PREVIEW_FIXTURES` | Set to `true` only on a Vercel preview branch without an API to browse labelled sample data. An explicit API setting takes precedence. | Omit | Ignored outside Vercel Preview. | Rebuild the preview after changes. |
 | `NEXT_PUBLIC_MAINTENANCE_MODE` | Optional public flag for a frontend maintenance screen | `false` | Default off. | Optional. Rebuild to change. |
 | `NEXT_PUBLIC_API_STARTUP_MS` | Optional browser readiness window in milliseconds | `75000` | Defaults to 75 seconds, allowed range 60–90 seconds. | Optional. Rebuild on change. |
 | `NEXT_PUBLIC_APPLE_SIGN_IN_ENABLED` | Optional public sign-in action | `false` | `false` unless Apple and callback settings are provisioned. | Configured. Rebuild on change. |

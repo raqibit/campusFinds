@@ -15,6 +15,9 @@ const privateHeaders = [
 
 const nextConfig: NextConfig = {
   env: {
+    NEXT_PUBLIC_PREVIEW_FIXTURES: String(
+      process.env.VERCEL_ENV === "preview" && process.env.CAMPUSFIND_PREVIEW_FIXTURES === "true",
+    ),
     NEXT_PUBLIC_CAMPUS_NAME: process.env.CAMPUS_NAME || "University of Ibadan",
     NEXT_PUBLIC_CAMPUS_SHORT_NAME: (process.env.CAMPUS_SHORT_NAME || "UI").toUpperCase(),
     NEXT_PUBLIC_CAMPUS_EMAIL_DOMAIN: process.env.CAMPUS_EMAIL_DOMAIN || "ui.edu.ng",

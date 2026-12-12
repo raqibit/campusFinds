@@ -81,7 +81,7 @@ Output directory: leave blank (Next.js default)
 Node.js version: 22.x
 ```
 
-Set `NEXT_PUBLIC_API_BASE_URL` only after the Express API is deployed. Without it, the interface intentionally runs in interactive demonstration mode. The Express server is a separate MERN service and is not started by the frontend Vercel deployment.
+Set `NEXT_PUBLIC_API_BASE_URL` only after the Express API is deployed. Without it, the site shows a service notice unless local demo mode or isolated preview fixtures are explicitly enabled. The Express server is a separate MERN service and is not started by the frontend Vercel deployment.
 
 ## Matching model
 

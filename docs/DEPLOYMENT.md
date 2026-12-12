@@ -17,6 +17,10 @@ The two live services deploy from `raqibit/campusFinds`, branch `main`, with the
 
 Set public variables at build time using the [environment reference](ENVIRONMENT.md). Preview deployments can point to an isolated preview API with explicitly allowed origins. Preview metadata sets `noindex`. Private APIs and query-linked screens carry an indexing exclusion header. Keep access control on the API.
 
+Only the repository root deploys to Vercel. Keep the unused `campusfinds-server` project disconnected from GitHub. Render builds the Express API from the root package.
+
+The `stabilization/production` preview has `CAMPUSFIND_PREVIEW_FIXTURES=true` and no API URL. Use fictional details. To test real sessions and uploads, supply an isolated staging API URL, allow the exact preview origin on that API and rebuild. Never promote a sample preview to production. Build production from `main` with its production variables.
+
 ## Render API
 
 | Setting | Value |

@@ -18,5 +18,13 @@ export default function Home() {
       </main>
     );
   }
+  if (webConfig.mode === "demo") {
+    return (
+      <div className="sample-preview">
+        <aside>Preview · Sample reports only · Use fictional details</aside>
+        <CampusFindApp />
+      </div>
+    );
+  }
   return <CampusFindApp />;
 }
