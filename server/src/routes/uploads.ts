@@ -2,6 +2,8 @@ import { University } from "../models/university.js";
 import { env } from "../config/env.js";
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
+import { Belonging } from "../models/belonging.js";
+import { canManageBelongings } from "../services/belongings-access.js";
 import { rateLimit } from "express-rate-limit";
 import multer from "multer";
 import sharp from "sharp";
@@ -16,11 +18,13 @@ import { Claim } from "../models/claim.js";
 import { CampusStatus } from "../models/campus-status.js";
 
 const router = Router();
-const purposes = z.enum(["report-media", "claim-evidence", "status-media"]);
+const purposes = z.enum(["report-media", "claim-evidence", "status-media", "belonging-photo", "belonging-proof"]);
 const contentTypes = {
   "report-media": new Set(["image/jpeg", "image/png", "image/webp"]),
   "status-media": new Set(["image/jpeg", "image/png", "image/webp"]),
   "claim-evidence": new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]),
+  "belonging-photo": new Set(["image/jpeg", "image/png", "image/webp"]),
+  "belonging-proof": new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]),
 } as const;
 
 function sniffContentType(buffer: Buffer) {
@@ -100,6 +104,9 @@ router.post(
   multer({ storage: multer.memoryStorage(), limits: { fileSize: maxUploadBytes, files: 1, fields: 1, fieldSize: 8192, parts: 2 } }).single("file"),
   asyncRoute(async (request, response) => {
     const purpose = purposes.parse(request.body.purpose);
+    if (purpose.startsWith("belonging-") && !canManageBelongings(request.auth!.membership)) {
+      throw new AppError(403, "Belonging attachments are unavailable.", "BELONGING_UPLOAD_UNAVAILABLE");
+    }
     const file = request.file;
     if (!file) throw new AppError(400, "Choose a file to upload.", "UPLOAD_FILE_REQUIRED");
     const detectedType = sniffContentType(file.buffer);
@@ -139,13 +146,14 @@ router.post(
     if (!isSafeUploadKey(input.key, input.purpose, request.auth!.userId)) {
       throw new AppError(404, "Upload not found.", "UPLOAD_NOT_FOUND");
     }
-    const [reportReference, activeClaimReference, previousClaimReference, statusReference] = await Promise.all([
+    const [reportReference, activeClaimReference, previousClaimReference, statusReference, belongingReference] = await Promise.all([
       Report.exists({ imageKeys: input.key }),
       Claim.exists({ proofKeys: input.key }),
       Claim.exists({ "evidenceHistory.proofKeys": input.key }),
       input.purpose === "status-media" ? CampusStatus.exists({ imageKey: input.key }) : null,
+      input.purpose.startsWith("belonging-") ? Belonging.exists({ $or: [{ photoKey: input.key }, { proofKey: input.key }] }) : null,
     ]);
-    if (reportReference || activeClaimReference || previousClaimReference || statusReference) {
+    if (reportReference || activeClaimReference || previousClaimReference || statusReference || belongingReference) {
       throw new AppError(409, "This file is attached to CampusFind content and cannot be removed.", "UPLOAD_IN_USE");
     }
     await deletePrivateObject(input.key);

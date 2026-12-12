@@ -51,6 +51,16 @@ test("production requires explicit infrastructure and sufficiently long JWT sign
   assert.throws(() => parseEnv({ ...productionConfig, JWT_SECRET: "short-production-secret" }));
 });
 
+test("Render supplies the public origin when the explicit setting is absent", () => {
+  const render = { ...productionConfig, RENDER_EXTERNAL_URL: "https://example.onrender.com" };
+  assert.equal(parseEnv({ ...render, API_PUBLIC_URL: undefined }).API_PUBLIC_URL, render.RENDER_EXTERNAL_URL);
+  assert.equal(parseEnv(render).API_PUBLIC_URL, productionConfig.API_PUBLIC_URL);
+  assert.throws(() => parseEnv({ ...render, API_PUBLIC_URL: "https://example.onrender.com/api" }), /API_PUBLIC_URL/);
+  assert.throws(() => parseEnv({ ...render, API_PUBLIC_URL: "bad-secret" }), issue => {
+    return issue instanceof Error && issue.message.includes("API_PUBLIC_URL") && !issue.message.includes("bad-secret");
+  });
+});
+
 test("development retains the documented local MongoDB default", () => {
   const config = parseEnv({ NODE_ENV: "development", JWT_SECRET: "local-development-secret-1234567890" });
   assert.equal(config.MONGODB_URI, "mongodb://127.0.0.1:27017/campusfind");

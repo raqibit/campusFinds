@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { configureTestDatabase } from "./support/test-database.js";
 
-if (!process.env.RUN_API_INTEGRATION_TESTS) {
+if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
   test("API integration suite (set RUN_API_INTEGRATION_TESTS=1 to run)", { skip: "integration tests are opt-in" }, () => {});
 } else {
+  const databaseName = configureTestDatabase();
   const { createApp } = await import("../src/app.js");
   const { connectDatabase } = await import("../src/config/database.js");
   const { env } = await import("../src/config/env.js");
@@ -136,15 +138,16 @@ if (!process.env.RUN_API_INTEGRATION_TESTS) {
 
   test.before(async () => {
     await connectDatabase();
-    await mongoose.connection.db?.dropDatabase();
+    assert.equal(mongoose.connection.db?.databaseName, databaseName);
+    await Report.init();
     const started = await startServer(createApp());
     server = started;
     baseUrl = started.url;
   });
 
   test.after(async () => {
-    await new Promise<void>((resolve, reject) => server.listener.close((error) => error ? reject(error) : resolve()));
-    await mongoose.connection.dropDatabase();
+    if (server) await new Promise<void>((resolve, reject) => server.listener.close((error) => error ? reject(error) : resolve()));
+    if (mongoose.connection.db?.databaseName === databaseName) await mongoose.connection.dropDatabase();
     await mongoose.connection.close();
   });
 
@@ -1554,6 +1557,103 @@ if (!process.env.RUN_API_INTEGRATION_TESTS) {
     const result = await request(summaryPath, { headers: auth(fixture.admin) });
     assert.ok((result.body!.data as { reasons: { reason: string; count: number }[] }).reasons.some(row => row.reason === "details" && row.count > 0));
     assert.ok(!JSON.stringify(result.body).includes(fixture.matchId));
+  });
+
+  test("reporting station links resolve only configured campus locations", async () => {
+    const saved = env.CAMPUS_REPORTING_STATIONS;
+    try {
+      env.CAMPUS_REPORTING_STATIONS = "";
+      assert.equal((await request("/api/landmarks/stations/kdl")).response.status, 404);
+      env.CAMPUS_REPORTING_STATIONS = "kdl,imaginary-location";
+      assert.deepEqual((await request("/api/landmarks/stations/kdl")).body?.data, { id: "kdl", name: "Kenneth Dike Library" });
+      assert.equal((await request("/api/landmarks/stations/imaginary-location")).response.status, 404);
+    } finally {
+      env.CAMPUS_REPORTING_STATIONS = saved;
+    }
+  });
+
+  test("private belongings support owner-only attachments, linked reports and revocable recovery tags", async () => {
+    const { owner, outsider } = await createFixture();
+    const settings = { FEATURE_BELONGINGS: env.FEATURE_BELONGINGS, FEATURE_RECOVERY_TAGS: env.FEATURE_RECOVERY_TAGS, API_PUBLIC_URL: env.API_PUBLIC_URL };
+    const belongs = "/api/belongings";
+    assert.equal((await request(belongs, { headers: auth(owner) })).response.status, 404);
+    Object.assign(env, { FEATURE_BELONGINGS: true, FEATURE_RECOVERY_TAGS: true, API_PUBLIC_URL: baseUrl });
+    try {
+      const { default: sharp } = await import("sharp");
+      const image = await sharp({ create: { width: 12, height: 8, channels: 3, background: "blue" } }).png().toBuffer();
+      const form = new FormData();
+      form.append("file", new Blob([new Uint8Array(image)], { type: "image/png" }), "calculator.png");
+      form.append("purpose", "belonging-photo");
+      const upload = await fetch(baseUrl + "/api/uploads", { method: "POST", headers: auth(owner), body: form });
+      assert.equal(upload.status, 201);
+      const { key } = (await upload.json()).data;
+      const create = await request(belongs, {
+        method: "POST", headers: auth(owner),
+        body: JSON.stringify({ title: "Blue calculator", category: "Electronics", serialNumber: "FIXTURE-PRIVATE", photoKey: key }),
+      });
+      assert.equal(create.response.status, 201);
+      const id = create.body?.data && "id" in create.body.data ? String(create.body.data.id) : "";
+      assert.match(id, /^[a-f\d]{24}$/);
+      const photo = await request(belongs + "/" + id + "/file?kind=photo", { headers: auth(owner) });
+      assert.equal(photo.response.status, 200);
+      const location = photo.body?.data && "url" in photo.body.data ? String(photo.body.data.url) : "";
+      assert.ok(location.startsWith(baseUrl + "/api/uploads/local"));
+      assert.equal((await fetch(location)).status, 200);
+      assert.equal((await request(belongs + "/" + id + "/file?kind=photo", { headers: auth(outsider) })).response.status, 404);
+      assert.deepEqual((await request(belongs, { headers: auth(outsider) })).body?.data, []);
+
+      const published = await request("/api/reports", {
+        method: "POST", headers: auth(owner),
+        body: JSON.stringify({
+          belongingId: id, type: "lost", title: "Blue calculator", category: "Electronics",
+          publicDescription: "Blue calculator misplaced after a class.", location: { label: "KDL" }, happenedAt: new Date().toISOString(),
+        }),
+      });
+      assert.equal(published.response.status, 201);
+      assert.doesNotMatch(JSON.stringify(published.body), /FIXTURE-PRIVATE|belonging-photo|belonging/);
+      const history = (await request(belongs, { headers: auth(owner) })).body?.data as { history: unknown[] }[];
+      assert.equal(history[0]?.history.length, 1);
+      const search = await request("/api/reports?q=" + encodeURIComponent("Blue calcuator lost near KDL"));
+      assert.equal(search.response.status, 200);
+      assert.ok((search.body?.data as { title: string }[]).some(item => item.title === "Blue calculator"));
+
+      const generated = await request(belongs + "/" + id + "/tag", { method: "POST", headers: auth(owner), body: "{}" });
+      const tag = generated.body?.data && "tag" in generated.body.data ? String(generated.body.data.tag) : "";
+      assert.match(tag, /^[A-Za-z0-9_-]{32}$/);
+      const landing = "/api/recovery-tags/" + tag;
+      assert.deepEqual((await request(landing)).body?.data, { active: true });
+      for (let i = 0; i < 2; i++) {
+        const notified = await request(landing + "/notify", { method: "POST", headers: { "x-campusfind-client": "1" }, body: "{}" });
+        assert.equal(notified.response.status, 202);
+      }
+      assert.equal(await Notification.countDocuments({ user: owner.userId, title: "Your recovery tag was scanned" }), 1);
+      assert.equal((await request(belongs + "/" + id + "/tag", { method: "DELETE", headers: auth(owner) })).response.status, 204);
+      assert.equal((await request(landing)).response.status, 404);
+      assert.equal((await request(belongs + "/" + id, { method: "DELETE", headers: auth(owner) })).response.status, 204);
+    } finally {
+      Object.assign(env, settings);
+    }
+  });
+
+  test("admin recovery cohort counts confirmed losses once with a full follow-up window", async () => {
+    const fixture = await createFixture();
+    const pair = await Match.findById(fixture.matchId).orFail();
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    const createdAt = new Date(today.getTime() - 14 * 86400000 + 1_000);
+    const completedAt = new Date(createdAt.getTime() + 86400000);
+    await Report.collection.updateOne({ _id: pair.lostReport }, { $set: { createdAt } });
+    const claim = await Claim.create({ match: pair._id, claimant: fixture.owner.userId, privateDetail: "Cohort fixture", status: "approved" });
+    await Handover.create({
+      claim: claim._id, foundReport: pair.foundReport, handoverPoint: "Test desk", scheduledFor: completedAt,
+      auditCode: "cohort-test-confirmed", finderConfirmedAt: completedAt, ownerConfirmedAt: completedAt, completedAt,
+    });
+    const result = await request("/api/admin/overview?days=1", { headers: auth(fixture.admin) });
+    assert.equal(result.response.status, 200);
+    const data = result.body?.data as { cohort?: { eligible: number; recovered: number; followUpDays: number } };
+    assert.equal(data.cohort?.eligible, 1);
+    assert.equal(data.cohort?.recovered, 1);
+    assert.equal(data.cohort?.followUpDays, 14);
   });
 
   test("pilot totals isolate the campus, count completions in the window and time valid reports", async () => {

@@ -7,6 +7,7 @@ const reportSchema = new Schema(
     reporter: { type: Types.ObjectId, ref: "User", required: true, index: true },
     type: { type: String, enum: ["lost", "found"], required: true, index: true },
     title: { type: String, required: true, trim: true },
+    belonging: { type: Types.ObjectId, ref: "Belonging", select: false },
     campusNoticePending: { type: Boolean, select: false },
     campusNoticeCursor: { type: Types.ObjectId, select: false },
     isSample: { type: Boolean, immutable: true },
@@ -90,6 +91,8 @@ const reportSchema = new Schema(
 reportSchema.index({ campusNoticePending: 1, _id: 1 }, { partialFilterExpression: { campusNoticePending: true } });
 reportSchema.index({ university: 1, type: 1, category: 1, status: 1, happenedAt: -1 });
 reportSchema.index({ university: 1, createdAt: -1, _id: -1 });
+reportSchema.index({ imageKeys: 1 }, { sparse: true });
+reportSchema.index({ belonging: 1, createdAt: -1 }, { partialFilterExpression: { belonging: { $exists: true } } });
 reportSchema.index({ university: 1, type: 1, category: 1, createdAt: -1, _id: -1 });
 reportSchema.index({ university: 1, category: 1, createdAt: -1, _id: -1 });
 reportSchema.index({ title: "text", publicDescription: "text", "location.label": "text" });

@@ -13,6 +13,8 @@
     "start": "next start",
     "test": "npm run server:test",
     "test:web": "node --test tests/rendered-html.test.mjs",
+    "test:proxy": "node --test tests/api-proxy.test.mjs",
+    "test:browser": "node --test tests/browser-smoke.test.mjs",
     "push:keys": "node scripts/generate-vapid-keys.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern server/dist --ignore-pattern .next",
@@ -30,7 +32,7 @@
     "server:seed": "tsx server/src/seed.ts",
     "server:seed:reports": "tsx server/src/seed-reports.ts",
     "server:test": "node --import tsx --test server/tests/**/*.test.ts",
-    "server:test:integration": "node --import tsx --test server/tests/api.integration.test.ts"
+    "server:test:integration": "node --import tsx --test server/tests/*.integration.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1157.0",

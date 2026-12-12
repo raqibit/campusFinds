@@ -1,0 +1,62 @@
+# Test CampusFind
+
+## Local verification
+
+Use Node.js 22 and an isolated loopback MongoDB instance. A Vercel or CI build can use the reserved example hosts below to verify production metadata without calling a deployed service.
+
+```powershell
+npm ci
+npm run lint
+npm run typecheck
+npm run server:build
+
+$env:NODE_ENV = "test"
+$env:JWT_SECRET = "campusfind-tests-only-signing-key"
+$env:MONGODB_URI = "mongodb://127.0.0.1:27017"
+npm test
+$env:RUN_API_INTEGRATION_TESTS = "1"
+npm run server:test:integration
+Remove-Item Env:NODE_ENV, Env:RUN_API_INTEGRATION_TESTS
+
+$env:NEXT_PUBLIC_SITE_URL = "https://campusfind.example.invalid"
+$env:NEXT_PUBLIC_API_BASE_URL = "https://api.campusfind.example.invalid/api"
+npm run build
+npm run test:web
+npm run test:proxy
+```
+
+The integration suites choose a fresh database name and only clean up that generated database. They require an unauthenticated loopback test server and disable outbound SMTP. Run migrations against a disposable database before using the operational check on a release. The test suite verifies initial application, concurrent execution, recovery after a failed backfill, preservation of records and re-running a completed version.
+
+| Suite | Coverage |
+| --- | --- |
+| Unit | Institutional identity, production environment checks, report photos, scoring, VAPID, pilot metrics, demo isolation and readiness state. |
+| API integration | Authentication and mocked SMTP, atomic refresh, all-device logout, public search, role checks, profile privacy, upload validation, evidence access, report edits and trash, idempotent publication, matching, claims, moderation, case chat, handover, pickup codes, alerts, study, community, private belongings and revocable QR tags. |
+| Rendered HTML | Public metadata with a configured origin, the setup screen without an API, manifest and linked assets, account-scoped theme before hydration. |
+| Next.js rewrite | Loopback upstream readiness and health, multipart body, HTTP method, query, cookie headers, cache isolation and redirects. |
+
+See [implementation progress](IMPLEMENTATION_PROGRESS.md) for observed results. Rendered-page and HTTP checks do not establish browser interaction or deployed service behaviour.
+
+## Browser and preview acceptance
+
+Install the optional browser runner in a clean test checkout and run the smoke suite. It uses a local mock API, covers cold startup, theme, data saver, guest results and the report entry, and checks the requested viewport widths in Chromium, Firefox and WebKit.
+
+```sh
+npm install --no-save --package-lock=false playwright@1.57.0
+npx playwright install chromium firefox webkit
+npm run test:browser
+```
+
+Set `CAMPUSFIND_TEST_BROWSER` to run one of those engines. The CI workflow also exposes this suite through a manual run on GitHub. Use the physical-device checks below before enabling the hosted proxy and scanner features.
+
+Use disposable, verified school-email test identities in isolated staging. Keep separate owner, finder, member, security and administrator accounts. Mailpit can accept all staged mail. Test on desktop Chrome, Safari and Firefox, Android Chrome and iOS Safari. Check widths from 320 to 1440 px with keyboard and reduced motion.
+
+1. Enter as guest, browse and search, change filters, reach a genuine empty result and confirm access restrictions.
+2. Simulate startup delays and offline reconnection. The report list should remain in a loading state during recovery. Verify the terminal retry and draft fields after reconnecting.
+3. Register from an allowed domain. Verify a code, try incorrect and expired codes, trigger resend cooldown, sign in, reload, refresh and sign out. Run the same sequence in direct and proxy modes, with restrictive cookie settings.
+4. Post one lost and one found report with images and a private clue. Try another submit after a simulated lost response. Confirm one report, inspect matching and push or in-app alerts, then edit or restore the item.
+5. Submit evidence, review the claim as a staff account, send a private case message, schedule or complete pickup and confirm the item returned. Verify the evidence and chat are inaccessible to other students.
+6. Check publication, upload retry, theme and keyboard navigation at mobile sizes. Feature-specific browser matrices remain release checks until executed.
+
+For pressable controls with load or permission states, verify they explain how to proceed. In hosted previews, verify cookies, max-size multipart uploads, image redirects, a slow cold start, and absence of private response caching. Check Web Push while the application is installed where required.
+
+Use public `/health` and `/ready` for a live smoke check. Conduct full workflows in staging or a coordinated pilot with authorised people, test data and harmless accounts.

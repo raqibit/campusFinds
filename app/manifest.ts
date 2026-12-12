@@ -5,11 +5,14 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "CampusFind",
     short_name: "CampusFind",
+    id: "/",
+    scope: "/",
+    lang: "en",
     description: `${campusFindTagline} at ${campusName}.`,
     start_url: "/",
     display: "standalone",
-    background_color: "#f8f7f4",
-    theme_color: "#142749",
+    background_color: "#f7f8f5",
+    theme_color: "#141916",
     orientation: "portrait",
     icons: [
       { src: "/campusfind-icon-192.png", sizes: "192x192", type: "image/png" },

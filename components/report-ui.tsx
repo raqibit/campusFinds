@@ -32,21 +32,23 @@ const categoryArt: Record<ItemCategory, string> = {
   Bag: "bag", Keys: "keys", Books: "books", Other: "other",
 };
 
-export function ReportImage({ report, alt = report.title, illustrate = false }: { report: ItemReport; alt?: string; illustrate?: boolean }) {
+export function ReportImage({ report, alt = report.title, illustrate = false, omitPhotos = false, lazy = false }: {
+  report: ItemReport; alt?: string; illustrate?: boolean; omitPhotos?: boolean; lazy?: boolean;
+}) {
   const [failedImage, setFailedImage] = useState<string>();
-  if (report.image && report.image !== failedImage) {
+  if (!omitPhotos && report.image && report.image !== failedImage) {
     const index = report.images?.indexOf(report.image) ?? 0;
     if (report.photoKinds?.[Math.max(0, index)] === "reference") {
       return <span className="reference-photo">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={report.image} alt={alt} onError={() => setFailedImage(report.image)} />
+        <img src={report.image} alt={alt} loading={lazy ? "lazy" : "eager"} decoding="async" onError={() => setFailedImage(report.image)} />
         <small>Reference image</small>
       </span>;
     }
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={report.image} alt={alt} onError={() => setFailedImage(report.image)} />;
+    return <img src={report.image} alt={alt} loading={lazy ? "lazy" : "eager"} decoding="async" onError={() => setFailedImage(report.image)} />;
   }
-  if (illustrate) return <span className="report-category-illustration">
+  if (illustrate && !omitPhotos) return <span className="report-category-illustration">
     {/* Optimized category artwork ships as a local WebP asset. */}
     {/* eslint-disable-next-line @next/next/no-img-element */}
     <img src={`/report-categories/${categoryArt[report.category] ?? categoryArt.Other}.webp`} alt="" loading="lazy" />

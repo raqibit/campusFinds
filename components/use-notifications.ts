@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { apiConfigured, listNotifications, markAllNotificationsRead, markNotificationRead, type ApiNotification, type ApiPageMeta, type ApiSession } from "@/lib/api";
+import { demoEnabled } from "@/lib/client-config";
 import { enableAlertAudio, getAlertSound, playAlertChime } from "@/lib/alert-sounds";
 import { seedNotifications } from "@/lib/demo-data";
 import type { NotificationItem } from "@/lib/types";
@@ -25,8 +26,8 @@ function mapApiNotification(item: ApiNotification): NotificationItem {
   };
 }
 
-export function useNotifications(session: ApiSession | null) {
-  const [localItems, setLocalItems] = useState(apiConfigured ? [] : seedNotifications);
+export function useNotifications(session: ApiSession | null, connectionRevision: number) {
+  const [localItems, setLocalItems] = useState(demoEnabled ? seedNotifications : []);
   const [feed, setFeed] = useState<NotificationFeed | null>(null);
   const [kind, setKind] = useState<AlertFilter>("all");
   const [page, setPage] = useState(1);
@@ -89,7 +90,7 @@ export function useNotifications(session: ApiSession | null) {
       if (!document.hidden) void refresh();
     }, 15_000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [remoteSession, page, revision, kind]);
+  }, [remoteSession, page, revision, kind, connectionRevision]);
 
   function reload() {
     setRevision((current) => current + 1);
@@ -120,7 +121,7 @@ export function useNotifications(session: ApiSession | null) {
 
   function reset() {
     setKind("all");
-    setLocalItems(apiConfigured ? [] : seedNotifications);
+    setLocalItems(demoEnabled ? seedNotifications : []);
     setFeed(null);
     setFailure(null);
     lastChime.current = null;

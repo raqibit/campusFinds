@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+  workflow_dispatch:
   push:
     branches: [main]
 
@@ -12,6 +13,20 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      NEXT_PUBLIC_API_BASE_URL: https://api.campusfind.example.invalid/api
+      NEXT_PUBLIC_SITE_URL: https://campusfind.example.invalid
+      NEXT_PUBLIC_DEMO_MODE: "false"
+    services:
+      mongo:
+        image: mongo:8
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,5 +41,27 @@ jobs:
         env:
           NODE_ENV: test
           JWT_SECRET: campusfind-ci-test-only-signing-key
+      - run: npm run server:test:integration
+        env:
+          NODE_ENV: test
+          JWT_SECRET: campusfind-ci-test-only-signing-key
+          MONGODB_URI: mongodb://127.0.0.1:27017
+          RUN_API_INTEGRATION_TESTS: "1"
       - run: npm run build
       - run: npm run test:web
+      - run: npm run test:proxy
+
+  browser-smoke:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.57.0
+      - run: npx --no-install playwright install --with-deps chromium firefox webkit
+      - run: npm run test:browser

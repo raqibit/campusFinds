@@ -21,6 +21,8 @@ import { isSafeUploadKey, maxUploadBytes } from "../services/storage-keys.js";
 import { readMatchQuality } from "../services/match-quality.js";
 
 import { campusReturnStats } from "../pilot-returns.js";
+import { recoveryCohort } from "../services/recovery-cohort.js";
+import { reportingStations } from "../services/reporting-stations.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -39,14 +41,15 @@ router.get("/overview", requireAdmin, asyncRoute(async (request, response) => {
   const end = new Date();
   end.setUTCHours(24, 0, 0, 0);
   const start = new Date(end.getTime() - query.days * 86400000);
-  const [summary, queue, selfRecovered] = await Promise.all([
+  const [summary, queue, selfRecovered, cohort] = await Promise.all([
     campusReturnStats(Report.db.db!, university, start, end),
     Claim.aggregate([{ $match: { status: "pending" } },
       { $lookup: { from: "matches", localField: "match", foreignField: "_id", as: "pair" } },
       { $match: { "pair.university": university } }, { $count: "total" }]),
     Report.countDocuments({ university, resolution: "self_recovered", isSample: { $ne: true } }),
+    recoveryCohort(Report.db.db!, university, start, end),
   ]);
-  response.json({ data: { ...summary, pending: queue[0]?.total ?? 0, selfRecovered } });
+  response.json({ data: { ...summary, pending: queue[0]?.total ?? 0, selfRecovered, cohort, stations: reportingStations() } });
 }));
 
 router.get("/handover-agenda", requireSecurityStaff, asyncRoute(async (request, response) => {

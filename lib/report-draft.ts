@@ -28,6 +28,8 @@ export function newReportDraft(type: ReportType) {
     timeWindow: "" as TimeWindow | "",
     photoChoice: "" as "" | "none" | "photos",
     step: 1,
+    belongingId: undefined as string | undefined,
+    stationId: undefined as string | undefined,
     privateDetails: "",
     latitude: undefined as number | undefined,
     longitude: undefined as number | undefined,
@@ -36,30 +38,53 @@ export function newReportDraft(type: ReportType) {
 
 export type ReportDraft = ReturnType<typeof newReportDraft>;
 
+function draftStores() {
+  return [() => localStorage, () => sessionStorage];
+}
+
 function savedDrafts(accountId: string, type: ReportType): Partial<ReportDraft>[] {
   const legacyKey = draftStorageKey(accountId);
-  const raw = sessionStorage.getItem(legacyKey + "." + type);
-  const values = raw ? JSON.parse(raw) : [];
-  const drafts = Array.isArray(values) ? values : [];
-  const legacy = JSON.parse(sessionStorage.getItem(legacyKey) || "null");
-  if (legacy?.type === type && !drafts.some(value => value.submissionId === legacy.submissionId)) drafts.push(legacy);
-  return drafts.filter(value => value?.type === type && /^[a-f0-9]{32}$/.test(value.submissionId));
+  const drafts = new Map<string, Partial<ReportDraft>>();
+  for (const storage of draftStores().reverse()) {
+    try {
+      const values = JSON.parse(storage().getItem(legacyKey + "." + type) || "[]");
+      const legacy = JSON.parse(storage().getItem(legacyKey) || "null");
+      const candidates = [...(Array.isArray(values) ? values : []), legacy];
+      for (const value of candidates) {
+        if (value?.type === type && typeof value.submissionId === "string" && /^[a-f0-9]{32}$/.test(value.submissionId) &&
+          !drafts.has(value.submissionId)) drafts.set(value.submissionId, value);
+      }
+    } catch { /* Try the other store if this store is unavailable or corrupt. */ }
+  }
+  return Array.from(drafts.values());
 }
 
 function writeDrafts(accountId: string, type: ReportType, drafts: Partial<ReportDraft>[]) {
   const legacyKey = draftStorageKey(accountId);
   const key = legacyKey + "." + type;
-  if (drafts.length) sessionStorage.setItem(key, JSON.stringify(drafts));
-  else sessionStorage.removeItem(key);
-  if (JSON.parse(sessionStorage.getItem(legacyKey) || "null")?.type === type) sessionStorage.removeItem(legacyKey);
+  let written = false;
+  for (const storage of draftStores()) {
+    try {
+      const store = storage();
+      if (drafts.length && !written) store.setItem(key, JSON.stringify(drafts));
+      else store.removeItem(key);
+      written = true;
+      if (JSON.parse(store.getItem(legacyKey) || "null")?.type === type) store.removeItem(legacyKey);
+    } catch { /* Fall back to tab storage when device storage is blocked. */ }
+  }
+  if (!written) throw new Error("Draft storage is unavailable.");
 }
 
 export function restoreReportDraft(accountId: string, initialType: ReportType, prefill?: CreatePrefill | null) {
   const draft = newReportDraft(initialType);
   try {
-    const saved = savedDrafts(accountId, initialType)[0];
+    const available = savedDrafts(accountId, initialType);
+    const saved = prefill?.belongingId ? available.find(value => value.belongingId === prefill.belongingId)
+      : prefill?.stationId ? available.find(value => value.stationId === prefill.stationId) : available[0];
     if (saved && typeof saved.submissionId === "string") {
       draft.submissionId = saved.submissionId;
+      if (typeof saved.belongingId === "string" && /^[a-f0-9]{24}$/i.test(saved.belongingId)) draft.belongingId = saved.belongingId;
+      if (typeof saved.stationId === "string" && /^[a-z0-9-]{1,50}$/.test(saved.stationId)) draft.stationId = saved.stationId;
       for (const field of ["title", "description", "colour", "brand", "model", "location", "noticedAt", "date"] as const) {
         if (typeof saved[field] === "string") draft[field] = saved[field];
       }
@@ -72,8 +97,10 @@ export function restoreReportDraft(accountId: string, initialType: ReportType, p
       draft.step = draft.photoChoice === "none" && Number.isInteger(saved.step) ? Math.max(1, Math.min(5, saved.step!)) : 1;
       return { draft, restored: true };
     }
-  } catch { /* The form also works when tab storage is unavailable. */ }
+  } catch { /* The form also works when storage is unavailable. */ }
   if (prefill?.type === initialType) {
+    draft.belongingId = prefill.belongingId;
+    draft.stationId = prefill.stationId;
     draft.title = prefill.title || "";
     draft.category = prefill.category || "";
     draft.location = prefill.location || "";
@@ -87,10 +114,10 @@ export function restoreReportDraft(accountId: string, initialType: ReportType, p
 
 export function saveReportDraft(accountId: string, draft: ReportDraft) {
   const others = savedDrafts(accountId, draft.type).filter(value => value.submissionId !== draft.submissionId);
-  const { submissionId, type, title, category, description, colour, brand, model, location, date,
+  const { submissionId, type, title, category, description, colour, brand, model, location, date, belongingId, stationId,
     noticedAt, timeWindow, detailsUnknown, locationUnknown, dateUnknown, photoChoice, step } = draft;
   const publicFields = { submissionId, type, title, category, description, colour, brand, model,
-    location, date, noticedAt, timeWindow, detailsUnknown, locationUnknown, dateUnknown, photoChoice, step };
+    location, date, noticedAt, timeWindow, detailsUnknown, locationUnknown, dateUnknown, photoChoice, step, belongingId, stationId };
   const hasInput = Boolean(title || category || description || colour || brand || model || location || date || photoChoice || noticedAt);
   writeDrafts(accountId, type, hasInput ? [publicFields, ...others] : others);
 }
@@ -101,7 +128,11 @@ export function clearReportDraft(accountId: string, type?: ReportType, submissio
       const others = submissionId ? savedDrafts(accountId, type).filter(value => value.submissionId !== submissionId) : [];
       writeDrafts(accountId, type, others);
     } else {
-      for (const suffix of ["", ".lost", ".found"]) sessionStorage.removeItem(draftStorageKey(accountId) + suffix);
+      for (const storage of draftStores()) {
+        try {
+          for (const suffix of ["", ".lost", ".found"]) storage().removeItem(draftStorageKey(accountId) + suffix);
+        } catch { /* Try the next store. */ }
+      }
     }
   } catch { /* Nothing further to clear when storage is unavailable. */ }
 }

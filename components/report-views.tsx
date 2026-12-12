@@ -16,6 +16,8 @@ import { ReportReviewForm } from "./report-moderation";
 import { ReportMap } from "./report-map";
 import { campusLandmarks, findCampusLandmark } from "@/server/src/config/campus-landmarks";
 import { getReportOwnership, searchReports, type ReportWatchInput } from "@/lib/api";
+import { backend } from "@/lib/connection";
+import { useDataSaver } from "@/components/use-data-saver";
 import type { CreatePrefill, ItemCategory, ItemReport, ReportType } from "@/lib/types";
 import { categories, LocationMapPreview, ReportImage, ReportKind, ReportStatusBadge } from "@/components/report-ui";
 import { displayReportLocation, mapApiReport } from "@/lib/report-mapping";
@@ -60,7 +62,9 @@ export function BrowseView({
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const [searchRevision, setSearchRevision] = useState(0);
+  const dataSaver = useDataSaver();
   const requestVersion = useRef(0);
+  const paginationRequest = useRef<AbortController>(undefined);
   const lastQuery = useRef("");
 
   useEffect(() => {
@@ -104,6 +108,8 @@ export function BrowseView({
     return () => {
       window.clearTimeout(timer);
       controller.abort();
+      paginationRequest.current?.abort();
+      paginationRequest.current = undefined;
       requestVersion.current += 1;
     };
   }, [apiMode, category, query, type, filters, searchRevision, connectionRevision]);
@@ -150,7 +156,9 @@ export function BrowseView({
   if (filters.until) activeChips.push({ label: `Until ${filters.until}`, clear: () => setFilters((f) => ({ ...f, until: "" })) });
 
   async function loadMore() {
-    if (loadingMore || loading) return;
+    if (paginationRequest.current || loading) return;
+    const controller = new AbortController();
+    paginationRequest.current = controller;
     const version = requestVersion.current;
     setLoadingMore(true);
     setError("");
@@ -163,6 +171,7 @@ export function BrowseView({
         category: category === "All" ? undefined : category,
         page: nextPage,
         limit: 18,
+        signal: controller.signal,
       });
       if (version !== requestVersion.current) return;
       setRemoteReports((items) => [...items, ...result.data.map(mapApiReport)]);
@@ -171,6 +180,7 @@ export function BrowseView({
     } catch (issue) {
       if (version === requestVersion.current) setError(issue instanceof Error ? issue.message : "More reports could not be loaded.");
     } finally {
+      if (paginationRequest.current === controller) paginationRequest.current = undefined;
       if (version === requestVersion.current) setLoadingMore(false);
     }
   }
@@ -280,7 +290,8 @@ export function BrowseView({
       </div>}
 
       <div className="result-count">
-        <div className="results-heading"><h2>Campus reports</h2><strong aria-live="polite">{loading ? "Searching…" : `${apiMode ? remoteTotal : filtered.length} items`}</strong></div>
+        <div className="results-heading"><h2>Campus reports</h2><strong aria-live="polite">{loading ? "Searching…" : error && !filtered.length ? "Unavailable" : `${apiMode ? remoteTotal : filtered.length} items`}</strong></div>
+        <button type="button" className="secondary-app-button browse-map-toggle" aria-pressed={dataSaver.enabled} onClick={() => dataSaver.setEnabled(!dataSaver.enabled)}>Data saver</button>
         <button
           type="button"
           className="secondary-app-button browse-map-toggle"
@@ -322,6 +333,7 @@ export function BrowseView({
                   <BrowseCard
                     key={report.id}
                     report={report}
+                    dataSaver={dataSaver.enabled}
                     selected={mapVisible && selectedMapReport?.id === report.id}
                     onClick={() => onOpen(report)}
                   />
@@ -336,9 +348,12 @@ export function BrowseView({
                 const place = campusShortName === "UI" ? findCampusLandmark(query.trim()) : undefined;
                 onReportLost({ title: place ? "" : query.trim(), location: filters.landmark || place?.name, category: category === "All" ? undefined : category });
               }}>Report a lost item</button>}
-              <p>{error ? "Check your connection and try again." : "Try an item name or a UI landmark, or clear your filters."}</p>
+              <p>{error || "Try an item name or a UI landmark, or clear your filters."}</p>
               {error ? (
-                <button type="button" className="secondary-app-button" onClick={() => setSearchRevision((revision) => revision + 1)}>
+                <button type="button" className="secondary-app-button" onClick={() => {
+                  if (backend.getSnapshot().waiting) void backend.ensure(true);
+                  else setSearchRevision(revision => revision + 1);
+                }}>
                   Retry search
                 </button>
               ) : (
@@ -384,7 +399,7 @@ export function BrowseView({
               {selectedMapReport && (
                 <div className="map-preview-sheet" aria-label="Selected map item">
                   <div className="map-preview-thumb">
-                    <ReportImage report={selectedMapReport} alt="" />
+                    <ReportImage report={selectedMapReport} alt="" omitPhotos={dataSaver.enabled} />
                   </div>
                   <div className="map-preview-info">
                     <strong>{selectedMapReport.title}</strong>
@@ -406,11 +421,11 @@ export function BrowseView({
   );
 }
 
-function BrowseCard({ report, selected, onClick }: { report: ItemReport; selected?: boolean; onClick: () => void }) {
+function BrowseCard({ report, selected, dataSaver, onClick }: { report: ItemReport; selected?: boolean; dataSaver: boolean; onClick: () => void }) {
   return (
     <button type="button" className="browse-card" data-photo={Boolean(report.image)} data-selected={selected || undefined} onClick={onClick}>
       <div className="browse-card-image">
-        <ReportImage report={report} alt="" illustrate />
+        <ReportImage report={report} alt="" illustrate lazy omitPhotos={dataSaver} />
         <ReportKind report={report} />
         {!report.isSample && <ReportStatusBadge status={report.status} />}
       </div>

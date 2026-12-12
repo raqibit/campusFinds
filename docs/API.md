@@ -103,3 +103,20 @@ found-report finder.
 - `GET /api/report-moderation?queue=flagged|appealed|reviewed|overdue|delivery&page=1` is an administrator queue. `POST /api/report-moderation/:id` takes an action and reason. Members can flag a report, the reporter can appeal a rejection, and administrators can reject, dismiss or restore. `GET /api/reports/mine` includes the reporter's review outcome. Staff-only history includes the actor, reason, time and both report states.
 - `GET /api/chats/:matchId/events` sends authenticated server-sent refresh events. Read messages with the last seen `after` timestamp and `afterId` to disambiguate equal timestamps. Reuse the same `clientMessageId` when retrying a send. History, delivery and posting are limited to the two participants between approval and completed handover.
 - Staff membership is independent of the security and administrator roles. Each deployment binds its database to its campus before starting matching or push workers. The example environment lists campus identity, retention and calibration settings.
+## Recovery tools
+
+The API gates private belongings and recovery tags with server configuration. Verified students can reach their own registry. A report can refer to a belonging only when its reporter owns that record. A public report contains no registry reference or private attachment.
+
+| Method | Route | Access | Purpose |
+| --- | --- | --- | --- |
+| GET, POST | `/api/belongings` | Verified owner | List private records and report history, or register an item. |
+| PUT, DELETE | `/api/belongings/:id` | Verified owner | Edit or remove a belonging. |
+| POST | `/api/belongings/:id/recovered` | Verified owner | Record a personal recovery. |
+| GET | `/api/belongings/:id/file?kind=photo` | Verified owner | Receive a short-lived signed attachment URL. Use `kind=proof` for ownership evidence. |
+| POST, DELETE | `/api/belongings/:id/tag` | Verified owner | Create, replace or deactivate a tag. |
+| GET | `/api/recovery-tags/:tag` | Public | Check an active tag without revealing its owner or item. |
+| POST | `/api/recovery-tags/:tag/notify` | Public | Record one in-app owner notice per tag per UTC day. |
+| GET | `/api/landmarks/stations/:id` | Public | Resolve an approved reporting station to its landmark. |
+| POST | `/api/auth/logout-all` | Signed in | Revoke all sessions and their push registrations. |
+
+Health and readiness endpoints return only service status. The API returns a no-store response for private data and supplies a request ID for diagnostics. The browser can retry a safe read after reconnecting.

@@ -3,17 +3,10 @@ import type { StatusReaction, StatusTone } from "@/server/src/config/campus-stat
 import type { StudyActivity } from "@/server/src/config/study-tracker";
 import type { CampusRoomId, ChatPreferences } from "@/server/src/config/chat";
 import type { MatchFeedbackReason } from "@/server/src/config/match-feedback";
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL?.trim().replace(/\/$/, "") || "";
-const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
-function browserApiBase() {
-  if (typeof window === "undefined" || !loopbackHosts.has(window.location.hostname) || !/^https?:\/\//.test(API_BASE_URL)) return API_BASE_URL;
-  const url = new URL(API_BASE_URL);
-  // The two loopback hostnames are different cookie sites in the browser.
-  if (loopbackHosts.has(url.hostname)) url.hostname = window.location.hostname;
-  return url.href.replace(/\/$/, "");
-}
+import { abortable, type Readiness } from "./backend-readiness";
+import { browserApiBase, demoEnabled, webConfig } from "./client-config";
+import { backend } from "./connection";
+import { prepareImageForUpload } from "./image-preparation";
 export const sessionStorageKey = "campusfind_session";
 
 import type { CampusMemberScope, ProfileDetails } from "@/server/src/config/profile-options";
@@ -31,6 +24,7 @@ export interface ApiSession {
     role: "student" | "finder" | "security" | "admin";
     verified: boolean;
     linkedProviders?: string[];
+    features?: { belongings: boolean; recoveryTags: boolean };
     university: { id: string; name: string; shortName: string };
   };
 }
@@ -194,7 +188,7 @@ export interface ApiUploadedFile {
   publicUrl?: string;
 }
 
-export const apiConfigured = Boolean(API_BASE_URL);
+export const apiConfigured = webConfig.mode === "app";
 export const appleSignInEnabled = process.env.NEXT_PUBLIC_APPLE_SIGN_IN_ENABLED === "true";
 
 export class ApiRequestError extends Error {
@@ -202,26 +196,17 @@ export class ApiRequestError extends Error {
     message: string,
     public readonly status: number,
     public readonly code?: string,
+    public readonly requestId?: string,
   ) {
     super(message);
     this.name = "ApiRequestError";
   }
 }
 
-export const connectionFailureEvent = "campusfind:connection-failure";
-
-export async function checkConnection(signal: AbortSignal) {
-  if (!apiConfigured) return navigator.onLine;
-  const url = new URL(browserApiBase() + "/../ready", window.location.href);
-  const response = await fetch(url, { cache: "no-store", signal, credentials: "omit" });
-  if (!response.ok) return false;
-  const body = await response.json();
-  return body.service === "campusfind-api" && body.status === "ready";
-}
-
-function connectionFailure(message: string) {
-  if (typeof window !== "undefined") window.dispatchEvent(new Event(connectionFailureEvent));
-  return new ApiRequestError(message, 503, "API_UNAVAILABLE");
+function availabilityError(phase: Readiness["phase"]) {
+  if (phase === "offline") return new ApiRequestError("You’re offline. Check your internet connection.", 0, "OFFLINE");
+  if (phase === "database") return new ApiRequestError("CampusFind is waiting for its database connection.", 503, "DATABASE_UNAVAILABLE");
+  return new ApiRequestError("CampusFind cannot be reached right now. Try reconnecting.", 503, "API_UNAVAILABLE");
 }
 
 async function fetchJson(url: string, options: RequestInit) {
@@ -231,12 +216,13 @@ async function fetchJson(url: string, options: RequestInit) {
   options.signal?.addEventListener("abort", cancel, { once: true });
   const timer = setTimeout(cancel, options.body instanceof FormData ? 90_000 : 15_000);
   try {
-    const response = await fetch(url, { ...options, signal: controller.signal });
+    const response = await fetch(url, { ...options, cache: "no-store", signal: controller.signal });
     const body = response.status === 204 ? "" : await response.text();
     let payload;
     try { payload = body ? JSON.parse(body) : null; } catch { payload = null; }
-    if ([502, 504].includes(response.status) || (response.status === 503 && !payload?.error?.code)) {
-      throw connectionFailure("CampusFind is temporarily unavailable. Try again when the connection returns.");
+    if (response.status === 503 && payload?.error?.code === "DATABASE_UNAVAILABLE") throw availabilityError("database");
+    if ([502, 504].includes(response.status) || (response.status === 503 && (!payload?.error?.code || payload.error.code === "BACKEND_STARTING"))) {
+      throw availabilityError("unavailable");
     }
     if (response.ok && response.status !== 204 && payload == null) {
       throw new ApiRequestError("CampusFind returned an unreadable response. Please try again.", response.status, "INVALID_RESPONSE");
@@ -245,39 +231,75 @@ async function fetchJson(url: string, options: RequestInit) {
   } catch (issue) {
     if (options.signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
     if (issue instanceof ApiRequestError) throw issue;
-    throw connectionFailure(controller.signal.aborted
-      ? "The request took too long. Please try again."
-      : "CampusFind could not be reached. Check your connection and try again.");
+    if (typeof navigator !== "undefined" && navigator.onLine === false) throw availabilityError("offline");
+    if (controller.signal.aborted) throw new ApiRequestError("The request took too long. Please try again.", 408, "REQUEST_TIMEOUT");
+    throw availabilityError("unavailable");
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener("abort", cancel);
   }
 }
 
+const availabilityCodes = new Set(["API_UNAVAILABLE", "REQUEST_TIMEOUT", "OFFLINE", "DATABASE_UNAVAILABLE"]);
+const noRefreshPaths = new Set(["/auth/login", "/auth/register", "/auth/verify-email", "/auth/resend-verification", "/auth/password-reset/request", "/auth/password-reset/confirm", "/auth/refresh", "/auth/logout"]);
+export const sessionExpiredEvent = "campusfind:session-expired";
+let sessionRevision = 0;
+let refreshInFlight: Promise<boolean> | undefined;
+
+function refreshAccess(base: string, revision: number) {
+  if (revision !== sessionRevision) return Promise.resolve(true);
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = fetchJson(`${base}/auth/refresh`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "X-CampusFind-Client": "1" },
+  }).then(({ response }) => {
+    if (response.ok) sessionRevision += 1;
+    if (response.status === 401 && typeof window !== "undefined" && readSessionHint()) {
+      window.dispatchEvent(new Event(sessionExpiredEvent));
+    }
+    return response.ok;
+  }).finally(() => { refreshInFlight = undefined; });
+  return refreshInFlight;
+}
+
 async function request<T>(path: string, options: RequestInit = {}, token?: string) {
   const base = browserApiBase();
-  if (!base) throw new Error("The CampusFind API URL is not configured.");
-  const send = (includeBearer: boolean) => fetchJson(`${base}${path}`, {
-    ...options,
-    credentials: "include",
-    headers: {
-      ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
-      "X-CampusFind-Client": "1",
-      ...options.headers,
-      ...(includeBearer && token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-  });
-  let { response, payload } = await send(true);
-  const noRefreshPaths = ["/auth/login", "/auth/register", "/auth/verify-email", "/auth/resend-verification", "/auth/password-reset/request", "/auth/password-reset/confirm", "/auth/refresh", "/auth/logout"];
-  if (response.status === 401 && !noRefreshPaths.includes(path)) {
-    const refresh = await fetchJson(`${base}/auth/refresh`, {
-      method: "POST",
-      credentials: "include",
-      signal: options.signal,
-      headers: { "X-CampusFind-Client": "1" },
-    });
-    if (refresh.response.ok) ({ response, payload } = await send(false));
+  if (!base) throw new ApiRequestError("CampusFind account and report services are unavailable.", 503, "API_CONFIGURATION");
+  const browser = typeof window !== "undefined";
+  const read = ["GET", "HEAD"].includes((options.method || "GET").toUpperCase());
+  if (browser && backend.getSnapshot().waiting) {
+    const state = await abortable(backend.ensure(), options.signal);
+    if (state.waiting) throw availabilityError(state.phase);
   }
+  const headers = new Headers(options.headers);
+  if (options.body && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  if (!read) headers.set("X-CampusFind-Client", "1");
+  const send = (includeBearer: boolean) => {
+    const requestHeaders = new Headers(headers);
+    if (includeBearer && token) requestHeaders.set("Authorization", `Bearer ${token}`);
+    return fetchJson(`${base}${path}`, { ...options, credentials: "include", headers: requestHeaders });
+  };
+  const revision = sessionRevision;
+  let result;
+  try {
+    result = await send(true);
+  } catch (issue) {
+    if (!browser || !(issue instanceof ApiRequestError) || !availabilityCodes.has(issue.code ?? "")) throw issue;
+    const recovery = backend.recover();
+    if (!read) throw issue;
+    const state = await abortable(recovery, options.signal);
+    if (state.waiting) throw state.phase === "unavailable" ? issue : availabilityError(state.phase);
+    result = await send(true);
+  }
+  if (result.response.status === 401 && !noRefreshPaths.has(path)) {
+    const refreshed = await abortable(refreshAccess(base, revision), options.signal);
+    if (refreshed) {
+      if (read) result = await send(false);
+      else throw new ApiRequestError("Your session has been restored. Submit this action again.", 401, "SESSION_REFRESHED");
+    }
+  }
+  const { response, payload } = result;
   if (!response.ok) {
     const fallback = response.status === 429 ? "Too many requests. Wait a moment and try again."
       : response.status >= 500 ? "CampusFind could not finish this request. Please try again shortly."
@@ -286,6 +308,7 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
       payload?.error?.message || fallback,
       response.status,
       payload?.error?.code,
+      response.headers.get("x-request-id") ?? undefined,
     );
   }
   return payload as T;
@@ -369,8 +392,8 @@ export async function startOAuthLink(token: string, provider: "apple") {
   return response.data.url;
 }
 
-export async function getCurrentSession() {
-  const response = await request<{ data: { user: ApiSession["user"] } }>("/auth/me", {}, "");
+export async function getCurrentSession(signal?: AbortSignal) {
+  const response = await request<{ data: { user: ApiSession["user"] } }>("/auth/me", { signal });
   return { token: "", user: response.data.user };
 }
 
@@ -461,32 +484,39 @@ export function changePassword(token: string, input: { currentPassword: string; 
   }, token);
 }
 
-export async function logout(token?: string) {
-  await request<void>("/auth/logout", { method: "POST", body: "{}" }, token);
+export async function logout(token?: string, allDevices = false) {
+  await refreshInFlight?.catch(() => false);
+  await request<void>(allDevices ? "/auth/logout-all" : "/auth/logout", { method: "POST", body: "{}" }, token);
+  sessionRevision += 1;
 }
 
 export function saveSession(session: ApiSession) {
-  const stored = session.token === "campusfind-demo-session" ? session : { ...session, token: "" };
-  window.localStorage.setItem(sessionStorageKey, JSON.stringify(stored));
+  try {
+    window.localStorage.setItem(sessionStorageKey, JSON.stringify({ user: { id: session.user.id } }));
+  } catch { /* Browser cookies still hold the authenticated session. */ }
 }
 
-export function readSession(): ApiSession | null {
+export function readSessionHint(): string | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(sessionStorageKey);
     if (!raw) return null;
-    const session = JSON.parse(raw) as ApiSession;
-    if (session.token && session.token !== "campusfind-demo-session") {
-      window.localStorage.setItem(sessionStorageKey, JSON.stringify({ ...session, token: "" }));
+    const session = JSON.parse(raw) as { token?: string; user?: { id?: string } };
+    if ((!demoEnabled && session.token === "campusfind-demo-session") || typeof session.user?.id !== "string") {
+      removeSession();
+      return null;
     }
-    return session;
+    if (session.token !== undefined || Object.keys(session.user).length !== 1) {
+      window.localStorage.setItem(sessionStorageKey, JSON.stringify({ user: { id: session.user.id } }));
+    }
+    return session.user.id;
   } catch {
     return null;
   }
 }
 
 export function removeSession() {
-  window.localStorage.removeItem(sessionStorageKey);
+  try { window.localStorage.removeItem(sessionStorageKey); } catch { /* Storage can be disabled. */ }
 }
 
 export interface ApiPageMeta {
@@ -599,6 +629,7 @@ export async function publishReport(
     timeWindow?: TimeWindow;
     photoKinds?: PhotoKind[];
     imageKeys: string[];
+    belongingId?: string;
     submissionId?: string;
   },
 ) {
@@ -610,11 +641,12 @@ export async function publishReport(
   return response;
 }
 
-type UploadPurpose = "report-media" | "claim-evidence" | "status-media";
+type UploadPurpose = "report-media" | "claim-evidence" | "status-media" | "belonging-photo" | "belonging-proof";
 
 export async function uploadFile(token: string, file: File, purpose: UploadPurpose) {
   const form = new FormData();
-  form.append("file", file);
+  const image = purpose === "claim-evidence" || purpose === "belonging-proof" ? file : await prepareImageForUpload(file, purpose === "status-media" ? 1200 : 1800);
+  form.append("file", image);
   form.append("purpose", purpose);
   const payload = await request<{ data: ApiUploadedFile }>("/uploads", { method: "POST", body: form }, token);
   if (!payload?.data?.key) throw new Error("The file upload did not return a valid result.");
@@ -1134,6 +1166,8 @@ export interface RecoveryOverview {
   pending: number;
   selfRecovered: number;
   daily: { date: string; lost: number; returned: number }[];
+  cohort?: { eligible: number; recovered: number; followUpDays: number; from: string; until: string };
+  stations?: { id: string; name: string }[];
 }
 
 export function getRecoveryOverview(token: string, days: number, signal: AbortSignal) {
@@ -1167,6 +1201,61 @@ export function getReportOwnership(token: string, id: string, signal: AbortSigna
   return request<{ data: boolean }>("/reports/" + encodeURIComponent(id) + "/ownership", { signal }, token);
 }
 
-export async function getPublicReport(id: string) {
-  return (await request<{ data: ApiReport }>("/reports/" + encodeURIComponent(id))).data;
+export async function getPublicReport(id: string, signal?: AbortSignal) {
+  return (await request<{ data: ApiReport }>("/reports/" + encodeURIComponent(id), { signal })).data;
+}
+
+export interface BelongingInput {
+  title: string;
+  category: ItemCategory;
+  brand?: string;
+  model?: string;
+  colour?: string;
+  distinguishingFeatures?: string;
+  serialNumber?: string;
+  photoKey?: string | null;
+  proofKey?: string | null;
+}
+
+export interface ApiBelonging extends Omit<BelongingInput, "photoKey" | "proofKey"> {
+  _id: string;
+  createdAt: string;
+  recoveredAt?: string;
+  hasPhoto: boolean;
+  hasProof: boolean;
+  tag?: string;
+  history: { id: string; title: string; status: ApiReport["status"]; createdAt: string }[];
+}
+
+export async function listBelongings(token: string, signal?: AbortSignal) {
+  return (await request<{ data: ApiBelonging[] }>("/belongings", { signal }, token)).data;
+}
+
+export async function saveBelonging(token: string, input: BelongingInput, id?: string) {
+  await request(id ? "/belongings/" + encodeURIComponent(id) : "/belongings", {
+    method: id ? "PUT" : "POST",
+    body: JSON.stringify(input),
+  }, token);
+}
+
+export async function changeBelonging(token: string, id: string, action: "remove" | "recovered" | "new-tag" | "remove-tag") {
+  const base = "/belongings/" + encodeURIComponent(id);
+  const path = action === "recovered" ? base + "/recovered" : action === "remove" ? base : base + "/tag";
+  await request(path, { method: action === "remove" || action === "remove-tag" ? "DELETE" : "POST" }, token);
+}
+
+export async function getBelongingFile(token: string, id: string, kind: "photo" | "proof") {
+  return (await request<{ data: { url: string } }>(`/belongings/${encodeURIComponent(id)}/file?kind=${kind}`, {}, token)).data.url;
+}
+
+export async function checkRecoveryTag(tag: string, signal?: AbortSignal) {
+  await request("/recovery-tags/" + encodeURIComponent(tag), { signal });
+}
+
+export async function getReportingStation(id: string, signal?: AbortSignal) {
+  return (await request<{ data: { id: string; name: string } }>("/landmarks/stations/" + encodeURIComponent(id), { signal })).data;
+}
+
+export async function notifyTagOwner(tag: string) {
+  await request("/recovery-tags/" + encodeURIComponent(tag) + "/notify", { method: "POST" });
 }

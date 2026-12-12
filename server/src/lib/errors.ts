@@ -19,8 +19,8 @@ export function asyncRoute(
   };
 }
 
-export const notFound: RequestHandler = (request, _response, next) => {
-  next(new AppError(404, `Route ${request.method} ${request.path} was not found`, "NOT_FOUND"));
+export const notFound: RequestHandler = (_request, _response, next) => {
+  next(new AppError(404, "This CampusFind endpoint was not found.", "NOT_FOUND"));
 };
 
 export const errorHandler: ErrorRequestHandler = (error, request, response, _next) => {
@@ -65,8 +65,9 @@ export const errorHandler: ErrorRequestHandler = (error, request, response, _nex
     console.error("CampusFind API request failed", {
       requestId: request.id,
       errorName: error instanceof Error ? error.name : "UnknownError",
+      errorCode: typeof error?.code === "number" ? error.code : undefined,
       method: request.method,
-      path: request.path,
+      route: typeof request.route?.path === "string" ? request.route.path : undefined,
     });
   }
   response.status(statusCode).json({

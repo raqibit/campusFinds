@@ -7,7 +7,6 @@ import { CampusStatusView } from "@/components/campus-status-view";
 import { CampusFollowButton, CampusPeopleView } from "@/components/campus-people-view";
 import { StudentProfileCard } from "@/components/profile-view";
 import {
-  apiConfigured,
   createForumThread,
   flagForumContent,
   forumPageSize,
@@ -24,6 +23,7 @@ import {
   type ApiSession,
   type CampusPeopleQuery,
 } from "@/lib/api";
+import { demoEnabled } from "@/lib/client-config";
 import type { CampusMemberScope } from "@/server/src/config/profile-options";
 
 const demoTopics: ApiForumTopic[] = [
@@ -165,7 +165,7 @@ export default function ForumView({
   onOpenGroup: (id: string) => void;
   showToast: (message: string) => void;
 }) {
-  const previewMode = !apiConfigured || session?.token === "campusfind-demo-session";
+  const previewMode = demoEnabled;
   const token = previewMode ? undefined : session?.token;
   const [directory, setDirectory] = useState<{ topics: ApiForumTopic[]; error?: string }>();
   const [localThreads, setLocalThreads] = useState(demoThreads);

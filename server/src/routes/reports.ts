@@ -1,5 +1,8 @@
 import { env } from "../config/env.js";
 import { Router } from "express";
+import { interpretReportSearch } from "../services/report-search.js";
+import { Belonging } from "../models/belonging.js";
+import { canManageBelongings } from "../services/belongings-access.js";
 import { createHash } from "node:crypto";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
@@ -120,7 +123,8 @@ router.get(
       ...(env.NODE_ENV === "production" && { isSample: { $ne: true } }),
       status: { $in: ["open", "matched", "claimed", "returned"] },
     };
-    if (query.type) filter.type = query.type;
+    const search = interpretReportSearch(query.q ?? "", env.CAMPUS_SHORT_NAME === "UI", query.landmark);
+    if (query.type || search.type) filter.type = query.type || search.type;
     if (query.category) filter.category = query.category;
     if (query.from && query.until && query.from > query.until) throw new AppError(422, "Choose an end date on or after the start date.", "INVALID_DATE_RANGE");
     if (query.status) filter.status = query.status;
@@ -128,15 +132,15 @@ router.get(
       ...(query.from && { $gte: new Date(query.from) }),
       ...(query.until && { $lt: new Date(Date.parse(query.until) + 86400000) }),
     };
-    const place = workspaceLandmark(query.landmark || query.q || "");
+    const place = search.place;
     if (place) {
       const labels = { $in: [place.name, ...place.aliases].map((name) => new RegExp("^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$", "i")) };
       filter.$or = [{ "location.label": labels }, { "location.noticedAt": labels }];
     } else if (query.landmark) {
       filter.$or = [{ "location.label": query.landmark }, { "location.noticedAt": query.landmark }];
     }
-    if (query.q && (!place || query.landmark)) {
-      filter.$text = { $search: query.q };
+    if (search.text) {
+      filter.$text = { $search: search.text };
     }
 
     const [items, total] = await Promise.all([
@@ -158,8 +162,11 @@ router.post(
   requireAuth,
   reportWriteLimiter,
   asyncRoute(async (request, response) => {
-    const input = reportSchema.extend({ submissionId: z.string().regex(/^[0-9a-f]{32}$/).optional() }).parse(request.body);
-    const { imageKeys: submittedImageKeys, consentImageAnalysis, submissionId, ...reportFields } = input;
+    const input = reportSchema.extend({
+      submissionId: z.string().regex(/^[0-9a-f]{32}$/).optional(),
+      belongingId: z.string().regex(/^[0-9a-f]{24}$/i).optional(),
+    }).parse(request.body);
+    const { imageKeys: submittedImageKeys, consentImageAnalysis, submissionId, belongingId, ...reportFields } = input;
     const { universityId, userId } = request.auth!;
     // The built-in unique _id index arbitrates simultaneous retries, even on a standalone database.
     const recordId = submissionId ? new Types.ObjectId(createHash("sha256")
@@ -174,6 +181,10 @@ router.post(
         meta: { matchesCreated: 0, replayed, ...(replayed ? {} : { matchingStatus: "queued" }) } });
     };
     if (submissionId && await Report.exists(scope)) return finish(true);
+    if (belongingId && (input.type !== "lost" || !canManageBelongings(request.auth!.membership) ||
+        !await Belonging.exists({ _id: belongingId, owner: userId, university: universityId }))) {
+      throw new AppError(404, "This belonging is unavailable.", "BELONGING_NOT_FOUND");
+    }
     const imageKeys = submittedImageKeys || [];
     checkEvent(input.type, input.happenedAt, input.location);
     checkPhotoKinds(input.photoKinds, imageKeys.length);
@@ -190,7 +201,7 @@ router.post(
     }
     const imageUrls = imageKeys.map(publicReportImageUrl);
     try {
-      await Report.create({ ...reportFields, ...scope, campusNoticePending: true, imageUrls, imageKeys, matchingConsentAt: consentImageAnalysis ? new Date() : null });
+      await Report.create({ ...reportFields, ...scope, belonging: belongingId, campusNoticePending: true, imageUrls, imageKeys, matchingConsentAt: consentImageAnalysis ? new Date() : null });
     } catch (issue) {
       if (submissionId && issue instanceof Error && "code" in issue && issue.code === 11000 && await Report.exists(scope)) return finish(true);
       throw issue;

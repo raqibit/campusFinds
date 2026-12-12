@@ -1,4 +1,4 @@
-const offlineCache = "campusfind-offline-v1";
+const offlineCache = "campusfind-offline-v2";
 const offlinePage = "/campusfind-offline.html";
 
 self.addEventListener("install", (event) => {
@@ -6,7 +6,11 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil((async () => {
+    const cachesToRemove = (await caches.keys()).filter(key => key.startsWith("campusfind-offline-") && key !== offlineCache);
+    await Promise.all(cachesToRemove.map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
 
 self.addEventListener("fetch", (event) => {

@@ -45,37 +45,49 @@ export function clearOAuthStateCookie(response: Response, provider: "apple") {
   response.clearCookie(`campusfind_oauth_${provider}`, cookieOptions("/api/auth/oauth", 0, "none"));
 }
 
-export async function createLoginSession(user: { id: string; universityId: string; role: "student" | "finder" | "security" | "admin" }, response: Response) {
+function setSessionCookies(response: Response, userId: string, universityId: string, sessionId: string, refreshToken: string) {
+  const accessToken = signAccessToken({ sub: userId, universityId, sid: sessionId });
+  response.cookie(accessCookie, accessToken, cookieOptions("/", 15 * 60 * 1000));
+  response.cookie(refreshCookie, refreshToken, cookieOptions("/api/auth", refreshDays * 86_400_000));
+  return accessToken;
+}
+
+export async function createLoginSession(user: { id: string; universityId: string }, response: Response) {
   const refreshToken = randomBytes(48).toString("base64url");
   const session = await UserSession.create({
     user: user.id,
     refreshTokenHash: hash(refreshToken),
     expiresAt: new Date(Date.now() + refreshDays * 86_400_000),
   });
-  const accessToken = signAccessToken({ sub: user.id, universityId: user.universityId, sid: session.id });
-  response.cookie(accessCookie, accessToken, cookieOptions("/", 15 * 60 * 1000));
-  response.cookie(refreshCookie, refreshToken, cookieOptions("/api/auth", refreshDays * 86_400_000));
-  return accessToken;
+  return setSessionCookies(response, user.id, user.universityId, session.id, refreshToken);
 }
 
 export async function rotateLoginSession(request: Request, response: Response) {
   const refreshToken = cookieValue(request, refreshCookie);
   if (!refreshToken) throw new AppError(401, "Sign in to continue.", "AUTH_REQUIRED");
-  const session = await UserSession.findOne({ refreshTokenHash: hash(refreshToken), revokedAt: null, expiresAt: { $gt: new Date() } });
+  const refreshTokenHash = hash(refreshToken);
+  const session = await UserSession.findOne({ refreshTokenHash, revokedAt: null, expiresAt: { $gt: new Date() } });
   if (!session) throw new AppError(401, "Your session has expired. Please sign in again.", "INVALID_REFRESH_TOKEN");
-  const revoked = await UserSession.findOneAndUpdate(
-    { _id: session._id, revokedAt: null, expiresAt: { $gt: new Date() } },
-    { revokedAt: new Date(), expiresAt: new Date(), lastUsedAt: new Date() },
-    { returnDocument: "after" },
-  );
-  if (!revoked) throw new AppError(401, "This session has already been refreshed.", "REFRESH_TOKEN_REUSED");
   const user = await User.findById(session.user).populate("university", "_id name shortName active");
   if (!user || user.suspendedAt || !user.verified) throw new AppError(401, "This account cannot continue its session.", "ACCOUNT_UNAVAILABLE");
   if (user.role === "student" || user.role === "finder") memberIdentity(user.email);
   const university = user.university as unknown as { _id: { toString(): string }; active: boolean; shortName: string };
   if (university.shortName !== env.CAMPUS_SHORT_NAME) throw new AppError(403, "Use your institution’s workspace.", "UNIVERSITY_OUT_OF_SCOPE");
   if (!university.active) throw new AppError(403, "This university workspace is inactive.", "UNIVERSITY_INACTIVE");
-  return createLoginSession({ id: user.id, universityId: university._id.toString(), role: user.role }, response);
+  const nextRefresh = randomBytes(48).toString("base64url");
+  const now = new Date();
+  const changed = await UserSession.updateOne(
+    { _id: session._id, refreshTokenHash, revokedAt: null, expiresAt: { $gt: now } },
+    { refreshTokenHash: hash(nextRefresh), lastUsedAt: now, expiresAt: new Date(now.getTime() + refreshDays * 86_400_000) },
+  );
+  if (!changed.modifiedCount) throw new AppError(401, "This session has already been refreshed.", "REFRESH_TOKEN_REUSED");
+  return setSessionCookies(response, user.id, university._id.toString(), session.id, nextRefresh);
+}
+
+export async function revokeAccountSessions(user: string | import("mongoose").Types.ObjectId) {
+  const now = new Date();
+  await UserSession.updateMany({ user, revokedAt: null }, { revokedAt: now, expiresAt: now });
+  await PushDevice.deleteMany({ user });
 }
 
 export function clearLoginCookies(response: Response) {

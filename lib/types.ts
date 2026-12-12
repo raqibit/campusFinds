@@ -1,5 +1,6 @@
 export type Screen =
   | "home"
+  | "belongings"
   | "reports"
   | "detail"
   | "published"
@@ -52,6 +53,8 @@ export interface CreatePrefill {
   location?: string;
   attributes?: ReportAttributes;
   skipTypeStep?: boolean;
+  belongingId?: string;
+  stationId?: string;
 }
 
 export interface ItemReport {

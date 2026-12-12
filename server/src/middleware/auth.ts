@@ -86,7 +86,7 @@ export async function requireAuth(request: Request, _response: Response, next: N
       next(new AppError(401, "This account cannot continue its session.", "ACCOUNT_UNAVAILABLE"));
       return;
     }
-    if (context.role === "student" || context.role === "finder") memberIdentity(context.email);
+    const membership = context.role === "student" || context.role === "finder" ? memberIdentity(context.email).membership : undefined;
     if (context.universityId.toString() !== payload.universityId || context.universityShortName !== env.CAMPUS_SHORT_NAME) {
       next(new AppError(401, "This session is no longer valid for this campus.", "SESSION_SCOPE_INVALID"));
       return;
@@ -100,6 +100,7 @@ export async function requireAuth(request: Request, _response: Response, next: N
       userId: context.userId.toString(),
       universityId: context.universityId.toString(),
       role: context.role,
+      membership,
     };
     next();
   } catch (error) {
