@@ -164,6 +164,12 @@ export function AuthSheet({ connection, reason, onClose, onAuthenticated, onAppl
         registration: pendingEmailRegistration,
       });
     } catch (issue) {
+      if (issue instanceof ApiRequestError && ["SESSION_UNCONFIRMED", "SESSION_MISMATCH"].includes(issue.code ?? "")) {
+        // The server consumed the verification code before checking the new session.
+        setPendingEmailRegistration(null);
+        setMode("signin");
+        setNotice("Your email is verified. You can sign in without another code.");
+      }
       handleFailure(issue, "We could not verify this email.");
     } finally {
       setLoading(false);

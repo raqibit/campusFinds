@@ -314,12 +314,32 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
   return payload as T;
 }
 
+// A successful POST does not prove that this browser accepted the HttpOnly cookie.
+async function confirmBrowserSession(expectedId: string) {
+  try {
+    const current = await getCurrentSession();
+    if (expectedId && current.user.id === expectedId) return current;
+    throw new ApiRequestError("The active account changed. Reload before signing in again.", 409, "SESSION_MISMATCH");
+  } catch (issue) {
+    if (issue instanceof ApiRequestError && issue.code === "SESSION_MISMATCH") throw issue;
+    const missing = issue instanceof ApiRequestError && issue.status === 401;
+    throw new ApiRequestError(
+      missing
+        ? "CampusFind could not keep you signed in. Check that this site can save cookies and try again."
+        : "We could not confirm your session. Check your connection and sign in again.",
+      issue instanceof ApiRequestError ? issue.status : 0,
+      "SESSION_UNCONFIRMED",
+      issue instanceof ApiRequestError ? issue.requestId : undefined,
+    );
+  }
+}
+
 export async function login(credentials: { email: string; password: string }) {
   const response = await request<{ data: { user: ApiSession["user"] } }>("/auth/login", {
     method: "POST",
     body: JSON.stringify(credentials),
   });
-  return { token: "", user: response.data.user };
+  return confirmBrowserSession(response.data.user.id);
 }
 
 export interface ApiRegistrationResult {
@@ -356,7 +376,7 @@ export async function verifyEmail(input: {
     method: "POST",
     body: JSON.stringify(input),
   });
-  return { token: "", user: response.data.user };
+  return confirmBrowserSession(response.data.user.id);
 }
 
 export async function resendEmailVerification(email: string) {

@@ -46,6 +46,14 @@ npx playwright install chromium firefox webkit
 npm run test:browser
 ```
 
+For the authenticated Community regression, keep Playwright installed and start the isolated loopback MongoDB described above. Run this separately from the other Next.js tests.
+
+```sh
+NODE_ENV=test JWT_SECRET=campusfind-tests-only-signing-key MONGODB_URI=mongodb://127.0.0.1:27017 node --import tsx --test tests/session-browser.test.mjs
+```
+
+The test opens the mobile layout in Chromium with third-party cookies restricted. It signs in through the local Next rewrite and Express API, checks the profile and Community feeds, retries one status submission and verifies the stored campus, author and expiry. It removes the access cookie, verifies refresh and checks that logout ends access. The test drops only its generated test database.
+
 Set `CAMPUSFIND_TEST_BROWSER` to run one of those engines. The CI workflow also exposes this suite through a manual run on GitHub. Use the physical-device checks below before enabling the hosted proxy and scanner features.
 
 Use disposable, verified school-email test identities in isolated staging. Keep separate owner, finder, member, security and administrator accounts. Mailpit can accept all staged mail. Test on desktop Chrome, Safari and Firefox, Android Chrome and iOS Safari. Check widths from 320 to 1440 px with keyboard and reduced motion.

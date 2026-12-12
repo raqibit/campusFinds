@@ -4,7 +4,7 @@ import { deploymentOrigin } from "./lib/deployment";
 const proxyRequested = process.env.NEXT_PUBLIC_API_BASE_URL?.trim().replace(/\/$/, "") === "/api";
 const proxyValue = process.env.API_PROXY_TARGET?.trim();
 const proxyTarget = proxyRequested ? deploymentOrigin(proxyValue, process.env.NODE_ENV !== "production") : undefined;
-if (proxyRequested && proxyValue && !proxyTarget) {
+if (proxyRequested && !proxyTarget) {
   throw new Error("API_PROXY_TARGET must be an HTTPS origin without a path, credentials or query. Local development also accepts a loopback HTTP origin.");
 }
 

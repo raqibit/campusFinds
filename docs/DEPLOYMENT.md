@@ -68,6 +68,10 @@ NEXT_PUBLIC_API_BASE_URL=/api
 API_PROXY_TARGET=https://campusfind-api-c0x0.onrender.com
 ```
 
+When `NEXT_PUBLIC_API_BASE_URL=/api`, the build requires a valid `API_PROXY_TARGET`. A direct deployment can still lose its session in browsers that restrict cross-site cookies. For a hosted test use a dedicated staging API, database, mail sink and storage bucket. Allow only the exact test frontend origin. Keep sample fixtures off during the session test.
+
+Before live activation, verify a fresh sign-in, `GET /api/auth/me` for that user, Community topics, threads and status responses with third-party cookies blocked. Reload, check refresh and log out. A successful refresh returns 204. Check that a subsequent profile request returns 401. Verify that private responses use `Cache-Control: private, no-store`. The sample preview alone cannot complete this check.
+
 The production API origin above is the intended target after preview testing. Next.js external rewrites forward `/api/*`, `/ready` and `/health` to one configured origin. The rest of the site's routes stay local. Use `https://` with a hostname only. Local `next dev` also accepts loopback HTTP. Keep CDN response caching off for rewritten API paths. The service worker only caches the static offline page.
 
 Validate both HttpOnly cookies, refresh, logout, multipart report images and evidence, query parameters, signed media redirects and network cancellation. Verify whether the nearest trusted ingress updates the client IP in each mode before changing `TRUST_PROXY_HOPS`. Direct API access remains available, so increasing hop count for the proxy path alone can let a shorter path supply an IP header.
