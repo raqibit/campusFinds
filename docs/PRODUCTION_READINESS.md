@@ -36,7 +36,7 @@ See [implementation progress](IMPLEMENTATION_PROGRESS.md) for baseline results a
 | Staff and operations | Partially implemented | Existing roles, queues and moderation plus cohort analytics, CSV and reviewed cleanup. Expanded staff management, PDF, disputes, retention and provider health dashboards require more work. |
 | Belongings, QR tags and reporting stations | Implemented behind configuration | Verified student registry, private attachments, linked report history, revocable tags and station labels. Pilot each before enabling the flags or installing signs. |
 | Campus hotspots and transport recovery | Deferred | Requires approved landmark coverage and a transport-partner access and operations process. |
-| Community | Existing API scenarios locally tested | Campus Status, forum, people, following and studies retain their existing endpoints. Full browser usability and moderation checks remain open. |
+| Community | Locally tested in Chromium and the isolated API suite | The browser verified authenticated feeds, refresh, status replay, discussions, replies and People through the proxy and direct localhost. Test the authenticated hosted preview, mobile browsers and moderation before rollout. |
 | Support and privacy guidance | Requires institutional review | Help page covers reporting, account access, deletion, privacy and safe handovers. Review terms and publish an approved contact channel. |
 | Production deployment | Awaiting external verification | Node 22 CI run, preview sign-in and recovery journey, provider dashboards, hosted smoke check and approved rollout. |
 

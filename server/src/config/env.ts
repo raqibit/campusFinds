@@ -42,12 +42,12 @@ const schema = z.object({
   VAPID_PUBLIC_KEY: z.string().trim().regex(/^B[A-Za-z0-9_-]{86}$/).optional().or(z.literal("")),
   VAPID_PRIVATE_KEY: z.string().trim().regex(/^[A-Za-z0-9_-]{43}$/).optional().or(z.literal("")),
   VAPID_SUBJECT: z.string().trim().regex(/^(mailto:|https:\/\/)\S+$/).optional().or(z.literal("")),
-  SMTP_HOST: z.string().optional(),
-  SMTP_PORT: z.coerce.number().int().positive().default(587),
+  SMTP_HOST: z.string().trim().optional(),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
   SMTP_SECURE: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
-  SMTP_USER: z.string().optional(),
+  SMTP_USER: z.string().trim().optional(),
   SMTP_PASSWORD: z.string().optional(),
-  EMAIL_FROM: z.string().email().optional(),
+  EMAIL_FROM: z.string().trim().email().optional(),
   APPLE_CLIENT_ID: z.string().optional(),
   APPLE_TEAM_ID: z.string().optional(),
   APPLE_KEY_ID: z.string().optional(),
@@ -120,14 +120,24 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env) {
       if (!source.S3_BUCKET?.trim()) {
         context.addIssue({ code: "custom", path: ["S3_BUCKET"], message: "Production requires an explicitly configured private S3 bucket." });
       }
-      if ([config.S3_ENDPOINT, config.S3_PUBLIC_ENDPOINT].some((endpoint) => endpoint && !endpoint.startsWith("https://"))) {
-        context.addIssue({ code: "custom", path: ["S3_ENDPOINT"], message: "Production custom S3 endpoints must use HTTPS." });
+      for (const name of ["S3_ENDPOINT", "S3_PUBLIC_ENDPOINT"] as const) {
+        const value = config[name];
+        if (!value) continue;
+        const endpoint = URL.canParse(value) ? new URL(value) : null;
+        if (endpoint?.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+          context.addIssue({ code: "custom", path: [name], message: "Use an HTTPS S3 endpoint without credentials, query or fragment." });
+        } else if (endpoint.hostname.endsWith(".supabase.co") && endpoint.pathname.replace(/\/$/, "") !== "/storage/v1/s3") {
+          context.addIssue({ code: "custom", path: [name], message: "Use the Supabase S3 endpoint ending in /storage/v1/s3." });
+        }
       }
       if (config.S3_ENDPOINT && (!config.S3_ACCESS_KEY_ID || !config.S3_SECRET_ACCESS_KEY)) {
         context.addIssue({ code: "custom", path: ["S3_ACCESS_KEY_ID"], message: "Custom production storage requires its access key and secret." });
       }
       if (config.SMTP_HOST?.toLowerCase() === "smtp-relay.brevo.com" && (!config.SMTP_USER || !config.SMTP_PASSWORD)) {
         context.addIssue({ code: "custom", path: ["SMTP_USER"], message: "Brevo requires SMTP authentication credentials." });
+      }
+      if (config.SMTP_HOST?.toLowerCase() === "smtp-relay.brevo.com" && config.SMTP_SECURE !== (config.SMTP_PORT === 465)) {
+        context.addIssue({ code: "custom", path: ["SMTP_SECURE"], message: "Brevo port 465 uses implicit TLS. Use false for STARTTLS on port 2525 or 587." });
       }
     }
     let validApi = false;

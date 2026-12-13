@@ -72,7 +72,7 @@ export async function rotateLoginSession(request: Request, response: Response) {
   if (!user || user.suspendedAt || !user.verified) throw new AppError(401, "This account cannot continue its session.", "ACCOUNT_UNAVAILABLE");
   if (user.role === "student" || user.role === "finder") memberIdentity(user.email);
   const university = user.university as unknown as { _id: { toString(): string }; active: boolean; shortName: string };
-  if (university.shortName !== env.CAMPUS_SHORT_NAME) throw new AppError(403, "Use your institution’s workspace.", "UNIVERSITY_OUT_OF_SCOPE");
+  if (!university || university.shortName !== env.CAMPUS_SHORT_NAME) throw new AppError(403, "Use your institution’s workspace.", "UNIVERSITY_OUT_OF_SCOPE");
   if (!university.active) throw new AppError(403, "This university workspace is inactive.", "UNIVERSITY_INACTIVE");
   const nextRefresh = randomBytes(48).toString("base64url");
   const now = new Date();
@@ -115,14 +115,21 @@ export function accessTokenFromRequest(request: Request) {
 }
 
 export function isCookieAuthenticated(request: Request) {
-  return !request.header("authorization") && Boolean(cookieValue(request, accessCookie) || cookieValue(request, refreshCookie));
+  return Boolean(cookieValue(request, accessCookie) || cookieValue(request, refreshCookie));
+}
+
+export function assertClientOrigin(request: Request) {
+  const allowed = env.CLIENT_ORIGIN.split(",").map((origin) => origin.trim());
+  const origin = request.header("origin");
+  if (origin && !allowed.includes(origin)) {
+    throw new AppError(403, "This site is not configured for CampusFind sign-in. Open the approved campus site.", "CLIENT_ORIGIN_DENIED");
+  }
 }
 
 export function assertCookieMutationIsSameSite(request: Request) {
   if (!isCookieAuthenticated(request) || ["GET", "HEAD", "OPTIONS"].includes(request.method)) return;
-  const allowed = env.CLIENT_ORIGIN.split(",").map((origin) => origin.trim());
-  const origin = request.header("origin");
-  if (!origin || !allowed.includes(origin) || request.header("x-campusfind-client") !== "1") {
+  assertClientOrigin(request);
+  if (!request.header("origin") || request.header("x-campusfind-client") !== "1") {
     throw new AppError(403, "This request could not be verified as a CampusFind action.", "CSRF_CHECK_FAILED");
   }
 }

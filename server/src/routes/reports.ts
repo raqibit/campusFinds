@@ -1,6 +1,7 @@
 import { env } from "../config/env.js";
 import { Router } from "express";
 import { interpretReportSearch } from "../services/report-search.js";
+import { publicReportFilter } from "../services/report-visibility.js";
 import { Belonging } from "../models/belonging.js";
 import { canManageBelongings } from "../services/belongings-access.js";
 import { createHash } from "node:crypto";
@@ -27,6 +28,7 @@ const category = z.enum(reportCategories);
 const reportWriteLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 30,
+  keyGenerator: request => request.auth!.userId,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: { error: { code: "REPORT_RATE_LIMITED", message: "Too many report changes. Please try again later." } },
@@ -84,13 +86,26 @@ async function findActiveReportClaim(reportId: Types.ObjectId, universityId: str
   return Claim.exists({ match: { $in: matchIds }, status: { $in: ["pending", "more_evidence", "approved"] } });
 }
 
+function legacyPhotos(urls?: string[] | null, keys?: string[] | null) {
+  if (!Array.isArray(urls)) return [];
+  const stored = Array.isArray(keys) ? keys : [];
+  return urls.filter(url => typeof url === "string" && !stored.some(key => url.endsWith("?key=" + encodeURIComponent(key))));
+}
+
+const reportFieldsForDisplay = "university reporter type title category publicDescription attributes location happenedAt timeWindow status resolution imageUrls photoKinds createdAt updatedAt isSample +imageKeys";
+
 function publicReport(report: Record<string, unknown>) {
   const reporter = report.reporter;
   const safeReporter = reporter && typeof reporter === "object"
     ? { verified: Boolean((reporter as { verified?: boolean }).verified) }
     : undefined;
-  const { reporter: _privateReporter, ...publicFields } = report;
+  const { reporter: _privateReporter, imageKeys, ...publicFields } = report;
   void _privateReporter;
+  if (Array.isArray(imageKeys) && imageKeys.length) {
+    const keys = imageKeys.filter((key): key is string => typeof key === "string" && isSafeUploadKey(key, "report-media"));
+    const urls = Array.isArray(report.imageUrls) ? report.imageUrls : [];
+    publicFields.imageUrls = [...keys.map(publicReportImageUrl), ...legacyPhotos(urls, keys)];
+  }
   const location = report.location as { label?: string; latitude?: number; longitude?: number } | undefined;
   if (!location) return { ...publicFields, ...(safeReporter ? { reporter: safeReporter } : {}) };
   const rounded = {
@@ -118,11 +133,7 @@ router.get(
     const query = querySchema.parse(request.query);
     const university = await University.findOne({ shortName: env.CAMPUS_SHORT_NAME, active: true }).select("_id").lean();
     if (!university) throw new AppError(503, "This campus workspace is unavailable.", "CAMPUS_UNAVAILABLE");
-    const filter: Record<string, unknown> = {
-      university: university._id,
-      ...(env.NODE_ENV === "production" && { isSample: { $ne: true } }),
-      status: { $in: ["open", "matched", "claimed", "returned"] },
-    };
+    const filter: Record<string, unknown> = publicReportFilter(university._id);
     const search = interpretReportSearch(query.q ?? "", env.CAMPUS_SHORT_NAME === "UI", query.landmark);
     if (query.type || search.type) filter.type = query.type || search.type;
     if (query.category) filter.category = query.category;
@@ -145,7 +156,7 @@ router.get(
 
     const [items, total] = await Promise.all([
       Report.find(filter)
-        .select("-privateDetails -imageEmbedding -textEmbedding -imageDescriptorEmbedding -imageAnalysis -imageKeys -matchingConsentAt -textEmbeddingSourceHash")
+        .select(reportFieldsForDisplay)
         .populate("reporter", "verified")
         .sort({ createdAt: -1, _id: -1 })
         .skip((query.page - 1) * query.limit)
@@ -175,7 +186,7 @@ router.post(
     const finish = async (replayed: boolean) => {
       // Repair a partially completed submission without restarting a running or completed match job.
       await MatchingJob.updateOne({ report: recordId }, { $setOnInsert: { report: recordId, revision: 1 } }, { upsert: true });
-      const report = await Report.findOne({ ...scope, trashedAt: null }).lean();
+      const report = await Report.findOne({ ...scope, trashedAt: null }).select(reportFieldsForDisplay).lean();
       if (!report) throw new AppError(409, "This report has been removed.", "REPORT_REMOVED");
       response.status(replayed ? 200 : 201).json({ data: publicReport(report as unknown as Record<string, unknown>),
         meta: { matchesCreated: 0, replayed, ...(replayed ? {} : { matchingStatus: "queued" }) } });
@@ -234,7 +245,7 @@ router.get(
     };
     const [items, total] = await Promise.all([
       Report.find(filter)
-        .select("university reporter type title category publicDescription location happenedAt timeWindow status resolution imageUrls photoKinds createdAt +moderationHistory +moderationState")
+        .select(reportFieldsForDisplay + " +moderationHistory +moderationState")
         .sort({ createdAt: -1, _id: -1 })
         .skip((query.page - 1) * query.limit)
         .limit(query.limit)
@@ -264,8 +275,7 @@ router.get(
       .select("type title category publicDescription attributes location happenedAt timeWindow imageUrls photoKinds status +privateDetails +imageKeys +matchingConsentAt +editRevision").lean();
     if (!report) throw new AppError(404, "Report not found in your account.", "REPORT_NOT_FOUND");
     const stored = (report.imageKeys || []).map((key) => ({ key, url: publicReportImageUrl(key) }));
-    const legacy = (report.imageUrls || []).filter((url) => !stored.some((photo) =>
-      photo.url === url || url.endsWith("?key=" + encodeURIComponent(photo.key))));
+    const legacy = legacyPhotos(report.imageUrls, report.imageKeys);
     const editable = (report.status === "open" || report.status === "matched") && !await findActiveReportClaim(report._id, universityId);
     response.set("Cache-Control", "private, no-store");
     response.json({ data: {
@@ -294,11 +304,9 @@ router.get(
     if (!university) throw new AppError(503, "This campus workspace is unavailable.", "CAMPUS_UNAVAILABLE");
     const report = await Report.findOne({
       _id: request.params.reportId,
-      university: university._id,
-      status: { $nin: ["rejected", "archived"] },
-      ...(env.NODE_ENV === "production" && { isSample: { $ne: true } }),
+      ...publicReportFilter(university._id),
     })
-      .select("-privateDetails -imageEmbedding -textEmbedding -imageDescriptorEmbedding -imageAnalysis -imageKeys -matchingConsentAt -textEmbeddingSourceHash")
+      .select(reportFieldsForDisplay)
       .populate("reporter", "verified")
       .lean();
     if (!report) throw new AppError(404, "Report not found.", "REPORT_NOT_FOUND");
@@ -326,8 +334,7 @@ router.patch(
       throw new AppError(409, "Reports can be edited while open and before an ownership claim starts.", "REPORT_EDIT_LOCKED");
     }
     const previousImageKeys = report.imageKeys || [];
-    const legacyPhotoUrls = (report.imageUrls || []).filter((url) => !previousImageKeys.some((key) =>
-      url === publicReportImageUrl(key) || url.endsWith("?key=" + encodeURIComponent(key))));
+    const legacyPhotoUrls = legacyPhotos(report.imageUrls, previousImageKeys);
     const remainingLegacy = retainedPhotoUrls ?? (imageKeys === undefined ? legacyPhotoUrls : []);
     if ((imageKeys !== undefined || retainedPhotoUrls !== undefined) && (new Set(remainingLegacy).size !== remainingLegacy.length
       || remainingLegacy.some((url) => !legacyPhotoUrls.includes(url))
@@ -397,7 +404,7 @@ router.patch(
     if (!saved.matchedCount) throw new AppError(409, "This report changed before your edit could be saved.", "REPORT_EDIT_CONFLICT");
     await enqueueMatchingJob(report.id);
     const safeReport = await Report.findById(report.id)
-      .select("-privateDetails -imageEmbedding -textEmbedding -imageDescriptorEmbedding -imageAnalysis -imageKeys -matchingConsentAt -textEmbeddingSourceHash")
+      .select(reportFieldsForDisplay)
       .populate("reporter", "verified")
       .lean();
     response.status(202).json({ data: safeReport ? publicReport(safeReport as unknown as Record<string, unknown>) : null, meta: { matchingStatus: "queued" } });

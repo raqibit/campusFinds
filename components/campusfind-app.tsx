@@ -44,11 +44,13 @@ import {
   readSessionHint,
   releaseUpload,
   removeSession,
+  restoreSession,
   requestPasswordReset,
   resendEmailVerification,
   resetPassword,
   saveSession,
   sessionExpiredEvent,
+  sessionStorageKey,
   startOAuth,
   startOAuthLink,
   uploadFile,
@@ -108,6 +110,7 @@ export default function CampusFindApp() {
   const [slide, setSlide] = useState(0);
   const [screen, setScreen] = useState<Screen>("reports");
   const [session, setSession] = useState<ApiSession | null>(null);
+  const [sessionChange, setSessionChange] = useState(0);
   const [profileResult, setProfileResult] = useState<{ accountId: string; data?: ProfileDetails; error?: string }>();
   const [profileAttempt, setProfileAttempt] = useState(0);
   const [profileEditorOrigin, setProfileEditorOrigin] = useState<"profile" | "settings" | "campus-card">("profile");
@@ -207,17 +210,40 @@ export default function CampusFindApp() {
   }, [toast]);
 
   useEffect(() => {
-    if (!apiConfigured || session || !readSessionHint()) return;
+    if (!apiConfigured || session || new URLSearchParams(window.location.search).get("oauth") === "success") return;
     const controller = new AbortController();
-    void getCurrentSession(controller.signal).then(next => {
+    void restoreSession(controller.signal).then(next => {
       if (controller.signal.aborted) return;
+      if (!next) {
+        removeSession();
+        return;
+      }
       saveSession(next);
       setSession(next);
+      setEntry("app");
     }).catch(issue => {
-      if (!controller.signal.aborted && issue instanceof ApiRequestError && [401, 403].includes(issue.status)) removeSession();
+      if (!controller.signal.aborted && issue instanceof ApiRequestError && issue.status === 401) removeSession();
     });
     return () => controller.abort();
-  }, [session, connectionRevision]);
+  }, [session, connectionRevision, sessionChange]);
+
+  useEffect(() => {
+    if (!apiConfigured) return;
+    function syncAccount(event: StorageEvent) {
+      if (event.key !== sessionStorageKey || readSessionHint() === accountId) return;
+      setSession(null);
+      setProfileResult(undefined);
+      setCaseAttention(undefined);
+      setMatches([]);
+      setLinkedMatch(null);
+      setActiveMatchId(null);
+      setAuthReason(null);
+      setScreen("reports");
+      setSessionChange(value => value + 1);
+    }
+    window.addEventListener("storage", syncAccount);
+    return () => window.removeEventListener("storage", syncAccount);
+  }, [accountId]);
 
   useEffect(() => {
     const expire = () => {
@@ -339,7 +365,8 @@ export default function CampusFindApp() {
       } else {
         let tourSeen = false;
         try { tourSeen = Boolean(window.localStorage.getItem(ONBOARDING_KEY)); } catch { /* The user can still complete the tour. */ }
-        setEntry(tourSeen || readSessionHint() ? "app" : "welcome");
+        const returning = tourSeen || Boolean(readSessionHint());
+        setEntry(current => returning || current === "app" ? "app" : "welcome");
         if (oauthError) resumeLostReport();
         if (oauthError === "account_not_found") showToast("Create and verify your school email account before linking Apple.");
         if (oauthError || oauthResult.get("view") === "alerts") window.history.replaceState({}, "", window.location.pathname);

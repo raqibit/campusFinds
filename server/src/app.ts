@@ -82,6 +82,8 @@ export function createApp({ started = () => true }: { started?: () => boolean } 
   const authenticationLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 100,
+    // Successful session lookups and rotations should not consume the failed-attempt budget.
+    skipSuccessfulRequests: true,
     standardHeaders: "draft-8",
     legacyHeaders: false,
     message: { error: { code: "RATE_LIMITED", message: "Too many account requests. Please try again shortly." } },

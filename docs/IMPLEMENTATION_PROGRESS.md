@@ -2,6 +2,22 @@
 
 Work is on the local `stabilization/production` branch, based on `5d5f32c`. Use this checklist with [production readiness](PRODUCTION_READINESS.md) and the test commands in [testing](TESTING.md).
 
+## PR #3 verification on 13 December 2026
+
+The supplied PR bundle verified against the cached base. The imported head was `b98a950bc7f8df98d6363635200b737f57c14df2`. The results below supersede the earlier local browser and test counts.
+
+| Check | Observed result |
+| --- | --- |
+| Builds and static checks | Lint, frontend type check, server build and Next production build passed with the installed dependencies on Node 24.18.0. |
+| Unit and integration | 47 unit checks passed. Four integration entries skip in the default run. The separate enabled run passed 31 checks against isolated MongoDB, with private media, email test doubles, Community, claims, pickup and confirmed recovery. |
+| Startup | Both migrations applied once on a fresh disposable database. A second run applied zero. Verification returned no pending versions, no missing indexes and a valid campus binding. The report visibility check ran without exposing records. No migration was added. |
+| Next.js delivery | The HTTP proxy contract passed, including cookies, multipart forwarding, query, signed redirect, no-store and cancellation. Production builds for direct API, proxy preview and sample preview each passed both rendered-page checks. |
+| Chromium | Guest recovery after readiness returned 503, dark theme, data saver and a found draft across reload passed. Direct localhost and proxy sessions passed end to end with third-party cookies restricted. Each signed in, restored an expired access cookie without a local hint, posted a status, discussion, reply and found report with image, signed out and verified public media and private detail separation. Browse and Community were checked at 320, 360, 375, 390, 414, 768, 1024, 1280 and 1440px. |
+| Configuration | Local templates matched the supplied public origins and provider settings. The server parser accepted the Render template with synthetic credentials and the Render URL fallback. This does not verify hosted values. |
+| Open release gates | Network access blocked a clean npm install, remote branch comparison, GitHub Actions and hosted preview checks. Validate Node 22 CI, hosted browser cookies, Atlas visibility, real Brevo delivery to an authorised test inbox, and private Supabase uploads in staging. Firefox, WebKit and physical devices still need testing. |
+
+Direct localhost uses different ports on the same site. The deployed direct domains are cross-site. Use the [authenticated preview procedure](DEPLOYMENT.md#authenticated-branch-preview) before considering a production switch. No merge or live deployment was performed.
+
 ## Baseline
 
 | Check | Result at 5d5f32c |

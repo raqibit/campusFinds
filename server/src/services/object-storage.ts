@@ -19,24 +19,27 @@ const credentials = env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY
   ? { accessKeyId: env.S3_ACCESS_KEY_ID, secretAccessKey: env.S3_SECRET_ACCESS_KEY }
   : undefined;
 
-const internalClient = new S3Client({
+const clientOptions = {
   region,
-  endpoint: env.S3_ENDPOINT || undefined,
   forcePathStyle: true,
   credentials,
-});
+  // S3-compatible providers can reject the optional SDK checksum headers.
+  ...(env.S3_ENDPOINT && {
+    requestChecksumCalculation: "WHEN_REQUIRED" as const,
+    responseChecksumValidation: "WHEN_REQUIRED" as const,
+  }),
+};
 
+const internalClient = new S3Client({ ...clientOptions, endpoint: env.S3_ENDPOINT || undefined });
 const publicSigner = new S3Client({
-  region,
+  ...clientOptions,
   endpoint: env.S3_PUBLIC_ENDPOINT || env.S3_ENDPOINT || undefined,
-  forcePathStyle: true,
-  credentials,
 });
 
 let bucketSetup: Promise<void> | null = null;
 
 export async function ensureStorageBucket() {
-  if (env.NODE_ENV === "production") return;
+  if (env.NODE_ENV === "production" || env.S3_ENDPOINT?.includes("/storage/v1/s3")) return;
   if (!bucketSetup) {
     bucketSetup = internalClient.send(new CreateBucketCommand({ Bucket: bucket }))
       .then(() => undefined)

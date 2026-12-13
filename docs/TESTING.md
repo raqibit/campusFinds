@@ -52,9 +52,11 @@ For the authenticated Community regression, keep Playwright installed and start 
 NODE_ENV=test JWT_SECRET=campusfind-tests-only-signing-key MONGODB_URI=mongodb://127.0.0.1:27017 node --import tsx --test tests/session-browser.test.mjs
 ```
 
-The test opens the mobile layout in Chromium with third-party cookies restricted. It signs in through the local Next rewrite and Express API, checks the profile and Community feeds, retries one status submission and verifies the stored campus, author and expiry. It removes the access cookie, verifies refresh and checks that logout ends access. The test drops only its generated test database.
+The pull request workflow runs this Chromium test with third-party cookies restricted. It signs in through the local Next rewrite and Express API, checks the profile and Community feeds, retries one status submission and verifies the stored campus, author and expiry. It clears the local storage hint and access cookie, verifies rotation, posts a discussion and reply, opens People and checks that logout ends access. It drops only its generated test database. Set `CAMPUSFIND_CHROMIUM_PATH` to an existing Chromium executable to use a local installation. Run the Next.js test suites sequentially so they do not compete for the development server lock.
 
-Set `CAMPUSFIND_TEST_BROWSER` to run one of those engines. The CI workflow also exposes this suite through a manual run on GitHub. Use the physical-device checks below before enabling the hosted proxy and scanner features.
+The same test publishes a found report with a generated photo, signs out, loads the image through its public redirect and checks that the public feed omits the private identifying detail. Set `CAMPUSFIND_TEST_DIRECT=true` to repeat this test with separate localhost ports. Both hosts are loopback, so this direct test cannot establish third-party cookie acceptance between Vercel and Render.
+
+Set `CAMPUSFIND_TEST_BROWSER` to run one of the guest smoke engines. The CI workflow also exposes that suite through a manual run on GitHub. Use the physical-device checks below before enabling the hosted proxy and scanner features.
 
 Use disposable, verified school-email test identities in isolated staging. Keep separate owner, finder, member, security and administrator accounts. Mailpit can accept all staged mail. Test on desktop Chrome, Safari and Firefox, Android Chrome and iOS Safari. Check widths from 320 to 1440 px with keyboard and reduced motion.
 

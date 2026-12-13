@@ -15,7 +15,7 @@ import { Report } from "../models/report.js";
 import { University } from "../models/university.js";
 import { User } from "../models/user.js";
 import { env } from "../config/env.js";
-import { assertCookieMutationIsSameSite, clearLoginCookies, clearOAuthStateCookie, createLoginSession, getCookie, revokeAccountSessions, revokeLoginSession, rotateLoginSession, setOAuthStateCookie } from "../services/auth-session.js";
+import { assertClientOrigin, assertCookieMutationIsSameSite, clearLoginCookies, clearOAuthStateCookie, createLoginSession, getCookie, isCookieAuthenticated, revokeAccountSessions, revokeLoginSession, rotateLoginSession, setOAuthStateCookie } from "../services/auth-session.js";
 import { sendVerificationCode, usesLocalMailInbox, type VerificationDelivery } from "../services/email.js";
 import { verifyProviderIdToken, exchangeOAuthCode, providerAuthorizationUrl, type OAuthProvider } from "../services/oauth.js";
 import { memberIdentity } from "../config/campus.js";
@@ -76,16 +76,16 @@ const oauthLimiter = rateLimit({
 const fullNameSchema = z.string().trim().min(3).max(80);
 const registerSchema = z.object({
   fullName: fullNameSchema,
-  email: z.string().email().transform((value) => value.toLowerCase()),
+  email: z.string().trim().email().transform((value) => value.toLowerCase()),
   matricNumber: z.string().trim().min(4).max(30).transform((value) => value.toUpperCase()).optional(),
   password: z.string().min(8).max(128).refine((value) => Buffer.byteLength(value, "utf8") <= 72, "Password must be 72 bytes or fewer."),
 });
 const emailVerificationRegistrationSchema = registerSchema.omit({ email: true });
 const loginSchema = z.object({
-  email: z.string().email().transform((value) => value.toLowerCase()),
+  email: z.string().trim().email().transform((value) => value.toLowerCase()),
   password: z.string().min(1).max(128).refine((value) => Buffer.byteLength(value, "utf8") <= 72, "Password must be 72 bytes or fewer."),
 });
-const emailSchema = z.object({ email: z.string().email().transform((value) => value.toLowerCase()) });
+const emailSchema = registerSchema.pick({ email: true });
 type PendingRegistration = {
   fullName: string;
   matricNumber: string;
@@ -143,7 +143,16 @@ async function issueEmailCode(email: string, purpose: "email_verification" | "pa
       throw issue;
     }
   }
-  return sendVerificationCode(email, code, purpose);
+  try {
+    return await sendVerificationCode(email, code, purpose);
+  } catch (issue) {
+    // A failed delivery must not block a retry or invalidate a newer successful dispatch.
+    await EmailVerification.updateOne(
+      { campus: verificationCampus(), email, purpose, codeHash: nextCode.codeHash, consumedAt: null },
+      { $set: { consumedAt: new Date() } },
+    );
+    throw issue;
+  }
 }
 
 async function consumeEmailCode(verification: InstanceType<typeof EmailVerification>, code: string) {
@@ -208,6 +217,11 @@ async function activeCampusUniversity() {
 
 
 
+router.use(["/register", "/verify-email", "/resend-verification", "/login", "/password-reset"], (request, _response, next) => {
+  assertClientOrigin(request);
+  next();
+});
+
 router.post(
   "/register",
   registrationLimiter,
@@ -218,6 +232,7 @@ router.post(
     if (identity.studentType === "regular" && !input.matricNumber) {
       throw new AppError(422, "Enter your student or staff number.", "MATRIC_NUMBER_REQUIRED");
     }
+    if (identity.studentType === "regular" && input.matricNumber) validateRegularMatricNumber(input.matricNumber);
     const existing = await User.findOne({ email: input.email, university: university._id });
     if (existing?.verified) throw new AppError(409, "An account with this email already exists.", "EMAIL_ALREADY_REGISTERED");
     const delivery = await issueEmailCode(identity.email, "email_verification", { userId: existing?.id });
@@ -230,7 +245,7 @@ router.post(
   codeAttemptLimiter,
   asyncRoute(async (request, response) => {
     const input = z.object({
-      email: z.string().email().transform((value) => value.toLowerCase()),
+      email: registerSchema.shape.email,
       code: z.string().regex(/^\d{6}$/),
       registration: emailVerificationRegistrationSchema.optional(),
     }).parse(request.body);
@@ -314,7 +329,7 @@ router.post(
     const input = emailSchema.parse(request.body);
     const user = await User.findOne({ email: input.email, university: (await activeCampusUniversity())._id });
     const pendingVerification = await EmailVerification.findOne({ campus: verificationCampus(), email: input.email, purpose: "email_verification" }).select("+registration user updatedAt");
-    if (pendingVerification && Date.now() - pendingVerification.updatedAt.getTime() >= 60_000) {
+    if (pendingVerification && !user?.verified) {
       await issueEmailCode(input.email, "email_verification", {
         userId: pendingVerification.user?.toString() || undefined,
         registration: pendingVerification.registration as { fullName: string; matricNumber: string; passwordHash: string; university: Types.ObjectId } | undefined,
@@ -337,7 +352,7 @@ router.post(
     if (user.suspendedAt) throw new AppError(403, "This account is suspended.", "ACCOUNT_SUSPENDED");
     if (!user.verified) throw new AppError(403, "Verify your school email before signing in.", "EMAIL_NOT_VERIFIED");
     const university = user.university as unknown as { _id: Types.ObjectId; name: string; shortName: string; active: boolean };
-    if (!university.active) throw new AppError(403, "This university workspace is inactive.", "UNIVERSITY_INACTIVE");
+    if (!university?.active) throw new AppError(403, "This university workspace is inactive.", "UNIVERSITY_INACTIVE");
     if (university.shortName !== env.CAMPUS_SHORT_NAME) throw new AppError(403, "Use the CampusFind workspace for your institution.", "UNIVERSITY_OUT_OF_SCOPE");
     await respondWithSession(user, university, response);
   }),
@@ -526,6 +541,13 @@ router.post("/oauth/:provider/callback", asyncRoute(handleOAuthCallback));
 
 router.get(
   "/me",
+  (request, response, next) => {
+    if (request.query.optional === "true" && !request.header("authorization") && !isCookieAuthenticated(request)) {
+      response.status(204).end();
+      return;
+    }
+    next();
+  },
   requireAuth,
   asyncRoute(async (request, response) => {
     const user = await User.findById(request.auth!.userId).populate("university", "name shortName").lean();

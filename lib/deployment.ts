@@ -23,6 +23,24 @@ export function deploymentOrigin(value: string | undefined, allowLocal = false) 
   return url?.pathname === "/" ? url.origin : undefined;
 }
 
+export function resolveProxyTarget(input: {
+  apiBase?: string;
+  target?: string;
+  site?: string;
+  hostingNames?: (string | undefined)[];
+  local: boolean;
+}) {
+  if (input.apiBase?.trim().replace(/\/$/, "") !== "/api") return undefined;
+  const target = deploymentOrigin(input.target, input.local);
+  if (!target) {
+    throw new Error("API_PROXY_TARGET must be the HTTPS API origin without /api, credentials or a query. Local development also accepts a loopback HTTP origin.");
+  }
+  const webOrigins = [deploymentOrigin(input.site, input.local),
+    ...(input.hostingNames ?? []).map(host => host && deploymentOrigin("https://" + host))];
+  if (webOrigins.includes(target)) throw new Error("API_PROXY_TARGET points back to the frontend. Use the Express API origin.");
+  return target;
+}
+
 export function resolveWebMode(input: {
   apiBase?: string;
   proxyEnabled?: boolean;

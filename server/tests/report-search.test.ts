@@ -19,3 +19,11 @@ test("preserves explicit filters, quoted text and terms outside supported aliase
   assert.equal(interpretReportSearch("KDL", false).place, undefined);
   assert.equal(interpretReportSearch("Wallet near Teaching Lab 4", true).place, undefined);
 });
+
+test("a type alone or with a landmark does not also require the word in the item text", () => {
+  assert.equal(interpretReportSearch("found", true).text, "");
+  const result = interpretReportSearch("Lost near KDL", true);
+  assert.equal(result.type, "lost");
+  assert.equal(result.place?.id, "kdl");
+  assert.equal(result.text, "");
+});

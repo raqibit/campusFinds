@@ -209,12 +209,14 @@ function availabilityError(phase: Readiness["phase"]) {
   return new ApiRequestError("CampusFind cannot be reached right now. Try reconnecting.", 503, "API_UNAVAILABLE");
 }
 
-async function fetchJson(url: string, options: RequestInit) {
+const mailRequests = new Set(["/auth/register", "/auth/resend-verification", "/auth/password-reset/request"]);
+
+async function fetchJson(url: string, options: RequestInit, timeoutMs = 15_000) {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   if (options.signal?.aborted) cancel();
   options.signal?.addEventListener("abort", cancel, { once: true });
-  const timer = setTimeout(cancel, options.body instanceof FormData ? 90_000 : 15_000);
+  const timer = setTimeout(cancel, options.body instanceof FormData ? 90_000 : timeoutMs);
   try {
     const response = await fetch(url, { ...options, cache: "no-store", signal: controller.signal });
     const body = response.status === 204 ? "" : await response.text();
@@ -241,29 +243,56 @@ async function fetchJson(url: string, options: RequestInit) {
 }
 
 const availabilityCodes = new Set(["API_UNAVAILABLE", "REQUEST_TIMEOUT", "OFFLINE", "DATABASE_UNAVAILABLE"]);
-const noRefreshPaths = new Set(["/auth/login", "/auth/register", "/auth/verify-email", "/auth/resend-verification", "/auth/password-reset/request", "/auth/password-reset/confirm", "/auth/refresh", "/auth/logout"]);
+const noRefreshPaths = new Set(["/auth/login", ...mailRequests, "/auth/verify-email", "/auth/password-reset/confirm", "/auth/refresh", "/auth/logout"]);
+const sessionErrors = new Set(["AUTH_REQUIRED", "INVALID_TOKEN", "SESSION_REVOKED", "SESSION_SCOPE_INVALID", "ACCOUNT_UNAVAILABLE"]);
 export const sessionExpiredEvent = "campusfind:session-expired";
 let sessionRevision = 0;
 let refreshInFlight: Promise<boolean> | undefined;
 
-function refreshAccess(base: string, revision: number) {
-  if (revision !== sessionRevision) return Promise.resolve(true);
-  if (refreshInFlight) return refreshInFlight;
-  refreshInFlight = fetchJson(`${base}/auth/refresh`, {
+async function rotateAccess(base: string, revision: number) {
+  if (revision !== sessionRevision) return true;
+  const { response, payload } = await fetchJson(base + "/auth/refresh", {
     method: "POST",
     credentials: "include",
     headers: { "X-CampusFind-Client": "1" },
-  }).then(({ response }) => {
-    if (response.ok) sessionRevision += 1;
-    if (response.status === 401 && typeof window !== "undefined" && readSessionHint()) {
-      window.dispatchEvent(new Event(sessionExpiredEvent));
-    }
-    return response.ok;
-  }).finally(() => { refreshInFlight = undefined; });
+  });
+  if (sessionRevision !== revision) return true;
+  if (response.ok) {
+    sessionRevision += 1;
+    return true;
+  }
+  if (response.status !== 401) {
+    throw new ApiRequestError(payload?.error?.message || "Your session could not be checked. Try again shortly.", response.status, payload?.error?.code);
+  }
+  // A different tab may already have replaced these single-use cookies.
+  const current = await fetchJson(base + "/auth/me", { credentials: "include" });
+  if (current.response.ok) return true;
+  if (current.response.status === 401 && sessionRevision === revision && typeof window !== "undefined") {
+    window.dispatchEvent(new Event(sessionExpiredEvent));
+  }
+  return false;
+}
+
+async function refreshAcrossTabs(base: string, revision: number): Promise<boolean> {
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  if (!locks) return rotateAccess(base, revision);
+  return await locks.request("campusfind-session", async () => {
+    // Check the shared cookie again after waiting for another tab's rotation.
+    const current = await fetchJson(base + "/auth/me", { credentials: "include" });
+    if (current.response.ok) return true;
+    if (current.response.status !== 401) throw new ApiRequestError("Unable to confirm your session. Try again.", current.response.status);
+    return rotateAccess(base, revision);
+  });
+}
+
+function refreshAccess(base: string, revision: number) {
+  if (revision !== sessionRevision) return Promise.resolve(true);
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = refreshAcrossTabs(base, revision).finally(() => { refreshInFlight = undefined; });
   return refreshInFlight;
 }
 
-async function request<T>(path: string, options: RequestInit = {}, token?: string) {
+async function request<T>(path: string, options: RequestInit = {}, token?: string, allowRefresh = true) {
   const base = browserApiBase();
   if (!base) throw new ApiRequestError("CampusFind account and report services are unavailable.", 503, "API_CONFIGURATION");
   const browser = typeof window !== "undefined";
@@ -278,7 +307,7 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
   const send = (includeBearer: boolean) => {
     const requestHeaders = new Headers(headers);
     if (includeBearer && token) requestHeaders.set("Authorization", `Bearer ${token}`);
-    return fetchJson(`${base}${path}`, { ...options, credentials: "include", headers: requestHeaders });
+    return fetchJson(`${base}${path}`, { ...options, credentials: "include", headers: requestHeaders }, mailRequests.has(path) ? 45_000 : undefined);
   };
   const revision = sessionRevision;
   let result;
@@ -292,11 +321,16 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
     if (state.waiting) throw state.phase === "unavailable" ? issue : availabilityError(state.phase);
     result = await send(true);
   }
-  if (result.response.status === 401 && !noRefreshPaths.has(path)) {
+  if (allowRefresh && result.response.status === 401 && !noRefreshPaths.has(path) && sessionErrors.has(result.payload?.error?.code)) {
     const refreshed = await abortable(refreshAccess(base, revision), options.signal);
     if (refreshed) {
-      if (read) result = await send(false);
-      else throw new ApiRequestError("Your session has been restored. Submit this action again.", 401, "SESSION_REFRESHED");
+      if (!read) throw new ApiRequestError("Your session has been restored. Submit this action again.", 401, "SESSION_REFRESHED");
+      const retriedRevision = sessionRevision;
+      result = await send(false);
+      if (browser && sessionRevision === retriedRevision && result.response.status === 401 && sessionErrors.has(result.payload?.error?.code)) {
+        // The refresh response may have arrived without the browser retaining its cookie.
+        window.dispatchEvent(new Event(sessionExpiredEvent));
+      }
     }
   }
   const { response, payload } = result;
@@ -316,8 +350,10 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
 
 // A successful POST does not prove that this browser accepted the HttpOnly cookie.
 async function confirmBrowserSession(expectedId: string) {
+  sessionRevision += 1;
   try {
-    const current = await getCurrentSession();
+    // Never use an older refresh cookie to confirm a newly issued session.
+    const current = await getCurrentSession(undefined, false);
     if (expectedId && current.user.id === expectedId) return current;
     throw new ApiRequestError("The active account changed. Reload before signing in again.", 409, "SESSION_MISMATCH");
   } catch (issue) {
@@ -335,6 +371,7 @@ async function confirmBrowserSession(expectedId: string) {
 }
 
 export async function login(credentials: { email: string; password: string }) {
+  await refreshInFlight?.catch(() => false);
   const response = await request<{ data: { user: ApiSession["user"] } }>("/auth/login", {
     method: "POST",
     body: JSON.stringify(credentials),
@@ -372,6 +409,7 @@ export async function verifyEmail(input: {
   code: string;
   registration?: { fullName: string; matricNumber?: string; password: string };
 }) {
+  await refreshInFlight?.catch(() => false);
   const response = await request<{ data: { user: ApiSession["user"] } }>("/auth/verify-email", {
     method: "POST",
     body: JSON.stringify(input),
@@ -412,8 +450,13 @@ export async function startOAuthLink(token: string, provider: "apple") {
   return response.data.url;
 }
 
-export async function getCurrentSession(signal?: AbortSignal) {
-  const response = await request<{ data: { user: ApiSession["user"] } }>("/auth/me", { signal });
+export async function restoreSession(signal: AbortSignal) {
+  const response = await request<{ data: { user: ApiSession["user"] } } | null>("/auth/me?optional=true", { signal });
+  return response ? { token: "", user: response.data.user } : null;
+}
+
+export async function getCurrentSession(signal?: AbortSignal, allowRefresh = true) {
+  const response = await request<{ data: { user: ApiSession["user"] } }>("/auth/me", { signal }, undefined, allowRefresh);
   return { token: "", user: response.data.user };
 }
 
@@ -894,7 +937,7 @@ export interface ApiForumAuthor {
 export interface ApiForumThread {
   _id: string;
   topic: ApiForumTopic | string;
-  author: ApiForumAuthor | string;
+  author: ApiForumAuthor | string | null;
   title: string;
   body: string;
   status: "open" | "locked" | "hidden";
@@ -906,7 +949,7 @@ export interface ApiForumThread {
 export interface ApiForumReply {
   _id: string;
   thread: string;
-  author: ApiForumAuthor | string;
+  author: ApiForumAuthor | string | null;
   body: string;
   status: "visible" | "hidden";
   createdAt: string;
@@ -928,21 +971,22 @@ export interface ApiForumFlag {
   target: (ApiForumThread | ApiForumReply | Pick<ApiCampusStatus, "id" | "body" | "hasPhoto"> | { id: string; body: string; room: CampusRoomId }) | null;
 }
 
-export async function listForumTopics(token: string) {
-  const response = await request<{ data: ApiForumTopic[] }>("/forum/topics", {}, token);
+export async function listForumTopics(token: string, signal?: AbortSignal) {
+  const response = await request<{ data: ApiForumTopic[] }>("/forum/topics", { signal }, token);
   return response.data;
 }
 
 export const forumPageSize = 12;
 
-export function listForumThreads(token: string, { slug, page = 1 }: { slug?: string; page?: number } = {}) {
+export function listForumThreads(token: string, { slug, page = 1, signal }: { slug?: string; page?: number; signal?: AbortSignal } = {}) {
   const path = slug ? `/forum/topics/${encodeURIComponent(slug)}/threads` : "/forum/threads";
-  return request<{ data: ApiForumThread[]; meta: ApiPageMeta }>(`${path}?page=${page}&limit=${forumPageSize}`, {}, token);
+  return request<{ data: ApiForumThread[]; meta: ApiPageMeta }>(`${path}?page=${page}&limit=${forumPageSize}`, { signal }, token);
 }
 
-export async function getForumThread(token: string, threadId: string) {
-  const response = await request<{ data: ApiForumThreadDetail }>(`/forum/threads/${encodeURIComponent(threadId)}`, {}, token);
-  return response.data;
+export function getForumThread(token: string, threadId: string, page = 1, signal?: AbortSignal) {
+  return request<{ data: ApiForumThreadDetail; meta: ApiPageMeta }>(
+    `/forum/threads/${encodeURIComponent(threadId)}?page=${page}`, { signal }, token,
+  );
 }
 
 export async function createForumThread(token: string, slug: string, input: { title: string; body: string }) {

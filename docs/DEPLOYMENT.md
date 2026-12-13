@@ -19,7 +19,14 @@ Set public variables at build time using the [environment reference](ENVIRONMENT
 
 Only the repository root deploys to Vercel. Keep the unused `campusfinds-server` project disconnected from GitHub. Render builds the Express API from the root package.
 
-The `stabilization/production` preview has `CAMPUSFIND_PREVIEW_FIXTURES=true` and no API URL. Use fictional details. To test real sessions and uploads, supply an isolated staging API URL, allow the exact preview origin on that API and rebuild. Never promote a sample preview to production. Build production from `main` with its production variables.
+The PR #3 handoff describes a sample preview with `CAMPUSFIND_PREVIEW_FIXTURES=true` and no API URL. That mode has no authenticated Community, database history or upload service. Use fictional details. Never promote a sample preview to production. Build production from `main` with its production variables after approval.
+
+### Authenticated branch preview
+
+1. Use an isolated API with a separate MongoDB database, signing secret, private test bucket and controlled mail destination. Set its `CLIENT_ORIGIN` to the exact browser origin, for example `https://campusfinds-git-stabilization-production-raqibit.vercel.app`. Set `AUTH_COOKIE_SAME_SITE=lax`. Keep `API_PUBLIC_URL` on the API origin.
+2. Scope Vercel settings to Preview and the `stabilization/production` branch. Set `NEXT_PUBLIC_SITE_URL` to that same browser origin, `NEXT_PUBLIC_API_BASE_URL=/api`, `API_PROXY_TARGET` to the isolated HTTPS Express origin, and both `CAMPUSFIND_PREVIEW_FIXTURES` and `NEXT_PUBLIC_DEMO_MODE` to `false`. Rebuild. The target must have no path and cannot be a frontend alias.
+3. Open the stable branch URL. Check `/ready` for a JSON readiness response. In a fresh browser with third-party cookies blocked, sign in and check that `/api/auth/me`, `/api/statuses` and `/api/forum/threads` succeed on the same origin. Reload and sign out. Follow the [preview checks](TESTING.md) for uploads and recovery.
+4. Keep the production direct settings during this trial. Direct cross-site cookies can be blocked even with `SameSite=None`. A preview with no isolated backend can demonstrate layout only. Never add wildcard preview origins to a live API.
 
 ## Render API
 

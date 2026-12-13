@@ -98,32 +98,41 @@ router.get("/", asyncRoute(async (request, response) => {
     scope: z.enum(campusMemberScopes).default("campus"),
   }).parse(request.query);
   const { universityId: university, userId } = request.auth!;
-  const authorFilter = scope === "following" ? sharedCampusProfiles(university) : activeMembers(university);
-  const followedAuthors = scope === "following" ? await User.find({
-    ...authorFilter, _id: { $in: await CampusFollow.distinct("member", { university, follower: userId }) },
-  }).distinct<"_id", Types.ObjectId>("_id") : undefined;
-  const filter = { ...visibleStatuses(university), ...(followedAuthors && { author: { $in: followedAuthors } }) };
-  const [entries, total] = await Promise.all([
-    CampusStatus.find(filter).select("+imageKey").sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean(),
-    CampusStatus.countDocuments(filter),
+  const following = scope === "following";
+  const authorFilter = following ? sharedCampusProfiles(university) : activeMembers(university);
+  const followed = following ? await CampusFollow.distinct("member", { university, follower: userId }) : undefined;
+  const campus = new Types.ObjectId(university);
+  type Entry = Parameters<typeof statusCard>[0] & { member: Parameters<typeof publicAuthor>[0] };
+  // Apply membership and privacy before pagination. A hidden author must not
+  // produce an empty first page or contribute to the public count.
+  const [result] = await CampusStatus.aggregate<{ entries: Entry[]; totals: { count: number }[] }>([
+    { $match: { ...visibleStatuses(university), university: campus, ...(followed && { author: { $in: followed } }) } },
+    { $sort: { createdAt: -1, _id: -1 } },
+    { $lookup: {
+      from: User.collection.name, localField: "author", foreignField: "_id", as: "member",
+      pipeline: [
+        { $match: { ...authorFilter, university: campus } },
+        { $project: { fullName: 1, "profile.visibility": 1 } },
+      ],
+    } },
+    { $unwind: "$member" },
+    { $facet: {
+      entries: [{ $skip: (page - 1) * limit }, { $limit: limit }],
+      totals: [{ $count: "count" }],
+    } },
   ]);
-  const ownIds = entries.filter(entry => String(entry.author) === userId).map(entry => entry._id);
-  const [authors, counts] = await Promise.all([
-    User.find({ _id: { $in: entries.map(entry => entry.author) }, ...authorFilter }).select("fullName +profile").lean(),
-    ownIds.length ? CampusStatusReaction.aggregate<{ _id: Types.ObjectId; count: number }>([
-      { $match: { status: { $in: ownIds } } },
-      { $group: { _id: "$status", count: { $sum: 1 } } },
-    ]) : [],
-  ]);
-  const members = new Map(authors.map(author => [String(author._id), author]));
+  const { entries, totals } = result ?? { entries: [], totals: [] };
+  const total = totals[0]?.count ?? 0;
+  const ownIds = entries.filter(entry => String(entry.member._id) === userId).map(entry => entry._id);
+  const counts = ownIds.length ? await CampusStatusReaction.aggregate<{ _id: Types.ObjectId; count: number }>([
+    { $match: { status: { $in: ownIds } } },
+    { $group: { _id: "$status", count: { $sum: 1 } } },
+  ]) : [];
   const reactionsByStatus = new Map(counts.map(row => [String(row._id), row.count]));
-  const data = entries.flatMap(entry => {
-    const author = members.get(String(entry.author));
-    return author ? [{
-      ...statusCard(entry, author),
-      ...(String(entry.author) === userId && { reactionCount: reactionsByStatus.get(String(entry._id)) ?? 0 }),
-    }] : [];
-  });
+  const data = entries.map(entry => ({
+    ...statusCard(entry, entry.member),
+    ...(String(entry.member._id) === userId && { reactionCount: reactionsByStatus.get(String(entry._id)) ?? 0 }),
+  }));
   response.json({ data, meta: { page, limit, total } });
 }));
 

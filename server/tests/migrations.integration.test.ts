@@ -40,6 +40,19 @@ test("migrations retry incomplete work, preserve records, and stamp a version on
     assert.equal(legacy?.handoverClaim.toString(), claim.toString());
     assert.equal((await db.collection("handovers").findOne({ claim }))?.foundReport.toString(), foundReport.toString());
     assert.ok((await db.collection("forumthreads").findOne({ title: "Legacy campus discussion" }))?.university);
+    const { inspectReportVisibility } = await import("../src/services/report-visibility.js");
+    const campus = await db.collection("universities").findOne({ shortName: "UI" });
+    assert.ok(campus);
+    const reporter = new Types.ObjectId();
+    await db.collection("users").insertOne({ _id: reporter, university: campus._id });
+    const visible = { university: campus._id, reporter, status: "open" };
+    await reports.insertMany([
+      visible, { ...visible, reporter: new Types.ObjectId() },
+      { ...visible, status: "archived" }, { ...visible, trashedAt: new Date() },
+    ]);
+    assert.deepEqual(await inspectReportVisibility(db), {
+      public: 2, samples: 0, trash: 1, archivedOrRejected: 1, outsideBinding: 2, missingReporter: 1,
+    });
   } finally {
     await db.dropDatabase();
     await mongoose.disconnect();

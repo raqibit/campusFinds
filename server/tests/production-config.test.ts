@@ -51,6 +51,20 @@ test("production requires explicit infrastructure and sufficiently long JWT sign
   assert.throws(() => parseEnv({ ...productionConfig, JWT_SECRET: "short-production-secret" }));
 });
 
+test("Render accepts private Supabase S3 and Brevo STARTTLS and rejects mismatched endpoints", () => {
+  const input = {
+    ...productionConfig,
+    S3_ENDPOINT: "https://fixture.storage.supabase.co/storage/v1/s3",
+    S3_REGION: "us-west-2", S3_ACCESS_KEY_ID: "fixture-access-key", S3_SECRET_ACCESS_KEY: "fixture-secret-key",
+    SMTP_HOST: "smtp-relay.brevo.com", SMTP_PORT: "2525", SMTP_SECURE: "false",
+    SMTP_USER: "fixture", SMTP_PASSWORD: "fixture-password",
+  };
+  assert.equal(parseEnv(input).SMTP_SECURE, false);
+  assert.throws(() => parseEnv({ ...input, SMTP_SECURE: "true" }), /SMTP_SECURE/);
+  assert.throws(() => parseEnv({ ...input, S3_ENDPOINT: "https://fixture.supabase.co" }), /S3_ENDPOINT/);
+  assert.throws(() => parseEnv({ ...input, S3_PUBLIC_ENDPOINT: "https://fixture.invalid/?token=placeholder" }), /S3_PUBLIC_ENDPOINT/);
+});
+
 test("Render supplies the public origin when the explicit setting is absent", () => {
   const render = { ...productionConfig, RENDER_EXTERNAL_URL: "https://example.onrender.com" };
   assert.equal(parseEnv({ ...render, API_PUBLIC_URL: undefined }).API_PUBLIC_URL, render.RENDER_EXTERNAL_URL);

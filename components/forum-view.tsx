@@ -47,7 +47,7 @@ const demoReplies: Record<string, ApiForumReply[]> = {
 };
 
 function authorName(author: ApiForumThread["author"] | ApiForumReply["author"]) {
-  return typeof author === "string" ? "CampusFind student" : author.fullName;
+  return !author || typeof author === "string" ? "CampusFind student" : author.fullName;
 }
 
 function ForumMemberProfile({ id, viewerId, token, onBack }: { id: string; viewerId: string; token: string; onBack: () => void }) {
@@ -71,13 +71,15 @@ function ForumMemberProfile({ id, viewerId, token, onBack }: { id: string; viewe
 }
 
 function dateLabel(value: string) {
-  return new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "Date unavailable";
+  return new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }).format(date);
 }
 
 type TopicFilter = string | null;
 type FlagTarget = { type: Exclude<ApiForumFlag["targetType"], "room_message">; id: string };
 type Feed = { key: string; data: ApiForumThread[]; total: number; error?: string };
-type OpenDiscussion = { id: string; data?: ApiForumThreadDetail; error?: string };
+type OpenDiscussion = { id: string; data?: ApiForumThreadDetail; error?: string; nextPage?: number };
 
 function topicLabel(topic: ApiForumTopic) {
   if (topic.slug === "fun-and-interests") return "Campus life";
@@ -196,35 +198,35 @@ export default function ForumView({
 
   useEffect(() => {
     if (token === undefined) return;
-    let active = true;
-    void listForumTopics(token).then(topics => {
-      if (active) setDirectory({ topics });
+    const controller = new AbortController();
+    void listForumTopics(token, controller.signal).then(topics => {
+      if (!controller.signal.aborted) setDirectory({ topics });
     }).catch(issue => {
-      if (active) setDirectory({ topics: [], error: issue instanceof Error ? issue.message : "Topics could not be loaded." });
+      if (!controller.signal.aborted) setDirectory({ topics: [], error: issue instanceof Error ? issue.message : "Topics could not be loaded." });
     });
-    return () => { active = false; };
+    return () => controller.abort();
   }, [token, revision]);
 
   useEffect(() => {
-    if (token === undefined || peopleVisible) return;
-    let active = true;
-    void listForumThreads(token, { slug: filter ?? undefined, page }).then(result => {
-      if (active) setFeed({ key: currentKey, data: result.data, total: result.meta.total });
+    if (token === undefined || peopleVisible || selectedId || campusProfileId) return;
+    const controller = new AbortController();
+    void listForumThreads(token, { slug: filter ?? undefined, page, signal: controller.signal }).then(result => {
+      if (!controller.signal.aborted) setFeed({ key: currentKey, data: result.data, total: result.meta.total });
     }).catch(issue => {
-      if (active) setFeed({ key: currentKey, data: [], total: 0, error: issue instanceof Error ? issue.message : "Discussions could not be loaded." });
+      if (!controller.signal.aborted) setFeed({ key: currentKey, data: [], total: 0, error: issue instanceof Error ? issue.message : "Discussions could not be loaded." });
     });
-    return () => { active = false; };
-  }, [token, filter, page, currentKey, peopleVisible]);
+    return () => controller.abort();
+  }, [token, filter, page, currentKey, peopleVisible, selectedId, campusProfileId]);
 
   useEffect(() => {
     if (token === undefined || !selectedId) return;
-    let active = true;
-    void getForumThread(token, selectedId).then(data => {
-      if (active) setDiscussion({ id: selectedId, data });
+    const controller = new AbortController();
+    void getForumThread(token, selectedId, 1, controller.signal).then(({ data, meta }) => {
+      if (!controller.signal.aborted) setDiscussion({ id: selectedId, data, nextPage: meta.total > meta.limit ? 2 : undefined });
     }).catch(issue => {
-      if (active) setDiscussion({ id: selectedId, error: issue instanceof Error ? issue.message : "This discussion could not be opened." });
+      if (!controller.signal.aborted) setDiscussion({ id: selectedId, error: issue instanceof Error ? issue.message : "This discussion could not be opened." });
     });
-    return () => { active = false; };
+    return () => controller.abort();
   }, [token, selectedId, revision]);
 
   const directoryTopics = previewMode ? demoTopics : directory?.topics ?? [];
@@ -315,6 +317,25 @@ export default function ForumView({
     }
   }
 
+  async function loadMoreReplies() {
+    if (token === undefined || !detailResult?.nextPage || !detail || busy) return;
+    setBusy(true);
+    try {
+      const { data, meta } = await getForumThread(token, detailResult.id, detailResult.nextPage);
+      const byId = new Map([...detail.replies, ...data.replies].map(reply => [reply._id, reply]));
+      const replies = [...byId.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a._id.localeCompare(b._id));
+      setDiscussion({
+        id: detailResult.id,
+        data: { thread: data.thread, replies },
+        nextPage: meta.page * meta.limit < meta.total ? meta.page + 1 : undefined,
+      });
+    } catch (issue) {
+      showToast(issue instanceof Error ? issue.message : "More replies could not be loaded.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submitReply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!detail || busy || !replyBody.trim()) return;
@@ -334,7 +355,7 @@ export default function ForumView({
         setLocalThreads(items => items.map(update));
       } else {
         setDiscussion(current => current?.id === threadId && current.data ? {
-          id: threadId, data: { thread: update(current.data.thread), replies: [...current.data.replies, reply] },
+          ...current, data: { thread: update(current.data.thread), replies: [...current.data.replies, reply] },
         } : current);
         setFeed(current => current ? { ...current, data: current.data.map(update).toSorted((left, right) => right.lastActivityAt.localeCompare(left.lastActivityAt)) } : current);
       }
@@ -348,7 +369,7 @@ export default function ForumView({
   }
 
   function authorLabel(author: ApiForumThread["author"]) {
-    return token !== undefined && typeof author !== "string" && /^[a-f\d]{24}$/i.test(author._id)
+    return token !== undefined && author && typeof author !== "string" && /^[a-f\d]{24}$/i.test(author._id)
       ? <button type="button" className="forum-author-profile" onClick={() => setCampusProfileId(author._id)}>{author.fullName}</button>
       : authorName(author);
   }
@@ -395,6 +416,7 @@ export default function ForumView({
           <p>{reply.body}</p>
           {token !== undefined && <button type="button" className="forum-report-button" onClick={() => setFlagTarget({ type: "reply", id: reply._id })}><Flag size={14} aria-hidden="true" />Report reply</button>}
         </article>)}
+        {detailResult?.nextPage && <button type="button" className="secondary-app-button" disabled={busy} onClick={() => void loadMoreReplies()}>Load more replies</button>}
         {detail.thread.status === "locked" ? <p className="forum-locked-note"><LockKeyhole size={16} aria-hidden="true" />Replies are closed.</p> :
           <form className="forum-reply-form" onSubmit={submitReply}>
             <label htmlFor="forum-reply">Your reply</label>

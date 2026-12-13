@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { abortable, createBackendReadiness, readinessProbe } from "../../lib/backend-readiness";
-import { deploymentOrigin, resolveSiteOrigin, resolveWebMode } from "../../lib/deployment";
+import { deploymentOrigin, resolveProxyTarget, resolveSiteOrigin, resolveWebMode } from "../../lib/deployment";
 
 test("a missing API is a configuration error and production ignores demo flags", () => {
   assert.equal(resolveWebMode({ environment: "production", demo: "true" }).mode, "configuration");
@@ -28,6 +28,15 @@ test("direct and same-origin API bases require the expected origin and path", ()
   }
   assert.equal(deploymentOrigin("https://api.example.invalid/api"), undefined);
   assert.equal(deploymentOrigin("http://127.0.0.1:5000", true), "http://127.0.0.1:5000");
+});
+
+test("proxy rejects frontend loops and path prefixes without affecting direct API mode", () => {
+  const config = { apiBase: "/api", local: false, site: "https://app.example.org/", hostingNames: ["preview.example.org"] };
+  for (const target of [undefined, config.site, "https://PREVIEW.example.org/", "https://api.example.org/api", "http://127.0.0.1:5000"]) {
+    assert.throws(() => resolveProxyTarget({ ...config, target }), /API_PROXY_TARGET/);
+  }
+  assert.equal(resolveProxyTarget({ ...config, target: "https://api.example.org/" }), "https://api.example.org");
+  assert.equal(resolveProxyTarget({ ...config, apiBase: "https://api.example.org/api", target: config.site }), undefined);
 });
 
 test("a production site URL is HTTPS and does not fall back to localhost", () => {

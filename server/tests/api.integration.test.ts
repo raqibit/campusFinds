@@ -58,7 +58,7 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
       ...init,
       headers: { "content-type": "application/json", ...(init?.headers || {}) },
     });
-    const body = response.status === 204 ? undefined : await response.json() as { data?: Record<string, unknown> | Array<unknown>; error?: { code?: string } };
+    const body = response.status === 204 ? undefined : await response.json() as { data?: Record<string, unknown> | Array<unknown>; meta?: { total: number }; error?: { code?: string } };
     return { response, body };
   }
 
@@ -213,6 +213,16 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
         const { localUploadUrl } = await import("../src/services/local-uploads.js");
         assert.equal((await fetch(localUploadUrl(photo.key, "inline", -1))).status, 403);
         const path = "/api/reports/" + report._id;
+        await Report.updateOne({ _id: report._id }, { imageUrls: [report.imageUrls[0].replace(baseUrl, "https://previous.example.invalid")] });
+        const relocated = (await request(path)).body!.data as { imageUrls: string[]; imageKeys?: string[] };
+        assert.deepEqual(relocated.imageUrls, report.imageUrls);
+        assert.equal(relocated.imageKeys, undefined);
+        assert.ok(((await request("/api/reports?q=lost")).body!.data as { _id: string }[]).some(row => row._id === report._id));
+        await Report.updateOne({ _id: report._id }, { trashedAt: new Date() });
+        assert.equal((await request(path)).response.status, 404);
+        assert.equal((await fetch(report.imageUrls[0])).status, 404);
+        assert.ok(!((await request("/api/reports")).body!.data as { _id: string }[]).some(row => row._id === report._id));
+        await Report.updateOne({ _id: report._id }, { $unset: { trashedAt: 1 } });
         const ownerAction = (suffix: string, method: string) => request(path + suffix, { method, headers: auth(fixture.owner) });
         assert.equal((await ownerAction("/permanent", "DELETE")).response.status, 404);
         assert.equal((await ownerAction("", "DELETE")).response.status, 204);
@@ -1416,6 +1426,13 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     const all = await asFinder("/api/statuses");
     const allIds = (all.body!.data as { id: string }[]).map(row => row.id);
     for (const status of [followedStatus, unrelatedStatus, ownStatus]) assert.ok(allIds.includes(status));
+    const first = "/api/statuses?limit=1";
+    const beforeHidden = await asFinder(first);
+    await User.updateOne({ _id: outsider.userId }, { $set: { suspendedAt: new Date() } });
+    const afterHidden = await asFinder(first);
+    assert.equal(afterHidden.body!.meta!.total, beforeHidden.body!.meta!.total - 1);
+    assert.equal((afterHidden.body!.data as unknown[]).length, 1);
+    await User.updateOne({ _id: outsider.userId }, { $set: { suspendedAt: null } });
 
     await User.updateOne({ _id: owner.userId }, { $set: { "profile.visibility": "private" } });
     assert.deepEqual((await asFinder(profiles + "?scope=following")).body?.data, []);

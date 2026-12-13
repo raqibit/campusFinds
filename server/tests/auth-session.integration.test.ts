@@ -66,6 +66,15 @@ test("email verification and cookie sessions remain consistent across retries", 
   });
   Object.assign(env, { NODE_ENV: "production", SMTP_HOST: "smtp.fixture.invalid", SMTP_PORT: 2525, SMTP_SECURE: false, EMAIL_FROM: "mail@fixture.invalid", AUTH_COOKIE_SAME_SITE: "none" });
 
+  assert.equal((await read("/me?optional=true", "")).status, 204);
+  assert.equal((await read("/me", "")).status, 401);
+  const untrusted = await fetch(url + "/register", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "https://unapproved.example.invalid" },
+    body: JSON.stringify(registration),
+  });
+  assert.equal(untrusted.status, 403);
+  assert.equal(messages.length, 0);
   const invalid = await write("/register", { ...registration, email: "fixture@example.invalid" });
   assert.equal(invalid.status, 403);
   const beginning = await Promise.all([write("/register", registration), write("/register", registration)]);
@@ -82,6 +91,11 @@ test("email verification and cookie sessions remain consistent across retries", 
   assert.equal(verified.status, 200);
   assert.ok(verified.headers.getSetCookie().every(header => /HttpOnly/.test(header) && /Secure/.test(header) && /SameSite=None/i.test(header)));
   const first = cookies(verified);
+  assert.equal((await read("/me?optional=true", first)).status, 200);
+  const crossSite = await fetch(url + "/refresh", {
+    method: "POST", headers: { cookie: first, origin: "https://unapproved.example.invalid", "x-campusfind-client": "1" },
+  });
+  assert.equal(crossSite.status, 403);
   const account = (await verified.json()).data.user;
   const deviceSession = await UserSession.findOne({ user: account.id }).orFail();
   await PushDevice.create({
@@ -99,7 +113,7 @@ test("email verification and cookie sessions remain consistent across retries", 
   assert.equal(await PushDevice.countDocuments({ session: deviceSession._id }), 1);
 
   env.AUTH_COOKIE_SAME_SITE = "lax";
-  const login = await write("/login", credentials);
+  const login = await write("/login", { ...credentials, email: "  " + credentials.email.toUpperCase() + " " });
   assert.equal(login.status, 200);
   assert.ok(login.headers.getSetCookie().every(header => /SameSite=Lax/i.test(header)));
   const second = cookies(login);
@@ -124,4 +138,11 @@ test("email verification and cookie sessions remain consistent across retries", 
   assert.equal((await failure.json()).error.code, "EMAIL_DELIVERY_UNAVAILABLE");
   assert.ok(warn.mock.calls.some(call => String(call.arguments[0]).includes("EAUTH")));
   assert.ok(warn.mock.calls.every(call => !String(call.arguments[0]).includes("another-fixture")));
+  deliveryFails = false;
+  const retry = await write("/register", { ...registration, email: "another-fixture@ui.edu.ng", matricNumber: "219889" });
+  assert.equal(retry.status, 201);
+  assert.equal((await retry.json()).data.delivery, "email");
+  assert.equal(messages.length, 3);
+  await write("/resend-verification", { email: "another-fixture@ui.edu.ng" });
+  assert.equal(messages.length, 3, "Successful delivery enforces the resend cooldown.");
 });

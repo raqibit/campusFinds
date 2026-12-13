@@ -52,7 +52,7 @@ export function interpretReportSearch(search: string, useCampusLandmarks: boolea
   const type = intent === "lost" || intent === "found" ? intent : undefined;
   if (/["-]/.test(subject)) return { place, text: subject, type };
   const terms = subject.toLowerCase().split(/\s+/).filter(Boolean);
-  const corrected = terms.filter(term => !(terms.length > 1 && term === type)).map(minorTypo);
+  const corrected = terms.filter(term => term !== type).map(minorTypo);
   const related = corrected.map(term => synonyms[term]).filter(Boolean);
   return { place, text: [...new Set([...corrected, ...related])].join(" "), type };
 }

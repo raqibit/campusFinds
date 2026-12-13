@@ -14,6 +14,7 @@ import { createPublicImageUrl, deletePrivateObject, getObjectMetadata, publicRep
 import { isSafeUploadKey, maxUploadBytes } from "../services/storage-keys.js";
 import { readLocalUpload, verifyLocalUploadTicket } from "../services/local-uploads.js";
 import { Report } from "../models/report.js";
+import { publicReportFilter } from "../services/report-visibility.js";
 import { Claim } from "../models/claim.js";
 import { CampusStatus } from "../models/campus-status.js";
 
@@ -38,6 +39,7 @@ function sniffContentType(buffer: Buffer) {
 const uploadLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   limit: 30,
+  keyGenerator: request => request.auth!.userId,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: { error: { code: "UPLOAD_RATE_LIMITED", message: "Too many uploads. Please try again later." } },
@@ -60,9 +62,8 @@ router.get(
 
     const campus = await University.findOne({ shortName: env.CAMPUS_SHORT_NAME, active: true }).select("_id");
     const report = campus && await Report.exists({
-      university: campus._id,
+      ...publicReportFilter(campus._id),
       imageKeys: key,
-      status: { $in: ["open", "matched", "claimed", "returned"] },
     });
     if (!report) throw new AppError(404, "Image not found.", "MEDIA_NOT_FOUND");
 

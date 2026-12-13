@@ -49,7 +49,7 @@ Use the Vercel environment scope for each frontend deployment. Every `NEXT_PUBLI
 | `UPLOAD_STORAGE` | Required private media backend | `local-mongo` or `s3` with MinIO | `s3` | Configured. |
 | `S3_BUCKET` | Private bucket name | `campusfind` | `campusfind-media` | Configured. |
 | `S3_REGION` | S3 signing region | `us-east-1` | `us-west-2` with the existing Supabase endpoint. | Configured. |
-| `S3_ENDPOINT` | S3-compatible API endpoint | `http://127.0.0.1:9000` for MinIO | Existing private Supabase S3 API endpoint over HTTPS. | Preserve. Restart on change. |
+| `S3_ENDPOINT` | S3-compatible API endpoint | `http://127.0.0.1:9000` for MinIO | Copy the HTTPS S3 endpoint ending in `/storage/v1/s3` from Supabase. Omit the bucket name and query. | Verify the endpoint and both S3 credentials in Render. Restart on change. |
 | `S3_PUBLIC_ENDPOINT` | Optional externally reachable endpoint used when signing links | Same URL as storage, or omit | Omit when the S3 endpoint already works for signed links. | Optional. Restart on change. |
 | `S3_ACCESS_KEY_ID` | Server-only S3 credential for custom endpoints | Local MinIO access key | Existing Supabase key ID. | Preserve. Restart after rotation. |
 | `S3_SECRET_ACCESS_KEY` | Server-only S3 secret | Local MinIO password | Existing Supabase secret. | Preserve. Restart after rotation. |

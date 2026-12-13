@@ -13,7 +13,10 @@ test("private S3 media uses path-style addressing and short-lived signed downloa
   let saved: Buffer | undefined;
   const service = createServer(async (request, response) => {
     const url = new URL(request.url!, "http://fixture.invalid");
-    if (url.pathname === "/storage/v1/s3/" + bucket + "/" && request.method === "PUT") return response.end();
+    if (request.headers["x-amz-sdk-checksum-algorithm"] || request.headers["x-amz-checksum-mode"]) {
+      response.writeHead(400);
+      return response.end();
+    }
     if (url.pathname !== objectPath) { response.writeHead(404); return response.end(); }
     if (request.method === "PUT") {
       const chunks: Buffer[] = [];
@@ -54,6 +57,7 @@ test("private S3 media uses path-style addressing and short-lived signed downloa
   assert.equal((await fetch(loopback + objectPath)).status, 403);
   const url = new URL(await storage.createDownloadUrl(key, 120));
   assert.equal(url.pathname, objectPath);
+  assert.equal(url.searchParams.has("x-amz-checksum-mode"), false);
   assert.equal(url.searchParams.get("X-Amz-Expires"), "120");
   const download = await fetch(url);
   assert.equal(download.status, 200);

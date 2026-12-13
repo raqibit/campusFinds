@@ -25,6 +25,7 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 2
       }
       return response.end(JSON.stringify({ status: "ready", service: "campusfind-api" }));
     }
+    if (path === "/api/auth/me") return response.writeHead(204).end();
     if (path === "/api/reports") return response.end(JSON.stringify({ data: [], meta: { page: 1, limit: 18, total: 0 } }));
     response.writeHead(404);
     return response.end(JSON.stringify({ error: { code: "NOT_FOUND", message: "No fixture report." } }));
@@ -37,9 +38,14 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 2
   const web = await startWebServer(t, { NEXT_PUBLIC_API_BASE_URL: "/api", API_PROXY_TARGET: backendOrigin });
   for (const engine of engines) {
     await t.test(engine, async () => {
-      const browser = await playwright[engine].launch();
+      const browser = await playwright[engine].launch({
+        executablePath: engine === "chromium" ? process.env.CAMPUSFIND_CHROMIUM_PATH : undefined,
+      });
       try {
         const page = await browser.newPage({ colorScheme: "dark", reducedMotion: "reduce", viewport: { width: 390, height: 852 } });
+        const errors = [];
+        page.on("pageerror", error => errors.push(error.message.slice(0, 200)));
+        page.setDefaultNavigationTimeout(90_000);
         const response = await page.goto(web + "/?report=012345678901234567890123", { waitUntil: "domcontentloaded" });
         assert.equal(response?.status(), 200);
         await page.getByRole("heading", { name: "No matching campus reports" }).waitFor({ timeout: 60_000 });
@@ -58,8 +64,18 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 2
         }
 
         await page.setViewportSize({ width: 390, height: 852 });
-        await page.goto(web + "/?post=found", { waitUntil: "domcontentloaded" });
-        await page.getByText("Found report", { exact: true }).waitFor();
+        const form = web + "/?post=found";
+        const item = page.getByLabel("Item name", { exact: true });
+        try {
+          await page.goto(form, { waitUntil: "domcontentloaded" });
+          await page.getByRole("heading", { name: "Found report" }).waitFor({ timeout: 60_000 });
+          await item.fill("Green pencil case");
+          await page.goto(form, { waitUntil: "domcontentloaded" });
+          assert.equal(await item.inputValue(), "Green pencil case");
+        } catch (issue) {
+          t.diagnostic(JSON.stringify({ errors, headings: await page.locator("h1,h2").allTextContents() }));
+          throw issue;
+        }
       } finally {
         await browser.close();
       }

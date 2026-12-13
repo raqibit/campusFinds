@@ -1,12 +1,13 @@
 import type { NextConfig } from "next";
-import { deploymentOrigin } from "./lib/deployment";
+import { resolveProxyTarget } from "./lib/deployment";
 
-const proxyRequested = process.env.NEXT_PUBLIC_API_BASE_URL?.trim().replace(/\/$/, "") === "/api";
-const proxyValue = process.env.API_PROXY_TARGET?.trim();
-const proxyTarget = proxyRequested ? deploymentOrigin(proxyValue, process.env.NODE_ENV !== "production") : undefined;
-if (proxyRequested && !proxyTarget) {
-  throw new Error("API_PROXY_TARGET must be an HTTPS origin without a path, credentials or query. Local development also accepts a loopback HTTP origin.");
-}
+const proxyTarget = resolveProxyTarget({
+  apiBase: process.env.NEXT_PUBLIC_API_BASE_URL,
+  target: process.env.API_PROXY_TARGET,
+  site: process.env.NEXT_PUBLIC_SITE_URL,
+  hostingNames: [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL],
+  local: process.env.NODE_ENV !== "production",
+});
 
 const privateHeaders = [
   { key: "Cache-Control", value: "private, no-store" },
