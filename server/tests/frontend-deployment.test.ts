@@ -83,9 +83,12 @@ test("a database outage exhausts one window and a manual retry restores reads", 
 
 test("readiness recognises the API contract and ignores gateway HTML", async t => {
   const controller = new AbortController();
-  const mock = t.mock.method(globalThis, "fetch", async () => Response.json({
-    service: "campusfind-api", status: "not_ready", reason: "database",
-  }, { status: 503 }));
+  const mock = t.mock.method(globalThis, "fetch", async (_url: unknown, init?: RequestInit) => {
+    assert.equal(init?.credentials, "same-origin");
+    return Response.json({
+      service: "campusfind-api", status: "not_ready", reason: "database",
+    }, { status: 503 });
+  });
   assert.equal(await readinessProbe("/ready", controller.signal), "database");
   mock.mock.mockImplementation(async () => new Response("Gateway unavailable", { status: 502 }));
   assert.equal(await readinessProbe("/ready", controller.signal), "unavailable");

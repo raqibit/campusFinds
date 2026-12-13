@@ -127,7 +127,8 @@ export function createBackendReadiness(options: {
 }
 
 export async function readinessProbe(url: string, signal: AbortSignal): Promise<ProbeResult> {
-  const response = await fetch(url, { cache: "no-store", signal, credentials: "omit" });
+  // Protected previews require the browser's same-origin cookie even for /ready.
+  const response = await fetch(url, { cache: "no-store", signal, credentials: "same-origin" });
   if (response.status !== 200 && response.status !== 503) return "unavailable";
   const body = await response.json() as { service?: string; status?: string; reason?: string };
   if (body.service !== "campusfind-api") return "unavailable";
