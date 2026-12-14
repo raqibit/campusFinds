@@ -932,7 +932,7 @@ export default function CampusFindApp() {
         {!authReason && <ConnectionStatus connection={connection} />}
         <div className="app-scroll" ref={scrollRef} data-browse-detail={browseDetail || undefined}>
           {(screen === "reports" || (screen === "detail" && detailOrigin === "reports") || (screen === "saved-searches" && watchOrigin === "reports")) && (
-            <div className="discover-pane" hidden={screen === "saved-searches"}><BrowseView key={browseViewKey} connectionRevision={connectionRevision} initialQuery={browseSearch} initialType={browseType} initialCategory={browseCategory} initialLandmark={browseLandmark} reports={reports} apiMode={apiConfigured} onOpen={openReport} onSavedSearches={apiConfigured ? draft => openSavedSearches("reports", draft) : undefined} onActivity={() => { setCaseReportId(undefined); navigate("cases"); }} needsAttention={Boolean(session && caseAttention?.accountId === accountId && caseAttention?.needed)} onReportLost={(prefill) => startCreateReport({ ...prefill, type: "lost", skipTypeStep: true })} /></div>
+            <div className="discover-pane" hidden={screen === "saved-searches"}><BrowseView key={browseViewKey} connectionRevision={connectionRevision} initialQuery={browseSearch} initialType={browseType} initialCategory={browseCategory} initialLandmark={browseLandmark} reports={reports} apiMode={apiConfigured} onOpen={openReport} activeReportId={browseDetail ? selectedReport?.id : undefined} onSavedSearches={apiConfigured ? draft => openSavedSearches("reports", draft) : undefined} onActivity={() => { setCaseReportId(undefined); navigate("cases"); }} needsAttention={Boolean(session && caseAttention?.accountId === accountId && caseAttention?.needed)} onReportLost={(prefill) => startCreateReport({ ...prefill, type: "lost", skipTypeStep: true })} /></div>
           )}
           {screen === "saved-searches" && session && <SavedSearchesView key={session.user.id} session={session} initialDraft={watchDraft}
             onBack={() => navigate(watchOrigin)} onOpen={watch => openBrowse(watch.q, watch.category, watch.type, watch.landmark)} showToast={showToast} />}
@@ -954,7 +954,7 @@ export default function CampusFindApp() {
             </main>
           )}
           {screen === "detail" && selectedReport && (
-            <DetailView token={demoMode ? undefined : session?.token}
+            <DetailView key={selectedReport.id} token={demoMode ? undefined : session?.token}
               ownReport={detailOrigin === "my-reports" || Boolean(session && selectedReport.ownerId === session.user.id)}
               onManage={() => editReport(selectedReport.id)}
               report={selectedReport}

@@ -447,12 +447,6 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 22%, transparent), var(--card-shadow);
 }
 .phone-stage .browse-card .browse-card-image { width: 100%; height: auto; aspect-ratio: 4 / 3; border-radius: 0; }
-.browse-card-image .report-status {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  backdrop-filter: blur(8px);
-}
 .browse-card :is(h3, p, small) { max-width: 100%; padding-inline: 13px; }
 .browse-card h3 { overflow: visible; white-space: normal; font-weight: 650; line-height: 1.35; margin-top: 11px; }
 .browse-card-excerpt {
@@ -488,17 +482,16 @@
 
 .detail-layout {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
 }
 
-.overlay-back,
-.overlay-save {
-  border: 1px solid var(--line);
-  box-shadow: var(--dock-shadow);
-}
+.detail-layout > * { min-width: 0; }
+.detail-content .detail-labels > span { font-size: .8125rem; }
 
 .detail-gallery-wrap {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -511,6 +504,8 @@
 
 .detail-attribute-chip {
   display: inline-flex;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 5px;
   padding: 5px 11px;
@@ -531,39 +526,20 @@
     max-width: 1040px;
     padding: 24px var(--page-gutter) 56px;
   }
-  .detail-layout {
+  /* Only a standalone gallery beside its description has room to stay pinned. */
+  .app-scroll:not([data-browse-detail]) .detail-page[data-photo="true"] .detail-layout {
     grid-template-columns: minmax(0, 1.06fr) minmax(0, .94fr);
+    grid-template-rows: auto 1fr;
     align-items: start;
-    gap: 28px;
+    column-gap: 28px;
   }
-  .detail-gallery-wrap {
+  .app-scroll:not([data-browse-detail]) .detail-gallery-wrap {
+    grid-area: 1 / 1 / 3 / 2;
     position: sticky;
     top: 24px;
   }
-  .detail-hero {
-    height: auto;
-    aspect-ratio: 4 / 3;
-    border: 1px solid var(--line);
-    border-radius: 24px;
-    background: var(--surface);
-    box-shadow: var(--card-shadow);
-  }
-  .detail-fade {
-    display: none;
-  }
-  .detail-photo-picker {
-    padding: 2px 0;
-  }
-  .detail-content {
-    margin-top: 0;
-    padding: 0;
-  }
-  .sticky-action {
-    position: static;
-    margin-top: 20px;
-    padding: 16px 0 0;
-    background: transparent;
-    backdrop-filter: none;
+  .app-scroll:not([data-browse-detail]) .detail-page[data-photo="false"] {
+    max-width: 760px;
   }
 }
 
@@ -1168,6 +1144,7 @@
 }
 .reference-photo { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; }
 .reference-photo img { width: 100%; height: 100%; object-fit: cover; }
+.detail-photo-picker .reference-photo > small { display: none; }
 .reference-photo > small { position: absolute; left: 4px; bottom: 4px; padding: 2px 5px; border-radius: 4px; background: #172337; color: white; font: 600 11px/1.3 system-ui, sans-serif; }
 .lost-published { display: grid; gap: 16px; width: min(100%, 32rem); margin: clamp(24px, 8vh, 80px) auto; }
 .lost-published > svg { color: var(--ink); }

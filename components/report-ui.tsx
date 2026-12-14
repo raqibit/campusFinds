@@ -6,6 +6,7 @@ import {
   KeyRound,
   Package,
   PackageOpen,
+  PlugZap,
   SlidersHorizontal,
   WalletCards,
   type LucideIcon,
@@ -48,13 +49,13 @@ export function ReportImage({ report, alt = report.title, illustrate = false, om
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={report.image} alt={alt} loading={lazy ? "lazy" : "eager"} decoding="async" onError={() => setFailedImage(report.image)} />;
   }
+  const charger = report.category === "Electronics" && /\b(?:chargers?|power adapt[eo]rs?)\b/i.test(report.title);
   if (illustrate && !omitPhotos) return <span className="report-category-illustration">
-    {/* Optimized category artwork ships as a local WebP asset. */}
     {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src={`/report-categories/${categoryArt[report.category] ?? categoryArt.Other}.webp`} alt="" loading="lazy" />
+    <img src={charger ? "/report-categories/charger.svg" : `/report-categories/${categoryArt[report.category] ?? categoryArt.Other}.webp`} alt="" loading="lazy" />
     <span>Illustration</span>
   </span>;
-  const Icon = categories.find(category => category.label === report.category)?.icon ?? Package;
+  const Icon = charger ? PlugZap : categories.find(category => category.label === report.category)?.icon ?? Package;
   return <span className="report-placeholder" aria-hidden="true"><Icon strokeWidth={1.5} /></span>;
 }
 
