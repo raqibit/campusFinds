@@ -35,8 +35,11 @@ export const metadata: Metadata = {
   }),
   icons: {
     apple: "/campusfind-icon-192.png",
-    icon: "/favicon.svg",
-    shortcut: "/favicon.svg",
+    icon: [
+      { url: "/favicon.ico?v=2", type: "image/x-icon" },
+      { url: "/favicon.svg?v=2", type: "image/svg+xml", sizes: "any" },
+    ],
+    shortcut: "/favicon.ico?v=2",
   },
   appleWebApp: {
     capable: true,
