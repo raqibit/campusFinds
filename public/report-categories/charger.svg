@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 360" width="480" height="360">
+  <title>Laptop charger with a USB-C cable</title>
+  <defs>
+    <radialGradient id="surface" cx=".42" cy=".33" r=".75">
+      <stop stop-color="#f6f7ee"/>
+      <stop offset="1" stop-color="#d9e1d3"/>
+    </radialGradient>
+    <linearGradient id="body" x2=".8" y2=".9">
+      <stop stop-color="#535b64"/>
+      <stop offset=".3" stop-color="#343d48"/>
+      <stop offset="1" stop-color="#151d27"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".1" y2="1">
+      <stop stop-color="#27303b"/>
+      <stop offset=".48" stop-color="#0c141e"/>
+      <stop offset=".9" stop-color="#1e2733"/>
+      <stop offset="1" stop-color="#070e16"/>
+    </linearGradient>
+    <linearGradient id="metal" x2="0" y2="1">
+      <stop stop-color="#798182"/>
+      <stop offset=".25" stop-color="#fffdf7"/>
+      <stop offset=".55" stop-color="#c0c6c6"/>
+      <stop offset="1" stop-color="#747a7d"/>
+    </linearGradient>
+    <filter id="soft" x="-60%" y="-100%" width="220%" height="300%">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+    <path id="cord" d="M246 206c67 76 157 38 162-34 4-61-52-98-103-71-47 24-45 101 3 120 59 24 103-28 82-77-21-50-87-43-96 2-16 79 133 55 105 125-11 26-56 25-88 8"/>
+  </defs>
+  <path fill="url(#surface)" d="M0 0h480v360H0z"/>
+  <g fill="#223227" opacity=".31" filter="url(#soft)">
+    <ellipse cx="184" cy="232" rx="101" ry="37" transform="rotate(-14 184 232)"/>
+    <ellipse cx="349" cy="244" rx="73" ry="14"/>
+    <ellipse cx="339" cy="289" rx="69" ry="11"/>
+  </g>
+  <g fill="none" stroke-linecap="round">
+    <use href="#cord" stroke="#394032" stroke-width="20" opacity=".28" filter="url(#soft)" transform="translate(0 9)"/>
+    <use href="#cord" stroke="#121b26" stroke-width="16"/>
+    <use href="#cord" stroke="#3a434c" stroke-width="10" transform="translate(0 -2)"/>
+    <use href="#cord" stroke="#758087" stroke-width="2" transform="translate(0 -5)"/>
+  </g>
+  <g transform="rotate(-16 178 175)">
+    <g fill="url(#metal)" stroke="#737977">
+      <rect x="45" y="136" width="60" height="14" rx="4"/>
+      <rect x="45" y="182" width="60" height="14" rx="4"/>
+    </g>
+    <rect x="240" y="210" width="34" height="24" rx="6" fill="url(#edge)"/>
+    <rect x="81" y="119" width="174" height="143" rx="31" fill="url(#edge)"/>
+    <rect x="81" y="95" width="174" height="139" rx="31" fill="url(#body)" stroke="#34414b" stroke-width="2"/>
+    <path d="M83 206v-79q0-29 30-29h108q22 0 29 17" stroke="#75808a" stroke-width="2" fill="none"/>
+    <path d="M118 96v137" stroke="#09141f" opacity=".64" stroke-width="2"/>
+    <path d="M120 97v136" stroke="#fff" opacity=".13"/>
+    <path d="m193 134-26 35h16l-7 23 27-34h-16z" fill="#a0acb4"/>
+    <rect x="189" y="243" width="24" height="5" rx="2.5" fill="#87e2bb"/>
+  </g>
+  <g transform="translate(318 282) rotate(21)">
+    <rect x="-77" y="-9" width="28" height="18" rx="4" fill="url(#metal)" stroke="#7b8483"/>
+    <rect x="-59" y="-16" width="55" height="32" rx="8" fill="url(#body)"/>
+    <rect x="-12" y="-11" width="16" height="22" rx="4" fill="#222e38"/>
+    <path d="M-51-13h35" stroke="#88949a" stroke-width="2" opacity=".55"/>
+  </g>
+</svg>

@@ -9,6 +9,7 @@ import {
   LockKeyhole,
   MapPin,
   Search,
+  Share2,
   ShieldCheck,
   X,
 } from "lucide-react";
@@ -31,6 +32,7 @@ export function BrowseView({
   reports,
   apiMode,
   onOpen,
+  activeReportId,
   onReportLost,
   onActivity,
   onSavedSearches,
@@ -44,6 +46,7 @@ export function BrowseView({
   reports: ItemReport[];
   apiMode: boolean;
   onOpen: (report: ItemReport) => void;
+  activeReportId?: string;
   onReportLost: (prefill: Omit<CreatePrefill, "type">) => void;
   needsAttention: boolean;
   onActivity: () => void;
@@ -335,7 +338,7 @@ export function BrowseView({
                     key={report.id}
                     report={report}
                     dataSaver={dataSaver.enabled}
-                    selected={mapVisible && selectedMapReport?.id === report.id}
+                    selected={activeReportId ? activeReportId === report.id : mapVisible && selectedMapReport?.id === report.id}
                     onClick={() => onOpen(report)}
                   />
                 ))}
@@ -422,13 +425,40 @@ export function BrowseView({
   );
 }
 
+// Opening a report can turn a wide grid into two columns. Keep the selection in
+// the results pane without moving the detail pane or the saved Back position.
+function revealSelectedCard(card: HTMLButtonElement | null) {
+  const pane = card?.closest<HTMLElement>(".app-scroll[data-browse-detail] .discover-pane");
+  if (!card || !pane || typeof ResizeObserver === "undefined") return;
+  const observer = new ResizeObserver(() => {
+    if (!pane.clientHeight) return;
+    const bounds = pane.getBoundingClientRect();
+    const item = card.getBoundingClientRect();
+    if (item.top < bounds.top || item.bottom > bounds.bottom) {
+      pane.scrollTop += item.top - bounds.top - Math.max(0, (bounds.height - item.height) / 2);
+    }
+  });
+  observer.observe(pane);
+  return () => observer.disconnect();
+}
+
 function BrowseCard({ report, selected, dataSaver, onClick }: { report: ItemReport; selected?: boolean; dataSaver: boolean; onClick: () => void }) {
   return (
-    <button type="button" className="browse-card" data-photo={Boolean(report.image)} data-selected={selected || undefined} onClick={onClick}>
+    <button
+      ref={selected ? revealSelectedCard : undefined}
+      type="button"
+      className="browse-card"
+      aria-current={selected || undefined}
+      data-photo={Boolean(report.image)}
+      data-selected={selected || undefined}
+      onClick={onClick}
+    >
       <div className="browse-card-image">
         <ReportImage report={report} alt="" illustrate lazy omitPhotos={dataSaver} />
-        <ReportKind report={report} />
-        {!report.isSample && <ReportStatusBadge status={report.status} />}
+        <div className="browse-card-labels">
+          <ReportKind report={report} />
+          {!report.isSample && <ReportStatusBadge status={report.status} />}
+        </div>
       </div>
       <h3>{report.title}</h3>
       <p><MapPin size={13} aria-hidden="true" /><span>{displayReportLocation(report)}</span></p>
@@ -437,7 +467,7 @@ function BrowseCard({ report, selected, dataSaver, onClick }: { report: ItemRepo
   );
 }
 
-function DetailHero({ report, images, onBack }: { report: ItemReport; images: string[]; onBack: () => void }) {
+function DetailHero({ report, images }: { report: ItemReport; images: string[] }) {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const lightbox = useRef<HTMLDialogElement>(null);
   const activeImage = images[activeImageIndex] || images[0];
@@ -447,10 +477,6 @@ function DetailHero({ report, images, onBack }: { report: ItemReport; images: st
     <div className="detail-gallery-wrap">
       <div className="detail-hero">
         <ReportImage report={activeImageReport} />
-        <button type="button" className="overlay-back" onClick={onBack} aria-label="Go back">
-          <ArrowLeft size={19} />
-        </button>
-        <div className="detail-fade" />
         {activeImage && <button type="button" className="enlarge-photo" onClick={() => lightbox.current?.showModal()}>Enlarge photo</button>}
         {images.length > 0 && <span className="gallery-count">{activeImageIndex + 1} / {images.length}</span>}
       </div>
@@ -466,7 +492,7 @@ function DetailHero({ report, images, onBack }: { report: ItemReport; images: st
               key={image}
               className={index === activeImageIndex ? "active" : ""}
               onClick={() => setActiveImageIndex(index)}
-              aria-label={`View photo ${index + 1} of ${images.length}`}
+              aria-label={`View ${report.photoKinds?.[index] === "reference" ? "reference " : ""}photo ${index + 1} of ${images.length}`}
               aria-pressed={index === activeImageIndex}
             >
               <ReportImage report={{ ...report, image }} alt="" />
@@ -531,24 +557,34 @@ export function DetailView({
       : "I found a similar item";
 
   return (
-    <main className="mobile-page detail-page" data-photo={Boolean(images.length)}>
-      <div className="detail-layout">
-        <DetailHero key={report.id} report={report} images={images} onBack={onBack} />
-        <div>
-          <section className="detail-content">
-            <div className="detail-labels">
-              <ReportKind report={report} />
-              <span>{report.category}</span>
-              {!report.isSample && <ReportStatusBadge status={report.status} />}
-            </div>
-            <h1>{report.title}</h1>
-            {/^[a-f\d]{24}$/i.test(report.id) && <button className="secondary-app-button" onClick={() => void shareReport()}>Share report</button>}
-            {shared?.id === report.id && <p role="status">{shared.message}</p>}
-            <div className="detail-meta">
-              <span><MapPin size={15} /><b>{report.type === "found" ? "Found at" : "Last seen"} · {displayReportLocation(report)}</b></span>
-              <span><Clock3 size={15} /><b>{report.date}</b></span>
-            </div>
-
+    <main className="mobile-page detail-page" data-photo={Boolean(images.length)} aria-labelledby="report-detail-title">
+      <header className="detail-toolbar">
+        <button type="button" onClick={onBack} aria-label="Go back">
+          <ArrowLeft size={19} aria-hidden="true" /> Back
+        </button>
+        {/^[a-f\d]{24}$/i.test(report.id) && (
+          <button type="button" className="detail-share" onClick={() => void shareReport()}>
+            <Share2 size={17} aria-hidden="true" /> Share report
+          </button>
+        )}
+      </header>
+      {shared?.id === report.id && <p className="detail-share-result" role="status">{shared.message}</p>}
+      <div className="detail-layout detail-content">
+        <div className="detail-overview">
+          <div className="detail-labels">
+            <ReportKind report={report} />
+            <span>{report.category}</span>
+            {!report.isSample && <ReportStatusBadge status={report.status} />}
+          </div>
+          <h1 id="report-detail-title">{report.title}</h1>
+          <div className="detail-meta">
+            <span><MapPin size={15} /><b>{report.type === "found" ? "Found at" : "Last seen"} · {displayReportLocation(report)}</b></span>
+            <span><Clock3 size={15} /><b>{report.date}</b></span>
+          </div>
+        </div>
+        {images.length > 0 && <DetailHero report={report} images={images} />}
+        <div className="detail-body">
+          <section>
             {attrPairs.length > 0 && (
               <div className="detail-attributes" aria-label="Item attributes">
                 {attrPairs.map((pair) => (
@@ -603,7 +639,7 @@ export function DetailView({
 
           {mine && <button className="secondary-app-button" onClick={onManage}>Manage my report</button>}
           {!mine && !report.isSample && report.status !== "returned" && report.status !== "archived" && (
-            <div className="sticky-action">
+            <div className="detail-action">
               <button type="button" className="primary-app-button" onClick={onClaim}>
                 <LockKeyhole size={18} />
                 {actionLabel}
