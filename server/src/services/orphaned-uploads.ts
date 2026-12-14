@@ -1,14 +1,15 @@
 import { Claim } from "../models/claim.js";
+import { Belonging } from "../models/belonging.js";
 import { Report } from "../models/report.js";
 import { CampusStatus } from "../models/campus-status.js";
 import { deletePrivateObjects, listPrivateObjects } from "./object-storage.js";
 
-const uploadPrefixes = ["report-media/", "claim-evidence/", "status-media/"];
+const uploadPrefixes = ["report-media/", "claim-evidence/", "status-media/", "belonging-photo/", "belonging-proof/"];
 const uploadGracePeriodMs = 48 * 60 * 60 * 1000;
 
-export async function cleanupOrphanedUploads(now = new Date()) {
+export async function cleanupOrphanedUploads(now = new Date(), { apply = false } = {}) {
   const cutoff = new Date(now.getTime() - uploadGracePeriodMs);
-  let deletedCount = 0;
+  let unattachedCount = 0;
 
   for (const prefix of uploadPrefixes) {
     let continuationToken: string | undefined;
@@ -19,7 +20,7 @@ export async function cleanupOrphanedUploads(now = new Date()) {
         .map((object) => object.Key!);
       if (candidates.length) {
         const candidateSet = new Set(candidates);
-        const [reports, claims, statuses] = await Promise.all([
+        const [reports, claims, statuses, belongings] = await Promise.all([
           Report.find({ imageKeys: { $in: candidates } }).select("+imageKeys").lean(),
           Claim.find({
             $or: [
@@ -28,8 +29,13 @@ export async function cleanupOrphanedUploads(now = new Date()) {
             ],
           }).select("+proofKeys +evidenceHistory").lean(),
           prefix === "status-media/" ? CampusStatus.find({ imageKey: { $in: candidates } }).select("+imageKey").lean() : [],
+          prefix.startsWith("belonging-") ? Belonging.find({ $or: [{ photoKey: { $in: candidates } }, { proofKey: { $in: candidates } }] }).select("photoKey proofKey").lean() : [],
         ]);
         const referenced = new Set<string>();
+        for (const item of belongings) {
+          if (item.photoKey) referenced.add(item.photoKey);
+          if (item.proofKey) referenced.add(item.proofKey);
+        }
         for (const status of statuses) if (status.imageKey) referenced.add(status.imageKey);
         for (const report of reports) for (const key of report.imageKeys || []) if (candidateSet.has(key)) referenced.add(key);
         for (const claim of claims) {
@@ -39,12 +45,12 @@ export async function cleanupOrphanedUploads(now = new Date()) {
           }
         }
         const orphaned = candidates.filter((key) => !referenced.has(key));
-        await deletePrivateObjects(orphaned);
-        deletedCount += orphaned.length;
+        if (apply) await deletePrivateObjects(orphaned);
+        unattachedCount += orphaned.length;
       }
       continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
     } while (continuationToken);
   }
 
-  return deletedCount;
+  return unattachedCount;
 }

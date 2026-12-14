@@ -7,6 +7,7 @@ declare global {
         userId: string;
         universityId: string;
         role: "student" | "finder" | "security" | "admin";
+        membership?: "student" | "staff";
       };
     }
   }

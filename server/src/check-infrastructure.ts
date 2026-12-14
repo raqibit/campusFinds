@@ -2,9 +2,10 @@ import mongoose from "mongoose";
 import { parseArgs } from "node:util";
 import { env } from "./config/env.js";
 import { verifyCampusEmail } from "./services/email.js";
+import { inspectReportVisibility } from "./services/report-visibility.js";
 
-const { values } = parseArgs({ options: { database: { type: "boolean" }, smtp: { type: "boolean" } } });
-const both = !values.database && !values.smtp;
+const { values } = parseArgs({ options: { database: { type: "boolean" }, smtp: { type: "boolean" }, reports: { type: "boolean" } } });
+const both = !values.database && !values.smtp && !values.reports;
 
 function failureCode(issue: unknown) {
   if (issue && typeof issue === "object" && "code" in issue && typeof issue.code === "string" && /^[A-Z_]{3,40}$/.test(issue.code)) return issue.code;
@@ -24,6 +25,7 @@ async function checkDatabase() {
     const host = connection.getClient().options.srvHost ?? connection.host ?? "";
     const kind = /\.mongodb\.net$/i.test(host) ? "Atlas" : /^(?:127\.0\.0\.1|localhost|\[?::1\]?)$/.test(host) ? "local MongoDB" : "remote MongoDB";
     console.log(`Database connected (${kind}).`);
+    if (values.reports) console.log(JSON.stringify({ event: "report_visibility", ...await inspectReportVisibility(connection.db!) }));
   } finally {
     await connection.close();
   }
@@ -39,7 +41,7 @@ async function check(label: string, operation: () => Promise<void>) {
 }
 
 await Promise.all([
-  ...(both || values.database ? [check("Database", checkDatabase)] : []),
+  ...(both || values.database || values.reports ? [check("Database", checkDatabase)] : []),
   ...(both || values.smtp ? [check("SMTP", async () => {
     await verifyCampusEmail();
     console.log("SMTP connection verified. Sender acceptance can be checked with a test email.");

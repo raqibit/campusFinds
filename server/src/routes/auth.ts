@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { Router } from "express";
+import { hasBelongingsAccess } from "../services/belongings-access.js";
 import type { Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import { rateLimit } from "express-rate-limit";
@@ -12,10 +13,9 @@ import { EmailVerification } from "../models/email-verification.js";
 import { OAuthAttempt } from "../models/oauth-attempt.js";
 import { Report } from "../models/report.js";
 import { University } from "../models/university.js";
-import { UserSession } from "../models/user-session.js";
 import { User } from "../models/user.js";
 import { env } from "../config/env.js";
-import { assertCookieMutationIsSameSite, clearLoginCookies, clearOAuthStateCookie, createLoginSession, getCookie, revokeLoginSession, rotateLoginSession, setOAuthStateCookie } from "../services/auth-session.js";
+import { assertClientOrigin, assertCookieMutationIsSameSite, clearLoginCookies, clearOAuthStateCookie, createLoginSession, getCookie, isCookieAuthenticated, revokeAccountSessions, revokeLoginSession, rotateLoginSession, setOAuthStateCookie } from "../services/auth-session.js";
 import { sendVerificationCode, usesLocalMailInbox, type VerificationDelivery } from "../services/email.js";
 import { verifyProviderIdToken, exchangeOAuthCode, providerAuthorizationUrl, type OAuthProvider } from "../services/oauth.js";
 import { memberIdentity } from "../config/campus.js";
@@ -76,16 +76,16 @@ const oauthLimiter = rateLimit({
 const fullNameSchema = z.string().trim().min(3).max(80);
 const registerSchema = z.object({
   fullName: fullNameSchema,
-  email: z.string().email().transform((value) => value.toLowerCase()),
+  email: z.string().trim().email().transform((value) => value.toLowerCase()),
   matricNumber: z.string().trim().min(4).max(30).transform((value) => value.toUpperCase()).optional(),
   password: z.string().min(8).max(128).refine((value) => Buffer.byteLength(value, "utf8") <= 72, "Password must be 72 bytes or fewer."),
 });
 const emailVerificationRegistrationSchema = registerSchema.omit({ email: true });
 const loginSchema = z.object({
-  email: z.string().email().transform((value) => value.toLowerCase()),
+  email: z.string().trim().email().transform((value) => value.toLowerCase()),
   password: z.string().min(1).max(128).refine((value) => Buffer.byteLength(value, "utf8") <= 72, "Password must be 72 bytes or fewer."),
 });
-const emailSchema = z.object({ email: z.string().email().transform((value) => value.toLowerCase()) });
+const emailSchema = registerSchema.pick({ email: true });
 type PendingRegistration = {
   fullName: string;
   matricNumber: string;
@@ -114,31 +114,45 @@ async function issueEmailCode(email: string, purpose: "email_verification" | "pa
   userId?: string;
   registration?: PendingRegistration;
 } = {}): Promise<VerificationDispatch> {
-  const existing = await EmailVerification.findOne({
-    campus: verificationCampus(), email,
-    purpose,
-    consumedAt: null,
-    expiresAt: { $gt: new Date() },
-  }).select("updatedAt").lean();
-  if (existing && Date.now() - existing.updatedAt.getTime() < 60_000) return "cooldown";
-
+  const existing = await EmailVerification.findOne({ campus: verificationCampus(), email, purpose })
+    .select("updatedAt consumedAt expiresAt").lean();
+  const now = Date.now();
+  if (existing && !existing.consumedAt && existing.expiresAt.getTime() > now && now - existing.updatedAt.getTime() < 60_000) return "cooldown";
   const code = makeCode();
-  await EmailVerification.findOneAndUpdate(
-    { email, purpose, campus: verificationCampus() },
-    { $set: {
+  const nextCode = {
       campus: env.CAMPUS_SHORT_NAME,
       email,
       purpose,
       user: options.userId || null,
       registration: options.registration,
       codeHash: hashVerificationCode(code),
-      expiresAt: new Date(Date.now() + 15 * 60_000),
+      expiresAt: new Date(now + 15 * 60_000),
       attempts: 0,
       consumedAt: null,
-    }, ...(options.registration ? {} : { $unset: { registration: 1 } }) },
-    { upsert: true, returnDocument: "after" },
-  );
-  return sendVerificationCode(email, code, purpose);
+  };
+  if (existing) {
+    const changed = await EmailVerification.updateOne(
+      { _id: existing._id, updatedAt: existing.updatedAt },
+      { $set: nextCode, ...(options.registration ? {} : { $unset: { registration: 1 } }) },
+    );
+    if (!changed.matchedCount) return "cooldown";
+  } else {
+    try { await EmailVerification.create(nextCode); }
+    catch (issue) {
+      if (issue && typeof issue === "object" && "code" in issue && issue.code === 11000) return "cooldown";
+      throw issue;
+    }
+  }
+  try {
+    return await sendVerificationCode(email, code, purpose);
+  } catch (issue) {
+    // A failed delivery must not block a retry or invalidate a newer successful dispatch.
+    await EmailVerification.updateOne(
+      { campus: verificationCampus(), email, purpose, codeHash: nextCode.codeHash, consumedAt: null },
+      { $set: { consumedAt: new Date() } },
+    );
+    throw issue;
+  }
 }
 
 async function consumeEmailCode(verification: InstanceType<typeof EmailVerification>, code: string) {
@@ -147,7 +161,7 @@ async function consumeEmailCode(verification: InstanceType<typeof EmailVerificat
   const matches = supplied.length === expected.length && timingSafeEqual(supplied, expected);
   if (!matches) {
     await EmailVerification.updateOne(
-      { _id: verification._id, consumedAt: null, expiresAt: { $gt: new Date() }, attempts: { $lt: 5 } },
+      { _id: verification._id, codeHash: verification.codeHash, consumedAt: null, expiresAt: { $gt: new Date() }, attempts: { $lt: 5 } },
       { $inc: { attempts: 1 } },
     );
     return false;
@@ -183,6 +197,7 @@ function safeUser(user: {
     matricVerified: Boolean(user.matricVerified),
     role: user.role,
     verified: user.verified,
+    ...(hasBelongingsAccess(user.email, user.role) && { features: { belongings: true, recoveryTags: env.FEATURE_RECOVERY_TAGS } }),
     linkedProviders: user.identities?.some((identity) => identity.provider === "apple") ? ["apple"] : [],
     university: { id: university._id.toString(), name: university.name, shortName: university.shortName },
   };
@@ -190,7 +205,7 @@ function safeUser(user: {
 
 async function respondWithSession(user: InstanceType<typeof User>, university: { _id: Types.ObjectId; name: string; shortName: string; active?: boolean }, response: Response) {
   if (university.shortName !== env.CAMPUS_SHORT_NAME) throw new AppError(403, "Use your institution’s workspace.", "UNIVERSITY_OUT_OF_SCOPE");
-  await createLoginSession({ id: user.id, universityId: university._id.toString(), role: user.role }, response as never);
+  await createLoginSession({ id: user.id, universityId: university._id.toString() }, response);
   response.json({ data: { user: safeUser(user, university) } });
 }
 
@@ -202,6 +217,11 @@ async function activeCampusUniversity() {
 
 
 
+router.use(["/register", "/verify-email", "/resend-verification", "/login", "/password-reset"], (request, _response, next) => {
+  assertClientOrigin(request);
+  next();
+});
+
 router.post(
   "/register",
   registrationLimiter,
@@ -212,6 +232,7 @@ router.post(
     if (identity.studentType === "regular" && !input.matricNumber) {
       throw new AppError(422, "Enter your student or staff number.", "MATRIC_NUMBER_REQUIRED");
     }
+    if (identity.studentType === "regular" && input.matricNumber) validateRegularMatricNumber(input.matricNumber);
     const existing = await User.findOne({ email: input.email, university: university._id });
     if (existing?.verified) throw new AppError(409, "An account with this email already exists.", "EMAIL_ALREADY_REGISTERED");
     const delivery = await issueEmailCode(identity.email, "email_verification", { userId: existing?.id });
@@ -224,7 +245,7 @@ router.post(
   codeAttemptLimiter,
   asyncRoute(async (request, response) => {
     const input = z.object({
-      email: z.string().email().transform((value) => value.toLowerCase()),
+      email: registerSchema.shape.email,
       code: z.string().regex(/^\d{6}$/),
       registration: emailVerificationRegistrationSchema.optional(),
     }).parse(request.body);
@@ -308,7 +329,7 @@ router.post(
     const input = emailSchema.parse(request.body);
     const user = await User.findOne({ email: input.email, university: (await activeCampusUniversity())._id });
     const pendingVerification = await EmailVerification.findOne({ campus: verificationCampus(), email: input.email, purpose: "email_verification" }).select("+registration user updatedAt");
-    if (pendingVerification && Date.now() - pendingVerification.updatedAt.getTime() >= 60_000) {
+    if (pendingVerification && !user?.verified) {
       await issueEmailCode(input.email, "email_verification", {
         userId: pendingVerification.user?.toString() || undefined,
         registration: pendingVerification.registration as { fullName: string; matricNumber: string; passwordHash: string; university: Types.ObjectId } | undefined,
@@ -331,7 +352,7 @@ router.post(
     if (user.suspendedAt) throw new AppError(403, "This account is suspended.", "ACCOUNT_SUSPENDED");
     if (!user.verified) throw new AppError(403, "Verify your school email before signing in.", "EMAIL_NOT_VERIFIED");
     const university = user.university as unknown as { _id: Types.ObjectId; name: string; shortName: string; active: boolean };
-    if (!university.active) throw new AppError(403, "This university workspace is inactive.", "UNIVERSITY_INACTIVE");
+    if (!university?.active) throw new AppError(403, "This university workspace is inactive.", "UNIVERSITY_INACTIVE");
     if (university.shortName !== env.CAMPUS_SHORT_NAME) throw new AppError(403, "Use the CampusFind workspace for your institution.", "UNIVERSITY_OUT_OF_SCOPE");
     await respondWithSession(user, university, response);
   }),
@@ -343,7 +364,12 @@ router.post(
   asyncRoute(async (request, response) => {
     const input = emailSchema.parse(request.body);
     const user = await User.findOne({ email: input.email, university: (await activeCampusUniversity())._id, verified: true, suspendedAt: null }).select("email");
-    if (user) await issueEmailCode(user.email, "password_reset", { userId: user.id });
+    if (user) {
+      try { await issueEmailCode(user.email, "password_reset", { userId: user.id }); }
+      catch (issue) {
+        if (!(issue instanceof AppError) || issue.code !== "EMAIL_DELIVERY_UNAVAILABLE") throw issue;
+      }
+    }
     response.json({ data: { accepted: true, localInbox: usesLocalMailInbox() || undefined } });
   }),
 );
@@ -373,10 +399,9 @@ async function replacePassword(user: { _id: Types.ObjectId; email: string; passw
   if (!updated.matchedCount) {
     throw new AppError(409, "Your password changed during this request. Sign in again or request a new reset code.", "PASSWORD_CHANGED");
   }
-  const now = new Date();
   await Promise.all([
     EmailVerification.deleteMany({ email: user.email, purpose: "password_reset" }),
-    UserSession.updateMany({ user: user._id, revokedAt: null }, { revokedAt: now, expiresAt: now }),
+    revokeAccountSessions(user._id),
   ]);
 }
 
@@ -417,6 +442,16 @@ router.post(
   asyncRoute(async (request, response) => {
     assertCookieMutationIsSameSite(request);
     await revokeLoginSession(request, response);
+    response.status(204).end();
+  }),
+);
+
+router.post(
+  "/logout-all",
+  requireAuth,
+  asyncRoute(async (request, response) => {
+    await revokeAccountSessions(request.auth!.userId);
+    clearLoginCookies(response);
     response.status(204).end();
   }),
 );
@@ -497,7 +532,7 @@ async function handleOAuthCallback(request: Request, response: Response) {
   if (!user.verified) throw new AppError(403, "Verify your school email before signing in.", "EMAIL_NOT_VERIFIED");
   const university = user.university as unknown as { _id: Types.ObjectId; name: string; shortName: string; active: boolean };
   if (!university.active || university.shortName !== env.CAMPUS_SHORT_NAME) throw new AppError(403, "Use the CampusFind workspace for your institution.", "UNIVERSITY_OUT_OF_SCOPE");
-  await createLoginSession({ id: user.id, universityId: university._id.toString(), role: user.role }, response);
+  await createLoginSession({ id: user.id, universityId: university._id.toString() }, response);
   response.redirect(`${env.CLIENT_ORIGIN.split(",")[0]}?oauth=success`);
 }
 
@@ -506,6 +541,13 @@ router.post("/oauth/:provider/callback", asyncRoute(handleOAuthCallback));
 
 router.get(
   "/me",
+  (request, response, next) => {
+    if (request.query.optional === "true" && !request.header("authorization") && !isCookieAuthenticated(request)) {
+      response.status(204).end();
+      return;
+    }
+    next();
+  },
   requireAuth,
   asyncRoute(async (request, response) => {
     const user = await User.findById(request.auth!.userId).populate("university", "name shortName").lean();

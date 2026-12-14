@@ -1,37 +1,59 @@
 import type { ApiReport } from "@/lib/api";
 import type { ItemReport } from "@/lib/types";
+import { browserApiBase } from "./client-config";
+import { reportCategories } from "../server/src/config/report-options";
+
+function reportPhotoUrl(value: string) {
+  // Older records may refer to an earlier API origin. Resolve managed media on the active API.
+  const base = browserApiBase();
+  if (!base || !value.includes("/api/uploads/public?")) return value;
+  try {
+    const url = new URL(value, "https://campusfind.invalid");
+    const key = url.searchParams.get("key");
+    if (url.pathname === "/api/uploads/public" && key?.startsWith("report-media/")) {
+      return base + "/uploads/public?key=" + encodeURIComponent(key);
+    }
+  } catch { /* Unrecognised legacy URLs use the image fallback. */ }
+  return value;
+}
 
 export function mapApiReport(report: ApiReport): ItemReport {
-  const date = report.happenedAt
-    ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(report.happenedAt))
+  const event = report.happenedAt ? new Date(report.happenedAt) : null;
+  const date = event && Number.isFinite(event.getTime())
+    ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(event)
     : "Date unknown";
+  const category = reportCategories.includes(report.category) ? report.category : "Other";
+  const title = (typeof report.title === "string" && report.title.trim()) || (category === "Other" ? "Campus item" : category);
+  const location = typeof report.location?.label === "string" ? report.location.label.trim() : "";
+  const images = Array.isArray(report.imageUrls)
+    ? report.imageUrls.filter(value => typeof value === "string" && value.length > 0).map(reportPhotoUrl) : [];
   return {
     id: report._id,
     ownerId: reportOwnerId(report) ?? undefined,
     isSample: report.isSample,
     type: report.type,
-    title: report.title,
-    category: report.category,
-    description: report.publicDescription,
+    title,
+    category,
+    description: typeof report.publicDescription === "string" ? report.publicDescription : "",
     ...(report.attributes ? { attributes: report.attributes } : {}),
-    location: report.location.label,
-    noticedAt: report.location.noticedAt,
-    locationUnknown: report.location.unknown,
-    happenedAt: report.happenedAt,
+    location: location || "Location unknown",
+    noticedAt: typeof report.location?.noticedAt === "string" ? report.location.noticedAt : undefined,
+    locationUnknown: report.location?.unknown || !location,
+    happenedAt: event && Number.isFinite(event.getTime()) ? report.happenedAt : null,
     timeWindow: report.timeWindow ?? undefined,
     photoKinds: report.photoKinds,
     resolution: report.resolution,
-    latitude: report.location.latitude,
-    longitude: report.location.longitude,
+    latitude: report.location?.latitude,
+    longitude: report.location?.longitude,
     date: report.timeWindow ? date + " · " + report.timeWindow : date,
     reporter: typeof report.reporter === "object" && report.reporter?.verified
       ? "Verified campus member"
       : "CampusFind member",
     status: report.status,
-    image: report.imageUrls?.[0],
-    images: report.imageUrls,
+    image: images[0],
+    images,
     accent: report.type === "found" ? "#e6f7ee" : "#eaf0ff",
-    initials: report.title.split(" ").slice(0, 2).map((word) => word[0]).join("").toUpperCase(),
+    initials: title.split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase(),
   };
 }
 

@@ -1,8 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { MoonIcon, SunIcon, ViewfinderCircleIcon } from "@heroicons/react/24/outline";
 import { Monitor, Bell, ChevronRight, CircleHelp, IdCard, KeyRound, LogOut, Palette, ShieldCheck, Sparkles, Trash2, UserRound } from "lucide-react";
 import { CompactHeader } from "@/components/campusfind-ui";
 import { ProfileAvatar } from "@/components/profile-view";
+import { clearReportDraft } from "@/lib/report-draft";
 import { apiConfigured, appleSignInEnabled, cancelAccountDeletion, changePassword, getAccountDeletion, requestAccountDeletion, saveMyProfile, type AccountDeletionStatus, type ApiSession } from "@/lib/api";
 import { profileAccents, profileThemes, type ProfileDetails } from "@/server/src/config/profile-options";
 
@@ -21,12 +23,12 @@ export function AccountSettingsView({ session, profile, onBack, onManageProfile,
   onSaved: (profile: ProfileDetails) => void;
   onAlerts: () => void;
   onReplay: () => void;
-  onSignOut: () => void;
+  onSignOut: (allDevices?: boolean) => Promise<void>;
   onPasswordChanged: (id: string) => void;
   onLinkApple: () => void;
 }) {
   const [view, setView] = useState<"settings" | "password">("settings");
-  const [confirm, setConfirm] = useState<"sign-out" | "deletion" | null>(null);
+  const [confirm, setConfirm] = useState<"sign-out" | "sign-out-all" | "deletion" | "drafts" | null>(null);
   const [deletion, setDeletion] = useState<AccountDeletionStatus | null>(null);
   const [deletionError, setDeletionError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -35,6 +37,13 @@ export function AccountSettingsView({ session, profile, onBack, onManageProfile,
   const [notice, setNotice] = useState("");
   const canManage = apiConfigured && session.token !== "campusfind-demo-session";
   const { token } = session;
+  const signOutAll = confirm === "sign-out-all";
+
+  async function confirmSignOut() {
+    setBusy(true);
+    try { await onSignOut(signOutAll); }
+    finally { setBusy(false); }
+  }
 
   useEffect(() => {
     if (!canManage) return;
@@ -146,8 +155,26 @@ export function AccountSettingsView({ session, profile, onBack, onManageProfile,
         <h2 id="settings-support-title">Support</h2>
         <div className="student-settings-list">
           <details>
+            <summary className="student-settings-row"><Trash2 aria-hidden="true" /> <span>Saved report drafts</span><ChevronRight aria-hidden="true" /></summary>
+            <div className="student-settings-detail">
+              <p>CampusFind can save public report fields on this device until you publish or delete the draft.</p>
+              {confirm === "drafts" ? <div className="settings-confirm">
+                <p>Delete the drafts saved for your account on this device?</p>
+                <button type="button" className="student-danger-button" onClick={() => {
+                  clearReportDraft(session.user.id);
+                  setConfirm(null);
+                  setNotice("Saved drafts cleared.");
+                }}>Delete saved drafts</button>
+                <button type="button" className="secondary-app-button" onClick={() => setConfirm(null)}>Keep drafts</button>
+              </div> : <button type="button" className="secondary-app-button" onClick={() => { setNotice(""); setConfirm("drafts"); }}>Clear saved drafts</button>}
+              {notice === "Saved drafts cleared." && <p role="status">{notice}</p>}
+            </div>
+          </details>
+          <details>
             <summary className="student-settings-row"><CircleHelp aria-hidden="true" /> <span>Help and safety</span><ChevronRight aria-hidden="true" /></summary>
-            <div className="student-settings-detail"><p>Keep contact information and passcodes out of posts. Meet at an agreed staffed university location for a handover.</p></div>
+            <div className="student-settings-detail"><p>Keep contact information and passcodes out of posts. Meet at an agreed staffed university location for a handover.</p>
+              <Link href="/help">Read help and safe recovery guidance</Link>
+            </div>
           </details>
           <button type="button" className="student-settings-row" onClick={onReplay} disabled={busy}><Sparkles aria-hidden="true" /> <span>Replay welcome tour</span><ChevronRight aria-hidden="true" /></button>
         </div>
@@ -167,8 +194,14 @@ export function AccountSettingsView({ session, profile, onBack, onManageProfile,
               {deletionError && <><p className="workflow-error" role="alert">{deletionError}</p><button type="button" className="secondary-app-button" onClick={() => { setDeletionError(""); setAttempt((value) => value + 1); }} disabled={busy}>Refresh request status</button></>}
             </div>
           </details>}
-          {confirm === "sign-out" ? <div className="student-settings-detail settings-confirm"><p>Are you sure you want to sign out?</p><button type="button" className="student-danger-button" onClick={onSignOut}>Sign out</button><button type="button" className="secondary-app-button" onClick={() => setConfirm(null)}>Stay signed in</button></div>
-            : <button type="button" className="student-settings-row" onClick={() => setConfirm("sign-out")} disabled={busy}><LogOut aria-hidden="true" /> <span>Sign out</span><ChevronRight aria-hidden="true" /></button>}
+          {confirm === "sign-out" || signOutAll ? <div className="student-settings-detail settings-confirm">
+            <p>{signOutAll ? "End all your CampusFind sessions? You’ll need to sign in again on each device." : "Sign out of this device?"}</p>
+            <button type="button" className="student-danger-button" disabled={busy} onClick={() => void confirmSignOut()}>{signOutAll ? "Sign out on all devices" : "Sign out"}</button>
+            <button type="button" className="secondary-app-button" disabled={busy} onClick={() => setConfirm(null)}>Stay signed in</button>
+          </div> : <>
+            <button type="button" className="student-settings-row" onClick={() => setConfirm("sign-out")} disabled={busy}><LogOut aria-hidden="true" /> <span>Sign out</span><ChevronRight aria-hidden="true" /></button>
+            {canManage && <button type="button" className="student-settings-row" onClick={() => setConfirm("sign-out-all")} disabled={busy}><ShieldCheck aria-hidden="true" /> <span>Sign out on all devices</span><ChevronRight aria-hidden="true" /></button>}
+          </>}
         </div>
       </section>
     </div>

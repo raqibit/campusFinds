@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { getRecoveryOverview, type RecoveryOverview as Overview } from "@/lib/api";
+import { downloadQrLabel } from "@/lib/profile-qr";
 
 const chartDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
@@ -10,9 +11,20 @@ function formatReturnTime(minutes: number | null) {
   return minutes < 60 ? `${Math.round(minutes)} min` : `${Math.round(minutes / 6) / 10} hr`;
 }
 
+function downloadCounts(data: Overview) {
+  const rows = ["Date (UTC),Lost reports,Completed handovers", ...data.daily.map(day => `${day.date},${day.lost},${day.returned}`)];
+  const url = URL.createObjectURL(new Blob([rows.join("\r\n")], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "campusfind-recovery-counts.csv";
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function RecoveryOverview({ token, onQueue }: { token: string; onQueue: () => void }) {
   const [days, setDays] = useState(7);
   const [retry, setRetry] = useState(0);
+  const [labelError, setLabelError] = useState("");
   const [result, setResult] = useState<{ days: number; retry: number; data?: Overview; error?: string }>();
   const current = result?.days === days && result.retry === retry ? result : undefined;
   const data = current?.data;
@@ -29,7 +41,7 @@ export function RecoveryOverview({ token, onQueue }: { token: string; onQueue: (
   return <section className="stats-panel">
     <header>
       <h2>Recovery overview</h2>
-      <label>Period <select value={days} onChange={e => setDays(Number(e.target.value))}><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select></label>
+      <label>Period <select value={days} onChange={e => setDays(Number(e.target.value))}><option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select></label>
     </header>
     {!current ? <p className="workflow-note" role="status">Loading campus statistics…</p> : current.error ? (
       <div className="workflow-note"><p role="alert">{current.error}</p><button type="button" className="secondary-app-button" onClick={() => setRetry(value => value + 1)}>Retry</button></div>
@@ -46,6 +58,13 @@ export function RecoveryOverview({ token, onQueue }: { token: string; onQueue: (
           <span>Open claim queue <ArrowUpRight size={16} aria-hidden="true" /></span>
         </button>
       </div>
+      {data.cohort && <section className="trend-panel">
+        <h3>Recovery within {data.cohort.followUpDays} days</h3>
+        <p>{data.cohort.eligible
+          ? `${(100 * data.cohort.recovered / data.cohort.eligible).toFixed(1)}% · ${data.cohort.recovered} of ${data.cohort.eligible} lost reports`
+          : "No eligible lost reports in this reporting window."}</p>
+        <p className="trend-subtitle">Reports published from {chartDate.format(new Date(data.cohort.from))} through {chartDate.format(new Date(Date.parse(data.cohort.until) - 1))} UTC had a full {data.cohort.followUpDays}-day follow-up.</p>
+      </section>}
       <section className="trend-panel">
         <h3>Reports and returns by day</h3>
         <p className="trend-subtitle">Dates shown in UTC</p>
@@ -68,8 +87,21 @@ export function RecoveryOverview({ token, onQueue }: { token: string; onQueue: (
             <tbody>{data.daily.map(row => <tr key={row.date}><th scope="row"><time dateTime={row.date}>{chartDate.format(new Date(row.date))}</time></th><td>{row.lost}</td><td>{row.returned}</td></tr>)}</tbody>
           </table>
         </details>
+        <button type="button" className="secondary-app-button" onClick={() => downloadCounts(data)}>Download daily counts</button>
       </section>
       <p className="self-return-count">{data.selfRecovered} {data.selfRecovered === 1 ? "item" : "items"} marked as found by their owners across all dates.</p>
+      {!!data.stations?.length && <section className="trend-panel">
+        <h3>Reporting stations</h3>
+        {labelError && <p role="alert">{labelError}</p>}
+        {data.stations.map(station => <button className="secondary-app-button" key={station.id} type="button" onClick={() => {
+          setLabelError("");
+          try {
+            const url = new URL("/", window.location.origin);
+            url.searchParams.set("station", station.id);
+            downloadQrLabel(url.href, `campusfind-${station.id}.png`);
+          } catch (issue) { setLabelError(issue instanceof Error ? issue.message : "The label could not be created."); }
+        }}>Download {station.name} label</button>)}
+      </section>}
     </>}
   </section>;
 }

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Added deployment validation, explicit local demo mode, public SEO metadata and private API cache controls.
+- Coordinated backend readiness and safe read recovery during Render cold starts. Session restoration validates cookies and keeps personal account fields in memory.
+- Added an optional fixed-target same-origin API rewrite, versioned database migrations, and disposable MongoDB coverage in CI.
+- Made refresh rotation atomic and added sign-out across devices. Verification mail now guards concurrent code issuance and records sanitised relay failures.
+- Added cross-tab public report drafts, smaller image uploads, data saver, campus-language search and related-report checks during review.
+- Added a 14-day recovery cohort metric, daily aggregate CSV export, structured request logs and dry-run storage cleanup.
+- Added the flag-controlled private belongings registry, signed attachments and revocable printable QR tags.
+
 - Refreshed University of Ibadan branding, navigation, the welcome tour and
   forum, and added light, dim and dark themes.
 - Added campus-email profiles with avatar unlocks, report points and account

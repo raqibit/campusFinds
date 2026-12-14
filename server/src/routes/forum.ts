@@ -35,6 +35,7 @@ let defaultTopicSetup: Promise<void> | null = null;
 const postLimiter = rateLimit({
   windowMs: 60_000,
   limit: 12,
+  keyGenerator: request => request.auth!.userId,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: { error: { code: "FORUM_RATE_LIMITED", message: "Please wait before posting again." } },
@@ -61,6 +62,7 @@ async function ensureDefaultTopics() {
 }
 
 async function findTopic(slug: string) {
+  await ensureDefaultTopics();
   const topic = await ForumTopic.findOne({ slug, active: true }).lean();
   if (!topic) throw new AppError(404, "Forum topic not found.", "FORUM_TOPIC_NOT_FOUND");
   return topic;
@@ -149,7 +151,7 @@ router.get(
     if (!thread) throw new AppError(404, "Forum discussion not found.", "FORUM_THREAD_NOT_FOUND");
     const replyFilter = { thread: thread._id, status: "visible" as const };
     const [replies, total] = await Promise.all([
-      ForumReply.find(replyFilter).populate("author", "fullName role").sort({ createdAt: 1 }).skip((query.page - 1) * query.limit).limit(query.limit).lean(),
+      ForumReply.find(replyFilter).populate("author", "fullName role").sort({ createdAt: 1, _id: 1 }).skip((query.page - 1) * query.limit).limit(query.limit).lean(),
       ForumReply.countDocuments(replyFilter),
     ]);
     response.json({ data: { thread, replies }, meta: { page: query.page, limit: query.limit, total } });

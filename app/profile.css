@@ -251,3 +251,10 @@ summary.student-settings-row::-webkit-details-marker { display: none; }
 @media (min-width: 880px) {
   .student-dashboard { grid-template-columns: minmax(0, 1fr) minmax(240px, 29%); }
 }
+.belonging-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+}

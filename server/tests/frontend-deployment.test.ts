@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { abortable, createBackendReadiness, readinessProbe } from "../../lib/backend-readiness";
+import { deploymentOrigin, resolveProxyTarget, resolveSiteOrigin, resolveWebMode } from "../../lib/deployment";
+
+test("a missing API is a configuration error and production ignores demo flags", () => {
+  assert.equal(resolveWebMode({ environment: "production", demo: "true" }).mode, "configuration");
+  assert.equal(resolveWebMode({ environment: "development" }).mode, "configuration");
+  assert.deepEqual(resolveWebMode({ environment: "development", demo: "true", apiBase: "https://api.example.invalid/api" }), {
+    mode: "demo", apiBase: "",
+  });
+});
+
+test("isolated preview fixtures respect maintenance and explicit API settings", () => {
+  const preview = { environment: "production", previewFixtures: true };
+  assert.deepEqual(resolveWebMode(preview), { mode: "demo", apiBase: "" });
+  assert.equal(resolveWebMode({ ...preview, maintenance: "true" }).mode, "maintenance");
+  assert.equal(resolveWebMode({ ...preview, apiBase: "invalid" }).mode, "configuration");
+  assert.equal(resolveWebMode({ ...preview, apiBase: "https://staging.example.org/api" }).mode, "app");
+});
+
+test("direct and same-origin API bases require the expected origin and path", () => {
+  const mode = (apiBase: string, proxyEnabled = false) => resolveWebMode({ environment: "production", apiBase, proxyEnabled });
+  assert.equal(mode("https://api.example.invalid/api/").apiBase, "https://api.example.invalid/api");
+  assert.equal(mode("/api", true).apiBase, "/api");
+  for (const base of ["http://localhost:5000/api", "/api", "https://api.example.invalid/api/api", "//api.example.invalid/api", "https://user:pass@api.example.invalid/api"]) {
+    assert.equal(mode(base).mode, "configuration");
+  }
+  assert.equal(deploymentOrigin("https://api.example.invalid/api"), undefined);
+  assert.equal(deploymentOrigin("http://127.0.0.1:5000", true), "http://127.0.0.1:5000");
+});
+
+test("proxy rejects frontend loops and path prefixes without affecting direct API mode", () => {
+  const config = { apiBase: "/api", local: false, site: "https://app.example.org/", hostingNames: ["preview.example.org"] };
+  for (const target of [undefined, config.site, "https://PREVIEW.example.org/", "https://api.example.org/api", "http://127.0.0.1:5000"]) {
+    assert.throws(() => resolveProxyTarget({ ...config, target }), /API_PROXY_TARGET/);
+  }
+  assert.equal(resolveProxyTarget({ ...config, target: "https://api.example.org/" }), "https://api.example.org");
+  assert.equal(resolveProxyTarget({ ...config, apiBase: "https://api.example.org/api", target: config.site }), undefined);
+});
+
+test("a production site URL is HTTPS and does not fall back to localhost", () => {
+  assert.equal(resolveSiteOrigin({ local: false, siteUrl: "http://localhost:3000" }), undefined);
+  assert.equal(resolveSiteOrigin({ local: false, vercelProductionHost: "campusfind.example.invalid" }), "https://campusfind.example.invalid");
+});
+
+test("readiness shares the startup probe and lets a cancelled read detach", async () => {
+  let probes = 0;
+  const readiness = createBackendReadiness({
+    online: () => true,
+    startupMs: 1500,
+    baseDelayMs: 2,
+    probe: async () => ++probes === 1 ? "unavailable" : "ready",
+  });
+  const startup = readiness.ensure();
+  assert.equal(startup, readiness.ensure());
+  const request = new AbortController();
+  const detached = abortable(startup, request.signal);
+  request.abort();
+  await assert.rejects(detached, { name: "AbortError" });
+  assert.equal((await startup).phase, "connected");
+  assert.equal(probes, 2);
+  assert.equal(readiness.getSnapshot().revision, 0);
+});
+
+test("a database outage exhausts one window and a manual retry restores reads", async () => {
+  let available = false;
+  const readiness = createBackendReadiness({
+    online: () => true,
+    startupMs: 100,
+    baseDelayMs: 5,
+    probe: async () => available ? "ready" : "database",
+  });
+  await readiness.ensure();
+  assert.equal(readiness.getSnapshot().phase, "database");
+  assert.equal(readiness.getSnapshot().retrying, false);
+  available = true;
+  assert.equal((await readiness.recover()).phase, "database");
+  assert.equal((await readiness.ensure(true)).phase, "restored");
+  assert.equal(readiness.getSnapshot().revision, 1);
+  readiness.offline();
+});
+
+test("readiness recognises the API contract and ignores gateway HTML", async t => {
+  const controller = new AbortController();
+  const mock = t.mock.method(globalThis, "fetch", async (_url: unknown, init?: RequestInit) => {
+    assert.equal(init?.credentials, "same-origin");
+    return Response.json({
+      service: "campusfind-api", status: "not_ready", reason: "database",
+    }, { status: 503 });
+  });
+  assert.equal(await readinessProbe("/ready", controller.signal), "database");
+  mock.mock.mockImplementation(async () => new Response("Gateway unavailable", { status: 502 }));
+  assert.equal(await readinessProbe("/ready", controller.signal), "unavailable");
+});

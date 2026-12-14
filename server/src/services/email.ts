@@ -3,8 +3,10 @@ import { AppError } from "../lib/errors.js";
 import { env } from "../config/env.js";
 
 export type VerificationDelivery = "email" | "development_log";
+type CodePurpose = "email_verification" | "password_reset";
 
 const loopbackHosts = new Set(["localhost", "127.0.0.1", "::1"]);
+const smtpFailureCodes = new Set(["EAUTH", "ECONNECTION", "ETIMEDOUT", "ESOCKET", "EENVELOPE", "EMESSAGE", "EDNS", "ETLS"]);
 
 export function usesLocalMailInbox() {
   return env.NODE_ENV === "development" && Boolean(env.EMAIL_FROM) && env.SMTP_PORT === 1025
@@ -34,105 +36,56 @@ export async function verifyCampusEmail() {
   }
 }
 
-function buildEmailHtml(options: {
-  heading: string;
-  body: string;
-  code: string;
-  note: string;
-  footer: string;
-}): string {
-  const { heading, body, code, note, footer } = options;
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${heading}</title>
-</head>
-<body style="margin:0;padding:0;background-color:#f4f7fc;font-family:'Segoe UI',Arial,sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f4f7fc;padding:40px 0;">
-    <tr>
-      <td align="center">
-        <table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 2px 12px rgba(16,23,42,0.10);">
-
-          <!-- Header -->
-          <tr>
-            <td style="background-color:#10172a;padding:28px 32px;text-align:center;">
-              <span style="font-size:28px;">🔍</span>
-              <div style="margin-top:8px;color:#ffffff;font-size:22px;font-weight:700;letter-spacing:0.5px;">CampusFind</div>
-            </td>
-          </tr>
-
-          <!-- Body -->
-          <tr>
-            <td style="padding:36px 40px 24px 40px;">
-              <h1 style="margin:0 0 12px 0;color:#10172a;font-size:20px;font-weight:700;">${heading}</h1>
-              <p style="margin:0 0 24px 0;color:#4a5568;font-size:15px;line-height:1.6;">${body}</p>
-
-              <!-- Code box -->
-              <div style="background:#f4f7fc;border-radius:10px;padding:24px 16px;text-align:center;margin-bottom:28px;">
-                <span style="font-size:36px;font-weight:800;letter-spacing:8px;color:#10172a;font-family:'Courier New',Courier,monospace;">${code}</span>
-              </div>
-
-              <p style="margin:0;color:#718096;font-size:13px;line-height:1.6;">${note}</p>
-            </td>
-          </tr>
-
-          <!-- Footer -->
-          <tr>
-            <td style="background-color:#f4f7fc;padding:16px 40px;text-align:center;border-top:1px solid #e2e8f0;">
-              <p style="margin:0;color:#a0aec0;font-size:12px;">${footer}</p>
-            </td>
-          </tr>
-
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`;
+function htmlText(value: string) {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
-export async function sendVerificationCode(email: string, code: string, purpose: "email_verification" | "password_reset"): Promise<VerificationDelivery> {
+function accountCodeMessage(purpose: CodePurpose, code: string) {
+  const heading = purpose === "email_verification" ? "Verify your school email" : "Reset your password";
+  const explanation = purpose === "email_verification" ? "Enter this code to finish setting up your CampusFind account." : "Enter this code to set a new password for your CampusFind account.";
+  const note = "This code expires in 15 minutes. You can ignore this email if you did not request it.";
+  const campus = env.CAMPUS_NAME;
+  return {
+    subject: `CampusFind · ${heading}`,
+    text: `CampusFind at ${campus}\n\n${explanation}\n\n${code}\n\n${note}`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${htmlText(heading)}</title></head>
+<body style="margin:0;background:#f7f8f5;color:#17251e;font-family:Arial,sans-serif">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fff;border-radius:12px">
+<tr><td style="background:#173b2d;color:#fff;padding:18px 24px;font-size:19px;font-weight:bold">CampusFind</td></tr>
+<tr><td style="padding:24px;line-height:1.55">
+<h1 style="font-size:24px;line-height:1.2;margin:0 0 12px">${htmlText(heading)}</h1>
+<p>${htmlText(explanation)}</p>
+<p style="background:#ecf4ef;border-radius:8px;padding:14px;text-align:center;font:bold 30px 'Courier New',monospace;letter-spacing:4px">${htmlText(code)}</p>
+<p style="color:#3f5348;font-size:15px">${htmlText(note)}</p>
+<p style="margin:24px 0 0;color:#3f5348;font-size:14px">CampusFind at ${htmlText(campus)}</p>
+</td></tr></table></td></tr></table></body></html>`,
+  };
+}
+
+export async function sendVerificationCode(email: string, code: string, purpose: CodePurpose): Promise<VerificationDelivery> {
   if (!env.SMTP_HOST || !env.EMAIL_FROM) {
     if (env.NODE_ENV === "development") {
       console.info(`[CampusFind local ${purpose} code] ${email}: ${code}`);
       return "development_log";
     }
-    throw new AppError(503, "Email delivery is not configured. Please try again later.", "EMAIL_DELIVERY_UNAVAILABLE");
+    throw new AppError(503, "Email delivery is temporarily unavailable. Please try again shortly.", "EMAIL_DELIVERY_UNAVAILABLE");
   }
 
-  const transporter = emailTransport(env.SMTP_HOST);
-
-  if (purpose === "email_verification") {
-    await transporter.sendMail({
+  const transport = emailTransport(env.SMTP_HOST);
+  try {
+    await transport.sendMail({
       from: env.EMAIL_FROM,
       to: email,
-      subject: "University of Ibadan CampusFind — verify your school email",
-      text: `University of Ibadan CampusFind – your code is ${code}. Expires in 15 minutes.`,
-      html: buildEmailHtml({
-        heading: "Verify your school email",
-        body: "Your CampusFind verification code is:",
-        code,
-        note: "This code expires in 15 minutes. If you did not create a CampusFind account at the University of Ibadan, ignore this email.",
-        footer: "University of Ibadan · CampusFind lost-and-found platform",
-      }),
+      ...accountCodeMessage(purpose, code),
     });
-  } else {
-    await transporter.sendMail({
-      from: env.EMAIL_FROM,
-      to: email,
-      subject: "University of Ibadan CampusFind — reset your password",
-      text: `University of Ibadan CampusFind – your code is ${code}. Expires in 15 minutes.`,
-      html: buildEmailHtml({
-        heading: "Reset your password",
-        body: "Your CampusFind password reset code is:",
-        code,
-        note: "This code expires in 15 minutes. If you did not request this, ignore this email – your account is safe.",
-        footer: "University of Ibadan · CampusFind",
-      }),
-    });
+    return "email";
+  } catch (issue) {
+    const candidate = issue && typeof issue === "object" && "code" in issue ? issue.code : undefined;
+    const failure = typeof candidate === "string" && smtpFailureCodes.has(candidate) ? candidate : "SMTP_FAILED";
+    console.warn(JSON.stringify({ event: "email_delivery_failed", purpose, failure }));
+    throw new AppError(503, "CampusFind could not send the code. Try again shortly.", "EMAIL_DELIVERY_UNAVAILABLE");
+  } finally {
+    transport.close();
   }
-
-  return "email";
 }

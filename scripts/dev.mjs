@@ -6,6 +6,8 @@ import { parse } from "dotenv";
 const fileEnv = Object.assign({}, ...[".env", ".env.development", ".env.local", ".env.development.local"]
   .filter((file) => existsSync(file)).map((file) => parse(readFileSync(file))));
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? fileEnv.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:5000/api";
+const demo = (process.env.NEXT_PUBLIC_DEMO_MODE ?? fileEnv.NEXT_PUBLIC_DEMO_MODE) === "true";
+const proxyTarget = process.env.API_PROXY_TARGET ?? fileEnv.API_PROXY_TARGET;
 const localDatabase = "mongodb://127.0.0.1:27017/campusfind";
 const children = new Set();
 
@@ -32,8 +34,10 @@ async function ready(origin) {
 }
 
 async function main() {
-  if (apiBase) {
-    const api = new URL(apiBase);
+  const upstream = /^\/api\/?$/.test(apiBase) ? proxyTarget : apiBase;
+  let api;
+  try { if (upstream && !demo) api = new URL(upstream); } catch { /* The web app displays configuration errors. */ }
+  if (api) {
     if (["127.0.0.1", "localhost", "[::1]"].includes(api.hostname) && !await ready(api.origin)) {
       const mongoUri = process.env.MONGODB_URI || localDatabase;
       console.log(mongoUri === localDatabase ? "Starting the CampusFind API with local MongoDB." : "Starting the CampusFind API with the database selected in your shell.");

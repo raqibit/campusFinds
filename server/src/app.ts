@@ -28,8 +28,9 @@ import reportRoutes from "./routes/reports.js";
 import profileRoutes from "./routes/profiles.js";
 import accountDeletionRoutes from "./routes/account-deletions.js";
 import uploadRoutes from "./routes/uploads.js";
+import belongingsRoutes, { recoveryTags } from "./routes/belongings.js";
 
-export function createApp() {
+export function createApp({ started = () => true }: { started?: () => boolean } = {}) {
   const app = express();
   const allowedOrigins = env.CLIENT_ORIGIN.split(",").map((origin) => origin.trim());
 
@@ -46,6 +47,7 @@ export function createApp() {
         else callback(null, false);
       },
       credentials: true,
+      exposedHeaders: ["X-Request-Id"],
     }),
   );
   app.use((request, response, next) => {
@@ -53,14 +55,35 @@ export function createApp() {
     response.setHeader("X-Request-Id", request.id);
     next();
   });
+  app.use(["/api", "/ready", "/health"], (_request, response, next) => {
+    response.setHeader("Cache-Control", "private, no-store");
+    response.setHeader("X-Robots-Tag", "noindex, nofollow");
+    next();
+  });
+  app.use("/api", (_request, response, next) => {
+    if (mongoose.connection.readyState !== 1) {
+      response.status(503).json({ error: { code: "DATABASE_UNAVAILABLE", message: "CampusFind is waiting for its database connection." } });
+    } else if (!started()) {
+      response.status(503).json({ error: { code: "BACKEND_STARTING", message: "CampusFind is starting. Please try again shortly." } });
+    } else next();
+  });
   app.use(express.json({ limit: "2mb" }));
   app.use(express.urlencoded({ extended: false, limit: "32kb" }));
-  morgan.token("safe-url", (request) => request.url?.split("?", 1)[0] || "/");
-  app.use(morgan(":remote-addr :method :safe-url :status :res[content-length] - :response-time ms"));
+  app.use(morgan((tokens, request, response) => {
+    const expressRequest = request as express.Request;
+    const route = expressRequest.route?.path;
+    return JSON.stringify({
+      event: "api_request", requestId: expressRequest.id, method: tokens.method?.(request, response),
+      route: typeof route === "string" ? route : undefined, status: Number(tokens.status?.(request, response)) || undefined,
+      durationMs: Number(tokens["response-time"]?.(request, response)) || 0,
+    });
+  }));
 
   const authenticationLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 100,
+    // Successful session lookups and rotations should not consume the failed-attempt budget.
+    skipSuccessfulRequests: true,
     standardHeaders: "draft-8",
     legacyHeaders: false,
     message: { error: { code: "RATE_LIMITED", message: "Too many account requests. Please try again shortly." } },
@@ -71,7 +94,11 @@ export function createApp() {
   });
   app.get("/ready", (_request, response) => {
     if (mongoose.connection.readyState !== 1) {
-      response.status(503).json({ status: "not_ready", service: "campusfind-api" });
+      response.status(503).json({ status: "not_ready", service: "campusfind-api", reason: "database" });
+      return;
+    }
+    if (!started()) {
+      response.status(503).json({ status: "not_ready", service: "campusfind-api", reason: "starting" });
       return;
     }
     response.json({ status: "ready", service: "campusfind-api" });
@@ -84,6 +111,8 @@ export function createApp() {
   app.use("/api/cases", caseRoutes);
   app.use("/api/landmarks", landmarkRoutes);
   app.use("/api/uploads", uploadRoutes);
+  app.use("/api/belongings", belongingsRoutes);
+  app.use("/api/recovery-tags", recoveryTags);
   app.use("/api/matches", matchRoutes);
   app.use("/api/claims", claimRoutes);
   app.use("/api/chats", chatRoutes);

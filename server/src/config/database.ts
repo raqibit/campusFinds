@@ -1,9 +1,13 @@
 import mongoose from "mongoose";
 import { env } from "./env.js";
 
-export async function connectDatabase() {
+export async function connectDatabase({ autoIndex = env.NODE_ENV !== "production" } = {}) {
   mongoose.set("strictQuery", true);
-  mongoose.set("autoIndex", env.NODE_ENV !== "production");
-  await mongoose.connect(env.MONGODB_URI, { serverSelectionTimeoutMS: 10_000, maxPoolSize: 30 });
+  await mongoose.connect(env.MONGODB_URI, {
+    autoIndex,
+    autoCreate: autoIndex,
+    serverSelectionTimeoutMS: 10_000,
+    maxPoolSize: 20,
+  });
   return mongoose.connection;
 }

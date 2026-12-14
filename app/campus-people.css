@@ -9,7 +9,7 @@
   border-radius: 15px;
   background: var(--surface-muted);
 }
-.community-views { margin-bottom: clamp(12px, 2vw, 18px); }
+.community-views { flex-wrap: wrap; margin-bottom: clamp(12px, 2vw, 18px); }
 .community-views button,
 .campus-member-filter button {
   display: inline-flex;
@@ -158,8 +158,11 @@
 .campus-follow-button:hover { border-color: var(--blue); }
 .student-card .campus-follow-button { padding-inline: 15px; font-size: .875rem; }
 
+@media (max-width: 500px) {
+  .community-views { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .community-views button { min-width: 0; padding-inline: 6px; gap: 5px; white-space: normal; overflow-wrap: anywhere; }
+}
 @media (max-width: 359px) {
-  .community-views button { padding-inline: 8px; gap: 4px; }
   .community-views button svg { width: 15px; }
   .campus-person { align-items: flex-start; flex-wrap: wrap; }
   .campus-person-profile { flex-basis: 100%; }

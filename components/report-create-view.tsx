@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { appendReportPhotos, REPORT_PHOTO_ACCEPT } from "@/lib/report-photo-validation";
+import { ReportSuggestions } from "@/components/report-suggestions";
 import { clearReportDraft, newReportDraft, restoreReportDraft, saveReportDraft } from "@/lib/report-draft";
 import type { CreatePrefill, ItemCategory, ItemReport, ReportType } from "@/lib/types";
 import { CompactHeader } from "@/components/campusfind-ui";
@@ -26,7 +27,7 @@ export interface CreateViewProps {
   initialType: ReportType;
   prefill?: CreatePrefill | null;
   onBack: () => void;
-  onPublish: (report: ItemReport, happenedAt: string | null, privateDetails: string, photos: File[], consentImageAnalysis: boolean, submissionId: string, onProgress?: (message: string) => void) => Promise<void | false>;
+  onPublish: (report: ItemReport, happenedAt: string | null, privateDetails: string, photos: File[], consentImageAnalysis: boolean, submissionId: string, onProgress?: (message: string) => void, belongingId?: string) => Promise<void | false>;
   onBrowseSimilar: (type: ReportType) => void;
   onEditExisting?: (id: string) => void;
   onCheckDuplicates?: (category: ItemCategory, title: string) => Promise<ItemReport[]>;
@@ -348,6 +349,7 @@ function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish, publi
         {step === 3 && (
           <section className="create-step">
             <h1>Review your report</h1>
+            <ReportSuggestions draft={draft} waiting={waiting} />
             <div className="report-photo-summary">
               <span><ImagePlus size={19} /></span>
               <div>

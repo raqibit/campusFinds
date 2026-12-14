@@ -1,18 +1,23 @@
 import dotenv from "dotenv";
 import { z } from "zod";
 
-dotenv.config();
-dotenv.config({ path: ".env.local" });
+if (process.env.NODE_ENV !== "production" && process.env.NODE_ENV !== "test") {
+  dotenv.config({ quiet: true });
+  dotenv.config({ path: ".env.local", quiet: true });
+}
 
 const schema = z.object({
   CAMPUS_SHORT_NAME: z.string().trim().min(1).max(20).transform(s => s.toUpperCase()).default("UI"),
   CAMPUS_NAME: z.string().trim().min(1).default("University of Ibadan"),
   CAMPUS_EMAIL_DOMAIN: z.string().trim().toLowerCase().default("ui.edu.ng"),
   CAMPUS_STAFF_EMAILS: z.string().default(""),
+  CAMPUS_REPORTING_STATIONS: z.string().max(1000).default(""),
+  FEATURE_BELONGINGS: z.enum(["true", "false"]).default("false").transform(value => value === "true"),
+  FEATURE_RECOVERY_TAGS: z.enum(["true", "false"]).default("false").transform(value => value === "true"),
   MATCH_SCORING_VERSION: z.enum(["baseline-v1", "available-evidence-v2"]).default("baseline-v1"),
   MATCH_CANDIDATE_THRESHOLD: z.coerce.number().int().min(0).max(100).default(60),
   MATCH_ALERT_THRESHOLD: z.coerce.number().int().min(0).max(100).default(75),
-  CHAT_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).optional(),
+  CHAT_RETENTION_DAYS: z.preprocess(value => value === "" ? undefined : value, z.coerce.number().int().min(1).max(3650).optional()),
   PORT: z.coerce.number().int().positive().default(5000),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
@@ -37,12 +42,12 @@ const schema = z.object({
   VAPID_PUBLIC_KEY: z.string().trim().regex(/^B[A-Za-z0-9_-]{86}$/).optional().or(z.literal("")),
   VAPID_PRIVATE_KEY: z.string().trim().regex(/^[A-Za-z0-9_-]{43}$/).optional().or(z.literal("")),
   VAPID_SUBJECT: z.string().trim().regex(/^(mailto:|https:\/\/)\S+$/).optional().or(z.literal("")),
-  SMTP_HOST: z.string().optional(),
-  SMTP_PORT: z.coerce.number().int().positive().default(587),
+  SMTP_HOST: z.string().trim().optional(),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
   SMTP_SECURE: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
-  SMTP_USER: z.string().optional(),
+  SMTP_USER: z.string().trim().optional(),
   SMTP_PASSWORD: z.string().optional(),
-  EMAIL_FROM: z.string().email().optional(),
+  EMAIL_FROM: z.string().trim().email().optional(),
   APPLE_CLIENT_ID: z.string().optional(),
   APPLE_TEAM_ID: z.string().optional(),
   APPLE_KEY_ID: z.string().optional(),
@@ -52,7 +57,7 @@ const schema = z.object({
 });
 
 export function parseEnv(source: NodeJS.ProcessEnv = process.env) {
-  return schema.superRefine((config, context) => {
+  const result = schema.superRefine((config, context) => {
     if (config.CAMPUS_SHORT_NAME !== "UI" && (config.CAMPUS_EMAIL_DOMAIN === "ui.edu.ng" || config.CAMPUS_NAME === "University of Ibadan")) {
       context.addIssue({ code: "custom", message: "Set a distinct institution name and email domain for this campus." });
     }
@@ -94,9 +99,6 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env) {
       if (origins.some((origin) => !origin.startsWith("https://"))) {
         context.addIssue({ code: "custom", path: ["CLIENT_ORIGIN"], message: "Production client origins must use HTTPS." });
       }
-      if (!config.API_PUBLIC_URL.startsWith("https://")) {
-        context.addIssue({ code: "custom", path: ["API_PUBLIC_URL"], message: "Production API_PUBLIC_URL must use HTTPS." });
-      }
       if (!config.SMTP_HOST || !config.EMAIL_FROM) {
         context.addIssue({ code: "custom", path: ["SMTP_HOST"], message: "Production email verification requires SMTP_HOST and EMAIL_FROM." });
       }
@@ -105,7 +107,7 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env) {
       } else {
         try {
           const databaseUrl = new URL(config.MONGODB_URI);
-          const isLoopback = ["localhost", "127.0.0.1", "::1"].includes(databaseUrl.hostname.toLowerCase());
+          const isLoopback = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(databaseUrl.hostname.toLowerCase());
           if (!["mongodb:", "mongodb+srv:"].includes(databaseUrl.protocol) || isLoopback) {
             context.addIssue({ code: "custom", path: ["MONGODB_URI"], message: "Production MONGODB_URI must point to a remote MongoDB deployment." });
           } else if (databaseUrl.protocol === "mongodb:" && !["true", "1"].includes((databaseUrl.searchParams.get("tls") || databaseUrl.searchParams.get("ssl") || "").toLowerCase())) {
@@ -118,11 +120,47 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env) {
       if (!source.S3_BUCKET?.trim()) {
         context.addIssue({ code: "custom", path: ["S3_BUCKET"], message: "Production requires an explicitly configured private S3 bucket." });
       }
-      if ([config.S3_ENDPOINT, config.S3_PUBLIC_ENDPOINT].some((endpoint) => endpoint && !endpoint.startsWith("https://"))) {
-        context.addIssue({ code: "custom", path: ["S3_ENDPOINT"], message: "Production custom S3 endpoints must use HTTPS." });
+      for (const name of ["S3_ENDPOINT", "S3_PUBLIC_ENDPOINT"] as const) {
+        const value = config[name];
+        if (!value) continue;
+        const endpoint = URL.canParse(value) ? new URL(value) : null;
+        if (endpoint?.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+          context.addIssue({ code: "custom", path: [name], message: "Use an HTTPS S3 endpoint without credentials, query or fragment." });
+        } else if (endpoint.hostname.endsWith(".supabase.co") && endpoint.pathname.replace(/\/$/, "") !== "/storage/v1/s3") {
+          context.addIssue({ code: "custom", path: [name], message: "Use the Supabase S3 endpoint ending in /storage/v1/s3." });
+        }
+      }
+      if (config.S3_ENDPOINT && (!config.S3_ACCESS_KEY_ID || !config.S3_SECRET_ACCESS_KEY)) {
+        context.addIssue({ code: "custom", path: ["S3_ACCESS_KEY_ID"], message: "Custom production storage requires its access key and secret." });
+      }
+      if (config.SMTP_HOST?.toLowerCase() === "smtp-relay.brevo.com" && (!config.SMTP_USER || !config.SMTP_PASSWORD)) {
+        context.addIssue({ code: "custom", path: ["SMTP_USER"], message: "Brevo requires SMTP authentication credentials." });
+      }
+      if (config.SMTP_HOST?.toLowerCase() === "smtp-relay.brevo.com" && config.SMTP_SECURE !== (config.SMTP_PORT === 465)) {
+        context.addIssue({ code: "custom", path: ["SMTP_SECURE"], message: "Brevo port 465 uses implicit TLS. Use false for STARTTLS on port 2525 or 587." });
       }
     }
-  }).parse(source);
+    let validApi = false;
+    try {
+      const api = new URL(config.API_PUBLIC_URL);
+      validApi = !api.username && !api.password && api.pathname === "/" && !api.search && !api.hash
+        && (api.protocol === "https:" || (config.NODE_ENV !== "production" && api.protocol === "http:"));
+    } catch { /* Validation reports the field without including its value. */ }
+    if (!validApi) {
+      context.addIssue({ code: "custom", path: ["API_PUBLIC_URL"], message: "Set a bare HTTP origin. Production requires HTTPS." });
+    }
+  }).safeParse({
+    ...source,
+    API_PUBLIC_URL: source.API_PUBLIC_URL?.trim() || source.RENDER_EXTERNAL_URL?.trim() || undefined,
+  });
+  if (!result.success) {
+    const fields = result.error.issues.map(issue => {
+      const key = issue.path.join(".") || "campus settings";
+      return issue.code === "custom" ? `${key} (${issue.message})` : `${key} (missing or invalid)`;
+    });
+    throw new Error(`Invalid CampusFind API configuration. ${fields.join(" ")}`);
+  }
+  return result.data;
 }
 
 export const env = parseEnv();

@@ -8,7 +8,26 @@ const buildDir = new URL("../.next/", import.meta.url);
 test("the production build renders the CampusFind entry and serves its client assets", async () => {
   const html = await readFile(new URL("server/app/index.html", buildDir), "utf8");
   assert.match(html, /<title>CampusFind/);
-  assert.match(html, /class="[^"]*splash-orbit/);
+  const samplePreview = process.env.VERCEL_ENV === "preview"
+    && process.env.CAMPUSFIND_PREVIEW_FIXTURES === "true"
+    && !process.env.NEXT_PUBLIC_API_BASE_URL?.trim()
+    && process.env.NEXT_PUBLIC_MAINTENANCE_MODE !== "true";
+  assert.equal(html.includes("Sample reports only"), samplePreview);
+  if (samplePreview) assert.match(html, /name="robots" content="noindex, nofollow"/);
+  if (html.includes("CampusFind is temporarily unavailable")) {
+    assert.match(html, /name="robots" content="noindex, nofollow"/);
+    assert.doesNotMatch(html, /http:\/\/localhost:3000/);
+  } else {
+    assert.match(html, /class="[^"]*splash-orbit/);
+    if (!samplePreview && process.env.VERCEL_ENV !== "preview" && process.env.NEXT_PUBLIC_SITE_URL?.startsWith("https://")) {
+      const canonical = new URL("/", process.env.NEXT_PUBLIC_SITE_URL).href;
+      const href = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1];
+      assert.equal(new URL(href).href, canonical);
+      assert.ok(html.includes(`content="${new URL("/og.png", canonical).href}"`));
+      const sitemap = await readFile(new URL("server/app/sitemap.xml.body", buildDir), "utf8");
+      assert.ok(sitemap.includes(`<loc>${canonical}</loc>`));
+    }
+  }
   assert.match(html, /rel="manifest" href="\/manifest\.webmanifest"/);
 
   const clientScripts = [...html.matchAll(/<script[^>]+src="\/_next\/(static\/[^"]+\.js)"/g)];

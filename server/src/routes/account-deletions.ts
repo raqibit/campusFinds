@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { Belonging } from "../models/belonging.js";
 import { z } from "zod";
 import { asyncRoute, AppError } from "../lib/errors.js";
 import { requireAdmin, requireAuth } from "../middleware/auth.js";
@@ -89,6 +90,7 @@ router.patch("/:id", requireAdmin, asyncRoute(async (request, response) => {
       CampusFollow.deleteMany({ university: request.auth!.universityId, $or: [{ follower: id }, { member: id }] }),
       StudySession.deleteMany({ university: request.auth!.universityId, user: id }),
       ReportWatch.deleteMany({ university: request.auth!.universityId, user: id }),
+      Belonging.deleteMany({ university: request.auth!.universityId, owner: id }),
       ChatTyping.deleteMany({ university: request.auth!.universityId, user: id }),
       ChatMember.deleteMany({ university: request.auth!.universityId, user: id }),
     ]);

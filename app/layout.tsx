@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { profileThemeStoragePrefix } from "@/server/src/config/profile-options";
 import { sessionStorageKey } from "@/lib/api";
-import { campusFindTagline, campusName } from "@/lib/campus";
+import { indexPublicSite, siteDescription, siteOrigin, siteTitle } from "@/lib/site-config";
 import "./globals.css";
 import "./campus-theme.css";
 import "./forum.css";
@@ -13,21 +13,26 @@ import "./profile.css";
 import "./campus-people.css";
 import "./study.css";
 
+const socialImage = siteOrigin ? new URL("/og.png", siteOrigin).href : undefined;
+
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"),
-  title: `CampusFind | ${campusName}`,
-  description: `Search, report and recover lost items at ${campusName}.`,
-  openGraph: {
-    title: `CampusFind | ${campusFindTagline}`,
-    description: "Report, match and safely recover lost items on campus.",
-    images: ["/og.png"],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: `CampusFind | ${campusFindTagline}`,
-    description: "Report, match and safely recover lost items on campus.",
-    images: ["/og.png"],
-  },
+  title: siteTitle,
+  description: siteDescription,
+  applicationName: "CampusFind",
+  robots: { index: indexPublicSite, follow: indexPublicSite },
+  ...(siteOrigin && { metadataBase: new URL(siteOrigin), alternates: { canonical: "/" } }),
+  ...(socialImage && {
+    openGraph: {
+      type: "website",
+      locale: "en_NG",
+      siteName: "CampusFind",
+      title: siteTitle,
+      description: siteDescription,
+      url: "/",
+      images: [{ url: socialImage, width: 1693, height: 929, alt: "CampusFind campus lost and found" }],
+    },
+    twitter: { card: "summary_large_image", title: siteTitle, description: siteDescription, images: [socialImage] },
+  }),
   icons: {
     apple: "/campusfind-icon-192.png",
     icon: "/favicon.svg",

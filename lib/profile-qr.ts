@@ -228,3 +228,24 @@ export function profileQrMatrix(link: string): boolean[][] | null {
   });
   return best;
 }
+
+export function downloadQrLabel(url: string, filename: string) {
+  const matrix = profileQrMatrix(url);
+  if (!matrix) throw new Error("The CampusFind URL is too long for this label.");
+  const scale = 12;
+  const canvas = document.createElement("canvas");
+  canvas.width = (matrix.length + 8) * scale;
+  canvas.height = canvas.width;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("This browser could not create the QR label.");
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = "#000";
+  matrix.forEach((row, y) => row.forEach((black, x) => {
+    if (black) context.fillRect((x + 4) * scale, (y + 4) * scale, scale, scale);
+  }));
+  const link = document.createElement("a");
+  link.download = filename;
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+}

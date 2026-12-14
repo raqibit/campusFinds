@@ -7,7 +7,9 @@ The repository contains both parts of the MERN TypeScript application:
 - `app/`, `components/`, `lib/`: Next.js and React TypeScript client, deployable as a responsive web app.
 - `server/`: Node.js, Express and Mongoose TypeScript API for MongoDB.
 
-When `NEXT_PUBLIC_API_BASE_URL` is absent, the client runs in a fully interactive demonstration mode. When the variable is set, users can sign in from Profile and new reports are written through the Express API.
+Set `NEXT_PUBLIC_API_BASE_URL` to enable account and report services. Local development supports an explicit `NEXT_PUBLIC_DEMO_MODE=true` for browsing sample data. A production build without an API shows a temporary service screen.
+
+For a release, see [deployment](docs/DEPLOYMENT.md), the [environment reference](docs/ENVIRONMENT.md), [testing](docs/TESTING.md) and [operations](docs/OPERATIONS.md). Current results are recorded in [implementation progress](docs/IMPLEMENTATION_PROGRESS.md) and [production readiness](docs/PRODUCTION_READINESS.md).
 
 ## MVP capabilities
 
@@ -58,12 +60,12 @@ The deployed client and the Node API are deliberately separated. The client can 
 
 - Production startup requires HTTPS client origins and API URLs plus SMTP delivery. Keep `JWT_SECRET`, SMTP credentials, S3 credentials, Apple credentials and AI provider keys on the API host only.
 - Deploy MongoDB with authentication, network restrictions and automated encrypted backups or point-in-time recovery. Back up the S3-compatible media bucket separately and enable the provider's versioning and retention controls.
-- Run `npm run db:migrate` with a deployment database identity before starting a release. Production disables automatic index creation; this command adds declared indexes without dropping existing ones. A unique-index build can fail if legacy duplicate records exist, so inspect and resolve those records before retrying.
+- Production runs pending, additive database migrations before declaring readiness. Verify the release with `npm run db:migrate -- --check`. Use the migration and rollback procedure in [deployment](docs/DEPLOYMENT.md).
 - `/health` reports process liveness. `/ready` returns `503` when MongoDB is disconnected and should be used for readiness checks.
 - `TRUST_PROXY_HOPS` defaults to `0`. Set it only to the exact number of trusted reverse-proxy hops in front of Express; this controls client IPs used by rate limits. The current rate-limit store is process-local, so multi-replica deployments need a shared rate-limit store before scaling the API horizontally.
 - Assign `security` and `admin` roles through a trusted database operator workflow. Public registration always creates a student account; no HTTP route accepts a requested role. Security staff can review claims and evidence. Only administrators can read audit records and moderate the forum.
 - Keep the media bucket private. The API needs object read, metadata, write, list and delete permissions. Uploads are accepted through the API only after type validation and image normalization; failed uploads can be released with `POST /api/uploads/release`.
-- Schedule `npm run storage:cleanup` daily. It removes unreferenced objects older than 48 hours from `report-media/`, `claim-evidence/`, and `status-media/`. The command needs `ListBucket` and `DeleteObject` permissions.
+- Use `npm run storage:cleanup` to review unattached objects older than 48 hours. Follow the reviewed apply procedure in [operations](docs/OPERATIONS.md).
 - Schedule `npm run reports:archive` daily. It archives open or matched reports whose reported date is older than 30 days; reports in an active claim or completed handover workflow are preserved.
 - Access tokens are tied to a server-side session record. Logout, password reset, suspension and role changes take effect on the next API request. Cookie-based mutations require an allowed origin and the CampusFind request marker.
 - Review decisions use conditional updates to prevent concurrent approval, and compensate related writes if notification/audit creation fails. MongoDB does not provide a transaction across a standalone server; use a replica-set deployment for production and monitor correlated `X-Request-Id` errors for workflow recovery.
@@ -79,7 +81,7 @@ Output directory: leave blank (Next.js default)
 Node.js version: 22.x
 ```
 
-Set `NEXT_PUBLIC_API_BASE_URL` only after the Express API is deployed. Without it, the interface intentionally runs in interactive demonstration mode. The Express server is a separate MERN service and is not started by the frontend Vercel deployment.
+Set `NEXT_PUBLIC_API_BASE_URL` only after the Express API is deployed. Without it, the site shows a service notice unless local demo mode or isolated preview fixtures are explicitly enabled. The Express server is a separate MERN service and is not started by the frontend Vercel deployment.
 
 ## Matching model
 
@@ -136,30 +138,7 @@ Configure a production SMTP relay for delivery to school inboxes. Existing users
 
 ## Environment variables
 
-| Variable | Purpose |
-| --- | --- |
-| `NEXT_PUBLIC_API_BASE_URL` | Browser-visible base URL ending in `/api`. |
-| `NEXT_PUBLIC_SITE_URL` | Public web URL used for metadata and social preview links. |
-| `MONGODB_URI` | MongoDB or MongoDB Atlas connection string. |
-| `JWT_SECRET` | At least 32 characters for development/test; production startup requires at least 64. |
-| `SEED_ADMIN_PASSWORD` | Private local password used only while creating the demonstration administrator. |
-| `CLIENT_ORIGIN` | Comma-separated client origins accepted by CORS. |
-| `TRUST_PROXY_HOPS` | Number of trusted proxies in front of the API; defaults to `0`. |
-| `PORT` | Express port; defaults to `5000`. |
-| `API_PUBLIC_URL` | Public API origin used for report-photo URLs and OAuth callbacks. |
-| `S3_ENDPOINT` / `S3_PUBLIC_ENDPOINT` | Private storage endpoint used by the API and signed URLs. |
-| `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Private media bucket and credentials. |
-| `IMAGE_EMBEDDING_API_URL` / `IMAGE_EMBEDDING_API_KEY` / `IMAGE_EMBEDDING_MODEL` | Optional image-vector provider and stable model label; the API sends it a short-lived photo URL and compares vectors only when both reports use the same label. |
-| `OPENAI_API_KEY` | Optional server-only key for text embeddings. |
-| `OPENAI_EMBEDDING_MODEL` | Optional text embedding model. |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM` | Email verification and password-reset delivery. |
-| `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | Apple web sign-in credentials. |
-| `AUTH_CALLBACK_URL` | Apple OAuth callback base; defaults to `API_PUBLIC_URL/api/auth/oauth`. |
-| `AUTH_COOKIE_SAME_SITE` | Cookie policy; use `none` only for separate HTTPS sites. |
-
-Never commit a populated `.env` file. `.env.example` contains names and safe local defaults only.
-
-Production startup requires `NODE_ENV=production` with a 64-character JWT signing key, remote TLS MongoDB URI, explicitly named storage bucket, HTTPS client/API URLs, and SMTP delivery. Use AWS ambient credentials or a complete S3 access-key pair. Custom S3 endpoints must use HTTPS. Apple sign-in requires all four Apple credentials when configured. These checks validate configuration presence and transport settings. Verify the remote services during staging QA.
+Copy [.env.example](.env.example) to a local environment file. The [environment reference](docs/ENVIRONMENT.md) lists the public build settings, server-only credentials and provider configuration. Keep populated environment files out of Git.
 
 ## API surface
 
@@ -242,13 +221,13 @@ Run the integration suite against a separate database. The test does not call Op
 
 ```powershell
 $env:NODE_ENV = "test"
-$env:MONGODB_URI = "mongodb://127.0.0.1:27017/campusfind_integration"
+$env:MONGODB_URI = "mongodb://127.0.0.1:27017"
 $env:JWT_SECRET = "local-integration-secret-change-me-32-characters"
 $env:RUN_API_INTEGRATION_TESTS = "1"
 npm run server:test:integration
 ```
 
-The test drops only the database named in `MONGODB_URI` and closes its temporary HTTP server when it finishes. Use a disposable database name and do not point it at a shared or production MongoDB instance. External AI calls are disabled in test mode.
+The suite generates a temporary database on loopback MongoDB and cleans up that generated database. External AI calls are disabled in test mode. See [testing](docs/TESTING.md) for the proxy and browser matrix.
 
 For a local object-storage smoke test, start the API with an isolated MinIO
 bucket and disposable accounts. Set `CAMPUSFIND_API_URL` to the API URL ending

@@ -27,11 +27,13 @@ import { useNotifications } from "@/components/use-notifications";
 import { ConnectionStatus, useConnectionStatus } from "@/components/connection-status";
 import {
   apiConfigured,
+  ApiRequestError,
   appleSignInEnabled,
   dismissMatch,
   getCaseAttention,
   getCurrentSession,
   getPublicReport,
+  getReportingStation,
   getMatch,
   getMyClaim,
   getMyProfile,
@@ -39,13 +41,16 @@ import {
   listMyReports,
   logout,
   publishReport,
-  readSession,
+  readSessionHint,
   releaseUpload,
   removeSession,
+  restoreSession,
   requestPasswordReset,
   resendEmailVerification,
   resetPassword,
   saveSession,
+  sessionExpiredEvent,
+  sessionStorageKey,
   startOAuth,
   startOAuthLink,
   uploadFile,
@@ -56,6 +61,7 @@ import {
   type ApiSession,
 } from "@/lib/api";
 import { featuredMatch, seedReports } from "@/lib/demo-data";
+import { demoEnabled } from "@/lib/client-config";
 import { mapApiReport, reportOwnerId } from "@/lib/report-mapping";
 import { clearReportDraft, restoreReportDraft, saveReportDraft } from "@/lib/report-draft";
 import type { CreatePrefill, ItemCategory, ItemReport, ReportType, Screen } from "@/lib/types";
@@ -92,6 +98,10 @@ const CampusRoomsView = dynamic(
   () => import("@/components/chat-view").then(module => module.CampusRoomsView, () => ViewUnavailable),
   { loading: ViewLoading },
 );
+const BelongingsView = dynamic(
+  () => import("@/components/belongings-view").then(module => module.BelongingsView, () => ViewUnavailable),
+  { loading: ViewLoading },
+);
 
 export default function CampusFindApp() {
   const connection = useConnectionStatus();
@@ -100,11 +110,12 @@ export default function CampusFindApp() {
   const [slide, setSlide] = useState(0);
   const [screen, setScreen] = useState<Screen>("reports");
   const [session, setSession] = useState<ApiSession | null>(null);
+  const [sessionChange, setSessionChange] = useState(0);
   const [profileResult, setProfileResult] = useState<{ accountId: string; data?: ProfileDetails; error?: string }>();
   const [profileAttempt, setProfileAttempt] = useState(0);
   const [profileEditorOrigin, setProfileEditorOrigin] = useState<"profile" | "settings" | "campus-card">("profile");
   const [caseAttention, setCaseAttention] = useState<{ accountId: string; needed: boolean }>();
-  const [reports, setReports] = useState(apiConfigured ? [] : seedReports);
+  const [reports, setReports] = useState(demoEnabled ? seedReports : []);
   const [browseSearch, setBrowseSearch] = useState("");
   const [browseCategory, setBrowseCategory] = useState<ItemCategory | "All">("All");
   const [browseType, setBrowseType] = useState<ReportType | "all">("all");
@@ -131,8 +142,8 @@ export default function CampusFindApp() {
   const [forumThreadId, setForumThreadId] = useState<string | null>(null);
   const [forumProfileId, setForumProfileId] = useState<string | null>(null);
   const [studyGroupView, setStudyGroupView] = useState<{ mine: boolean; id?: string; origin: Screen }>({ mine: false, origin: "forum" });
-  const notifications = useNotifications(session);
-  const [selectedReport, setSelectedReport] = useState(seedReports[2]);
+  const notifications = useNotifications(session, connectionRevision);
+  const [selectedReport, setSelectedReport] = useState<ItemReport | null>(null);
   const [detailOrigin, setDetailOrigin] = useState<"home" | "reports" | "my-reports">("home");
   const [editingReportId, setEditingReportId] = useState<string | null>(null);
   const [reportListVersion, setReportListVersion] = useState(0);
@@ -147,6 +158,7 @@ export default function CampusFindApp() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const detailReturnScroll = useRef(0);
   const detailTrigger = useRef<HTMLElement | null>(null);
+  const pendingLink = useRef<AbortController>(undefined);
   const showToast = useCallback((message: string) => setToast({ message }), []);
   const accountId = session?.user.id;
   const accountToken = session?.token;
@@ -198,6 +210,59 @@ export default function CampusFindApp() {
   }, [toast]);
 
   useEffect(() => {
+    if (!apiConfigured || session || new URLSearchParams(window.location.search).get("oauth") === "success") return;
+    const controller = new AbortController();
+    void restoreSession(controller.signal).then(next => {
+      if (controller.signal.aborted) return;
+      if (!next) {
+        removeSession();
+        return;
+      }
+      saveSession(next);
+      setSession(next);
+      setEntry("app");
+    }).catch(issue => {
+      if (!controller.signal.aborted && issue instanceof ApiRequestError && issue.status === 401) removeSession();
+    });
+    return () => controller.abort();
+  }, [session, connectionRevision, sessionChange]);
+
+  useEffect(() => {
+    if (!apiConfigured) return;
+    function syncAccount(event: StorageEvent) {
+      if (event.key !== sessionStorageKey || readSessionHint() === accountId) return;
+      setSession(null);
+      setProfileResult(undefined);
+      setCaseAttention(undefined);
+      setMatches([]);
+      setLinkedMatch(null);
+      setActiveMatchId(null);
+      setAuthReason(null);
+      setScreen("reports");
+      setSessionChange(value => value + 1);
+    }
+    window.addEventListener("storage", syncAccount);
+    return () => window.removeEventListener("storage", syncAccount);
+  }, [accountId]);
+
+  useEffect(() => {
+    const expire = () => {
+      removeSession();
+      setSession(null);
+      setMatches([]);
+      setActiveMatchId(null);
+      setLinkedMatch(null);
+      if (session) {
+        setScreen("profile");
+        showToast("Your session expired. Sign in to continue.");
+      }
+    };
+    window.addEventListener(sessionExpiredEvent, expire);
+    return () => window.removeEventListener(sessionExpiredEvent, expire);
+  }, [session, showToast]);
+
+  useEffect(() => {
+    const controller = new AbortController();
     let quickReturn = false;
     try {
       quickReturn = Boolean(window.localStorage.getItem(ONBOARDING_KEY)) || Boolean(window.location.search);
@@ -206,10 +271,32 @@ export default function CampusFindApp() {
     }
     const timer = window.setTimeout(() => {
       const oauthResult = new URLSearchParams(window.location.search);
+      const station = oauthResult.get("station");
+      if (station && /^[a-z0-9-]{1,50}$/.test(station) && !oauthResult.has("oauth")) {
+        pendingLink.current = controller;
+        setEntry("app");
+        void getReportingStation(station, controller.signal).then(place => {
+          if (controller.signal.aborted) return;
+          setCreatePrefill({ type: "found", skipTypeStep: true, location: place.name, stationId: place.id });
+          setReportType("found");
+          setScreen("create");
+          window.history.replaceState({}, "", window.location.pathname);
+        }).catch(issue => {
+          if (!controller.signal.aborted) showToast(issue instanceof Error ? issue.message : "Could not open the reporting station.");
+        });
+        return;
+      }
+      if (oauthResult.get("post") === "found" && !oauthResult.has("oauth")) {
+        setCreatePrefill({ type: "found", skipTypeStep: true });
+        setReportType("found");
+        setScreen("create");
+        setEntry("app");
+        window.history.replaceState({}, "", window.location.pathname);
+        return;
+      }
       if (oauthResult.get("view") === "alerts") setScreen("notifications");
       const sharedProfile = oauthResult.get("profile");
       if (sharedProfile && /^[a-f\d]{24}$/i.test(sharedProfile) && !oauthResult.has("oauth")) {
-        setSession(readSession());
         setForumProfileId(sharedProfile.toLowerCase());
         setScreen("forum");
         setEntry("app");
@@ -217,10 +304,17 @@ export default function CampusFindApp() {
       }
       const sharedReport = oauthResult.get("report");
       if (sharedReport && /^[a-f\d]{24}$/i.test(sharedReport) && !oauthResult.has("oauth")) {
-        setSession(readSession());
-        void getPublicReport(sharedReport).then(item => {
+        pendingLink.current = controller;
+        setEntry("app");
+        void getPublicReport(sharedReport, controller.signal).then(item => {
+          if (controller.signal.aborted) return;
           setSelectedReport(mapApiReport(item)); setDetailOrigin("reports"); setScreen("detail");
-        }).catch(() => showToast("This report is no longer available.")).finally(() => setEntry("app"));
+        }).catch(issue => {
+          if (controller.signal.aborted) return;
+          showToast(issue instanceof ApiRequestError && issue.status === 404
+            ? "This report is no longer available."
+            : "The shared report could not be loaded. Reopen its link after reconnecting.");
+        });
         return;
       }
       const oauthMode = oauthResult.get("oauth");
@@ -243,7 +337,6 @@ export default function CampusFindApp() {
       }
       if (oauthMode === "supabase-google" || oauthMode === "supabase-google-link") {
         window.history.replaceState({}, "", window.location.pathname);
-        setSession(readSession());
         setEntry("app");
         setAuthReason("account");
         showToast("Sign in with your school email to continue.");
@@ -252,33 +345,34 @@ export default function CampusFindApp() {
       if (oauthProviderError) {
         resumeLostReport();
         window.history.replaceState({}, "", window.location.pathname);
-        setSession(readSession());
         setEntry("app");
-        showToast(oauthProviderError);
+        showToast("Sign-in could not be completed. Please try again.");
       } else if (oauthSuccess) {
         window.history.replaceState({}, "", window.location.pathname);
-        void getCurrentSession().then((nextSession) => {
+        setEntry("app");
+        void getCurrentSession(controller.signal).then((nextSession) => {
           saveSession(nextSession);
           resumeLostReport(nextSession.user.id);
           setSession(nextSession);
           setEntry("app");
         }).catch(() => {
+          if (controller.signal.aborted) return;
           resumeLostReport();
           showToast("The provider sign-in could not be completed.");
           setSession(null);
           setEntry("app");
         });
       } else {
-        setSession(readSession());
         let tourSeen = false;
         try { tourSeen = Boolean(window.localStorage.getItem(ONBOARDING_KEY)); } catch { /* The user can still complete the tour. */ }
-        setEntry(tourSeen || readSession() ? "app" : "welcome");
+        const returning = tourSeen || Boolean(readSessionHint());
+        setEntry(current => returning || current === "app" ? "app" : "welcome");
         if (oauthError) resumeLostReport();
         if (oauthError === "account_not_found") showToast("Create and verify your school email account before linking Apple.");
         if (oauthError || oauthResult.get("view") === "alerts") window.history.replaceState({}, "", window.location.pathname);
       }
     }, quickReturn ? 180 : 750);
-    return () => window.clearTimeout(timer);
+    return () => { window.clearTimeout(timer); controller.abort(); };
   }, [showToast]);
 
   useEffect(() => {
@@ -308,22 +402,24 @@ export default function CampusFindApp() {
     return () => { active = false; window.clearInterval(timer); };
   }, [session, connectionRevision]);
 
-  const demoMode = !apiConfigured || session?.token === "campusfind-demo-session";
+  const demoMode = demoEnabled;
   const activeMatch = matches.find((match) => match._id === activeMatchId)
     ?? (linkedMatch?._id === activeMatchId ? linkedMatch : null)
     ?? matches[0] ?? null;
   const lostReport = activeMatch
     ? mapApiReport(activeMatch.lostReport)
-    : reports.find((item) => item.id === featuredMatch.lostReportId) || reports[0] || seedReports[0];
+    : demoMode ? reports.find((item) => item.id === featuredMatch.lostReportId) : undefined;
   const foundReport = activeMatch
     ? mapApiReport(activeMatch.foundReport)
-    : reports.find((item) => item.id === featuredMatch.foundReportId) || reports[1] || seedReports[1];
+    : demoMode ? reports.find((item) => item.id === featuredMatch.foundReportId) : undefined;
   const matchScore = activeMatch?.score ?? featuredMatch.score;
   const matchFactors = activeMatch?.factors ?? featuredMatch.factors;
-  const hasMatch = Boolean(activeMatch || demoMode);
+  const hasMatch = Boolean(lostReport && foundReport);
   const canClaim = demoMode || Boolean(session && activeMatch && reportOwnerId(activeMatch.lostReport) === session.user.id);
 
   function navigate(next: Screen, restoreScroll?: number) {
+    pendingLink.current?.abort();
+    pendingLink.current = undefined;
     setAlertsPanel(false);
     if (next !== "match" && next !== "claim" && next !== "handover" && next !== "chat") {
       setRecoveryFromCases(false);
@@ -436,18 +532,18 @@ export default function CampusFindApp() {
     setActiveMatchId(null);
   }
 
-  async function signOut() {
+  async function signOut(allDevices = false) {
     if (session && session.token !== "campusfind-demo-session") {
-      try { await logout(session.token); }
-      catch { showToast("Sign-out could not be confirmed. Try again when connected."); return; }
+      try { await logout(session.token, allDevices); }
+      catch (issue) { showToast(issue instanceof Error ? issue.message : "Sign-out could not be confirmed."); return; }
     }
     clearAccountState();
     navigate("home");
-    showToast("You are browsing as a guest");
+    showToast(allDevices ? "Signed out on all devices" : "You are browsing as a guest");
   }
 
   function updateMyProfile(accountId: string, data: ProfileDetails) {
-    const current = readSession();
+    const current = session;
     if (current?.user.id !== accountId) return;
     setProfileResult({ accountId, data });
     if (current.user.fullName !== data.fullName) {
@@ -458,7 +554,7 @@ export default function CampusFindApp() {
   }
 
   function finishPasswordChange(accountId: string) {
-    if (readSession()?.user.id !== accountId) return;
+    if (session?.user.id !== accountId) return;
     clearAccountState();
     navigate("profile");
     setProtectedDestination("profile");
@@ -516,7 +612,7 @@ export default function CampusFindApp() {
   function reportSaved(report: ApiReport) {
     const item = mapApiReport(report);
     setReports((current) => current.map((value) => value.id === item.id ? item : value));
-    setSelectedReport((current) => current.id === item.id ? item : current);
+    setSelectedReport((current) => current?.id === item.id ? item : current);
     setReportListVersion((version) => version + 1);
     setEditingReportId(null);
     navigate("my-reports");
@@ -689,7 +785,7 @@ export default function CampusFindApp() {
     requireAccount("study-groups", "account");
   }
 
-  async function addReport(report: ItemReport, happenedAt: string | null, privateDetails: string, photos: File[], consentImageAnalysis: boolean, submissionId: string, onProgress?: (message: string) => void): Promise<void | false> {
+  async function addReport(report: ItemReport, happenedAt: string | null, privateDetails: string, photos: File[], consentImageAnalysis: boolean, submissionId: string, onProgress?: (message: string) => void, belongingId?: string): Promise<void | false> {
     if (!session) {
       requireAccount("create", "post");
       return false;
@@ -717,6 +813,7 @@ export default function CampusFindApp() {
         const hasAttributes = cleanAttributes && Object.keys(cleanAttributes).length > 0;
         const result = await publishReport(session.token, {
           submissionId,
+          ...(belongingId && { belongingId }),
           type: report.type,
           title: report.title,
           category: report.category,
@@ -749,8 +846,10 @@ export default function CampusFindApp() {
       } catch {
         // Publishing succeeded. The background refresh can safely retry later.
       }
-    } else {
+    } else if (demoMode) {
       setReports((items) => [report, ...items]);
+    } else {
+      throw new Error("Sign in with your campus account to publish a report.");
     }
     notifications.addLocal({
       id: `notice-${Date.now()}`,
@@ -843,7 +942,7 @@ export default function CampusFindApp() {
           {screen === "study-groups" && session && <StudyGroupsView key={`${session.user.id}:${studyGroupView.id ?? ""}:${studyGroupView.mine}`} token={session.token} mine={studyGroupView.mine} initialId={studyGroupView.id}
             onBack={() => navigate(studyGroupView.origin)} showToast={showToast} />}
           {screen === "study-tracker" && session && <StudyTrackerView token={session.token} accountId={session.user.id} onBack={() => navigate("profile")} showToast={showToast} />}
-          {screen === "published" && (
+          {screen === "published" && selectedReport && (
             <main className="mobile-page create-page">
               <section className="lost-published">
                 <CheckCircle2 size={36} aria-hidden="true" />
@@ -866,7 +965,7 @@ export default function CampusFindApp() {
               onClaim={() => openClaimMatch(selectedReport)}
             />
           )}
-          {screen === "match" && hasMatch && (
+          {screen === "match" && lostReport && foundReport && (
             <MatchView
               lost={lostReport}
               found={foundReport}
@@ -905,10 +1004,10 @@ export default function CampusFindApp() {
             onReady={match => { setLinkedMatch(match); setActiveMatchId(match._id); setClaimFromBrowse(true); navigate("claim"); }}
             onNew={() => startCreateReport({ type: "lost", category: claimTarget.category, skipTypeStep: true }, true)}
             onBack={() => navigate("detail")} />}
-          {screen === "claim" && (
+          {screen === "claim" && foundReport && (
             <ClaimView
               matchId={activeMatch?._id || featuredMatch.id}
-              report={foundReport || selectedReport}
+              report={foundReport}
               session={session}
               demoMode={demoMode}
               onBack={() => navigate(recoveryFromCases ? "cases" : claimFromBrowse ? "claim-start" : "match")}
@@ -939,6 +1038,7 @@ export default function CampusFindApp() {
               }}
               onBrowse={() => openBrowse()}
               onSettings={() => navigate("settings")}
+              onBelongings={session?.user.features?.belongings ? () => navigate("belongings") : undefined}
               onEdit={() => openProfileEditor("profile")}
               onCampusCard={() => navigate("campus-card")}
               onReplay={replayOnboarding}
@@ -956,6 +1056,9 @@ export default function CampusFindApp() {
               }}
             />
           )}
+          {screen === "belongings" && session?.user.features?.belongings && <BelongingsView
+            key={session.user.id} session={session} onBack={() => navigate("profile")}
+            onLost={prefill => startCreateReport(prefill)} />}
           {screen === "campus-card" && session?.user.verified && <CampusCardView key={session.user.id} user={session.user} profile={profile}
             profileError={profileResult?.accountId === accountId ? profileResult?.error || "" : ""}
             onEdit={() => openProfileEditor("campus-card")} onRetry={retryProfile}

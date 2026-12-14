@@ -51,6 +51,30 @@ test("production requires explicit infrastructure and sufficiently long JWT sign
   assert.throws(() => parseEnv({ ...productionConfig, JWT_SECRET: "short-production-secret" }));
 });
 
+test("Render accepts private Supabase S3 and Brevo STARTTLS and rejects mismatched endpoints", () => {
+  const input = {
+    ...productionConfig,
+    S3_ENDPOINT: "https://fixture.storage.supabase.co/storage/v1/s3",
+    S3_REGION: "us-west-2", S3_ACCESS_KEY_ID: "fixture-access-key", S3_SECRET_ACCESS_KEY: "fixture-secret-key",
+    SMTP_HOST: "smtp-relay.brevo.com", SMTP_PORT: "2525", SMTP_SECURE: "false",
+    SMTP_USER: "fixture", SMTP_PASSWORD: "fixture-password",
+  };
+  assert.equal(parseEnv(input).SMTP_SECURE, false);
+  assert.throws(() => parseEnv({ ...input, SMTP_SECURE: "true" }), /SMTP_SECURE/);
+  assert.throws(() => parseEnv({ ...input, S3_ENDPOINT: "https://fixture.supabase.co" }), /S3_ENDPOINT/);
+  assert.throws(() => parseEnv({ ...input, S3_PUBLIC_ENDPOINT: "https://fixture.invalid/?token=placeholder" }), /S3_PUBLIC_ENDPOINT/);
+});
+
+test("Render supplies the public origin when the explicit setting is absent", () => {
+  const render = { ...productionConfig, RENDER_EXTERNAL_URL: "https://example.onrender.com" };
+  assert.equal(parseEnv({ ...render, API_PUBLIC_URL: undefined }).API_PUBLIC_URL, render.RENDER_EXTERNAL_URL);
+  assert.equal(parseEnv(render).API_PUBLIC_URL, productionConfig.API_PUBLIC_URL);
+  assert.throws(() => parseEnv({ ...render, API_PUBLIC_URL: "https://example.onrender.com/api" }), /API_PUBLIC_URL/);
+  assert.throws(() => parseEnv({ ...render, API_PUBLIC_URL: "bad-secret" }), issue => {
+    return issue instanceof Error && issue.message.includes("API_PUBLIC_URL") && !issue.message.includes("bad-secret");
+  });
+});
+
 test("development retains the documented local MongoDB default", () => {
   const config = parseEnv({ NODE_ENV: "development", JWT_SECRET: "local-development-secret-1234567890" });
   assert.equal(config.MONGODB_URI, "mongodb://127.0.0.1:27017/campusfind");

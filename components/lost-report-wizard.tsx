@@ -11,6 +11,7 @@ import { LostReportMedia, type LostPhoto } from "./lost-report-media";
 import { LostReportPhotoEditor } from "./lost-report-photo-editor";
 import { usePhotoPreviews } from "./use-photo-previews";
 import "./lost-report-wizard.css";
+import { ReportSuggestions } from "@/components/report-suggestions";
 
 const stages = ["Photo", "Category", "Description", "Place and time", "Review"];
 const headings = ["Do you have a photo of your item?", "What kind of item is it?", "What did you lose?", "Where and when did you last have it?", "Review your lost report"];
@@ -187,7 +188,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
       setPending("publishing");
       retrySubmission.current = true;
       const result = await onPublish(report, date, "", publicPhotos.map(photo => photo.file),
-        consent && publicPhotos.some(photo => photo.kind === "actual"), draft.submissionId, setProgress);
+        consent && publicPhotos.some(photo => photo.kind === "actual"), draft.submissionId, setProgress, draft.belongingId);
       if (result !== false) clearReportDraft(accountId, "lost", draft.submissionId);
       else { retrySubmission.current = false; setDuplicates([]); setCheckFailed(false); }
     } catch (issue) {
@@ -212,7 +213,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
           <span aria-hidden="true">{i + 1}</span>{stage}
         </li>)}</ol>
     </aside>
-    {restored && <div className="draft-note"><p><strong>Draft restored.</strong> Your public details are saved in this tab.
+    {restored && <div className="draft-note"><p><strong>Draft restored.</strong> Your public report details have been recovered.
       {initial.draft.photoChoice === "photos" && " Reselect your photos to include them."}</p>
       <button type="button" disabled={busy} onClick={startFresh}>Start fresh</button></div>}
     {storageError && <p className="workflow-note" role="status">Your browser could not save this draft. Keep this tab open.</p>}
@@ -272,6 +273,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
           </div>}
           {step === 5 && <>
             <h3 className="lost-preview-label">Public preview</h3>
+            <ReportSuggestions draft={draft} waiting={waiting} />
             <article className="lost-preview">
               <span className="report-kind lost">Lost</span>
               {publicPhotos.length > 0 ? <div className="lost-preview-photos">{publicPhotos.map((photo, i) => <figure key={i}>
