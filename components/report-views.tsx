@@ -137,6 +137,7 @@ export function BrowseView({
     [apiMode, category, query, remoteReports, reports, type, filters],
   );
 
+  const itemCount = apiMode ? remoteTotal : filtered.length;
   const selectedMapReport = useMemo(() => {
     if (!mapVisible) return null;
     if (selectedMapId) {
@@ -290,7 +291,7 @@ export function BrowseView({
       </div>}
 
       <div className="result-count">
-        <div className="results-heading"><h2>Campus reports</h2><strong aria-live="polite">{loading ? "Searching…" : error && !filtered.length ? "Unavailable" : `${apiMode ? remoteTotal : filtered.length} items`}</strong></div>
+        <div className="results-heading"><h2>Campus reports</h2><strong aria-live="polite">{loading ? "Searching…" : error && !filtered.length ? "Unavailable" : `${itemCount} ${itemCount === 1 ? "item" : "items"}`}</strong></div>
         <button type="button" className="secondary-app-button browse-map-toggle" aria-pressed={dataSaver.enabled} onClick={() => dataSaver.setEnabled(!dataSaver.enabled)}>Data saver</button>
         <button
           type="button"
