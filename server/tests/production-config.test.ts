@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assertSeedAllowed } from "../src/services/seed-guard.js";
+import { assertTestDatabase } from "./support/test-database.js";
 
 const previousNodeEnv = process.env.NODE_ENV;
 const previousJwtSecret = process.env.JWT_SECRET;
@@ -28,7 +28,7 @@ const productionConfig: NodeJS.ProcessEnv = {
 test("accepts explicit production database, storage and mail settings", () => {
   assert.equal(parseEnv(productionConfig).NODE_ENV, "production");
   assert.equal(parseEnv(productionConfig).UPLOAD_STORAGE, "s3");
-  assert.throws(() => parseEnv({ ...productionConfig, UPLOAD_STORAGE: "local-mongo" }));
+  assert.throws(() => parseEnv({ ...productionConfig, UPLOAD_STORAGE: "unsupported" }));
 });
 
 test("production rejects loopback and non-TLS MongoDB URIs", () => {
@@ -89,17 +89,16 @@ test("development and production require Atlas and private Supabase, without imp
     for (const S3_ENDPOINT of [undefined, "http://localhost:9000", "https://example.invalid/storage/v1/s3"]) {
       assert.throws(() => parseEnv({ ...configured, S3_ENDPOINT }), /S3_ENDPOINT/);
     }
-    assert.throws(() => parseEnv({ ...configured, UPLOAD_STORAGE: "local-mongo" }), /UPLOAD_STORAGE/);
+    assert.throws(() => parseEnv({ ...configured, UPLOAD_STORAGE: "unsupported" }), /UPLOAD_STORAGE/);
     assert.throws(() => parseEnv({ ...configured, S3_SECRET_ACCESS_KEY: undefined }), /S3_ACCESS_KEY_ID/);
   }
 });
 
-test("only isolated test databases accept fixtures", () => {
-  const testUri = "mongodb://127.0.0.1:27017/campusfind_test_demo";
-  assert.doesNotThrow(() => assertSeedAllowed("test", testUri));
-  for (const mode of ["development", "production", undefined]) {
-    assert.throws(() => assertSeedAllowed(mode, testUri));
-  }
-  assert.throws(() => assertSeedAllowed("test", productionConfig.MONGODB_URI!));
-  assert.throws(() => assertSeedAllowed("test", "mongodb://127.0.0.1:27017/campusfind"));
+test("test processes cannot inherit an application database or load fixtures into it", () => {
+  assert.equal(parseEnv({ ...productionConfig, NODE_ENV: "test" }).MONGODB_URI, "");
+  const name = "campusfind_test_" + "e".repeat(32);
+  assert.doesNotThrow(() => assertTestDatabase("test", name));
+  for (const mode of ["development", "production", undefined]) assert.throws(() => assertTestDatabase(mode, name));
+  assert.throws(() => assertTestDatabase("test", "campusfind"));
+  assert.throws(() => assertTestDatabase("test", "campusfind_test_demo"));
 });

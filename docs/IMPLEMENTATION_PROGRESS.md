@@ -2,6 +2,12 @@
 
 See [production readiness](PRODUCTION_READINESS.md) and [testing](TESTING.md) for the current release checks. Older entries below describe their original revisions.
 
+## API structure and cloud storage
+
+- [x] Separated request routing, named controllers, access checks, error handling, email code issuance and file processing. The frontend and public API paths are unchanged.
+- [x] Removed database-backed uploads, development database provisioning, bucket creation and account seeding commands from the application. Test fixtures use the production S3 client with a disposable endpoint.
+- [ ] Validate the hosted preview against authorised test services before merging. Retain the existing Atlas connection, private bucket and hosting configuration.
+
 ## Student operations and report display
 
 - [x] Removed the optional report image switch and the hook that read browser preferences. Real photos and labelled fallback art continue to load lazily in Browse.

@@ -6,7 +6,7 @@ import test from "node:test";
 import mongoose from "mongoose";
 import nodemailer from "nodemailer";
 import bcrypt from "bcryptjs";
-import { configureTestDatabase } from "../server/tests/support/test-database.ts";
+import { configureTestDatabase, connectTestDatabase } from "../server/tests/support/test-database.ts";
 import { startWebServer } from "./support/web-server.mjs";
 import { authenticator } from "./support/authenticator.mjs";
 
@@ -24,10 +24,9 @@ test(`Owner enrolment, student appeals and staff access using ${direct ? "direct
   });
   const { env } = await import("../server/src/config/env.ts");
   const { createApp } = await import("../server/src/app.ts");
-  const { connectDatabase } = await import("../server/src/config/database.ts");
   const { User } = await import("../server/src/models/user.ts");
   const { University } = await import("../server/src/models/university.ts");
-  const db = await connectDatabase();
+  const db = await connectTestDatabase();
   assert.equal(db.name, database);
   t.after(async () => {
     if (db.name === database) await db.dropDatabase();

@@ -5,7 +5,7 @@ import test from "node:test";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import nodemailer from "nodemailer";
-import { configureTestDatabase } from "./support/test-database.js";
+import { configureTestDatabase, connectTestDatabase } from "./support/test-database.js";
 import { authenticator } from "../../tests/support/authenticator.mjs";
 
 test("the staff pilot requires a fresh, scoped grant throughout its lifecycle", {
@@ -14,13 +14,12 @@ test("the staff pilot requires a fresh, scoped grant throughout its lifecycle", 
   const name = configureTestDatabase();
   const { createApp } = await import("../src/app.js");
   const { env } = await import("../src/config/env.js");
-  const { connectDatabase } = await import("../src/config/database.js");
   const { StaffGrant } = await import("../src/models/staff-grant.js");
   const { University } = await import("../src/models/university.js");
   const { AuditEvent } = await import("../src/models/audit-event.js");
   const { Claim } = await import("../src/models/claim.js");
   const { User } = await import("../src/models/user.js");
-  const db = await connectDatabase();
+  const db = await connectTestDatabase();
   assert.equal(db.name, name);
   t.after(async () => {
     if (db.name === name) await db.dropDatabase();

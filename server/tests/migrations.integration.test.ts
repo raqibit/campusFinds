@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { configureTestDatabase } from "./support/test-database.js";
+import { configureTestDatabase, connectTestDatabase } from "./support/test-database.js";
 
 test("migrations retry incomplete work, preserve records, and stamp a version once", {
   skip: process.env.RUN_API_INTEGRATION_TESTS !== "1",
 }, async () => {
   const name = configureTestDatabase();
   const { default: mongoose, Types } = await import("mongoose");
-  const { connectDatabase } = await import("../src/config/database.js");
   const { bindCampusDatabase } = await import("../src/config/campus.js");
   const { pendingMigrations, runMigrations, verifyMigrations } = await import("../src/migrations/runner.js");
-  const { db } = await connectDatabase({ autoIndex: false });
+  const { db } = await connectTestDatabase({ autoIndex: false });
   assert.ok(db && db.databaseName === name);
   try {
     await bindCampusDatabase();

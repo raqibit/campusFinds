@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import test from "node:test";
-import { configureTestDatabase } from "./support/test-database.js";
+import { configureTestDatabase, connectTestDatabase } from "./support/test-database.js";
 
 test("email verification and cookie sessions remain consistent across retries", {
   skip: process.env.RUN_API_INTEGRATION_TESTS !== "1",
@@ -9,14 +9,13 @@ test("email verification and cookie sessions remain consistent across retries", 
   const databaseName = configureTestDatabase();
   const { createApp } = await import("../src/app.js");
   const { env } = await import("../src/config/env.js");
-  const { connectDatabase } = await import("../src/config/database.js");
   const { EmailVerification } = await import("../src/models/email-verification.js");
   const { PushDevice } = await import("../src/models/push-device.js");
   const { University } = await import("../src/models/university.js");
   const { UserSession } = await import("../src/models/user-session.js");
   const { default: mongoose } = await import("mongoose");
   const { default: nodemailer } = await import("nodemailer");
-  const db = await connectDatabase();
+  const db = await connectTestDatabase();
   assert.equal(db.name, databaseName);
   t.after(async () => {
     await db.dropDatabase();

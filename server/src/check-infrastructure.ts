@@ -22,9 +22,7 @@ async function checkDatabase() {
   try {
     await connection.asPromise();
     await connection.db!.command({ ping: 1 });
-    const host = connection.getClient().options.srvHost ?? connection.host ?? "";
-    const kind = /\.mongodb\.net$/i.test(host) ? "Atlas" : /^(?:127\.0\.0\.1|localhost|\[?::1\]?)$/.test(host) ? "local MongoDB" : "remote MongoDB";
-    console.log(`Database connected (${kind}).`);
+    console.log("MongoDB Atlas connection verified.");
     if (values.reports) console.log(JSON.stringify({ event: "report_visibility", ...await inspectReportVisibility(connection.db!) }));
   } finally {
     await connection.close();

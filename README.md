@@ -42,15 +42,17 @@ For a release, see [deployment](docs/DEPLOYMENT.md), the [environment reference]
 
 ## Architecture
 
+The Express API uses resource routes, named controllers, shared services, Mongoose models and central error middleware. See [the request flow](docs/ARCHITECTURE.md#api-request-flow).
+
 ```mermaid
 flowchart LR
   A[React TypeScript client] -->|HTTPS / secure session| B[Express TypeScript API]
-  B --> C[(MongoDB)]
+  B --> C[(MongoDB Atlas)]
   B --> D[Matching queue and worker]
   D --> C
   D -. optional text embeddings .-> E[Embedding provider]
   D -. optional image vectors .-> F[Image embedding provider]
-  B --> G[(Private S3-compatible storage)]
+  B --> G[(Private Supabase Storage)]
   B --> H[Notifications and case chat]
 ```
 
@@ -106,8 +108,6 @@ Use Node.js 22 and install the locked dependencies with `npm ci`. Copy `.env.exa
 The application uses a named MongoDB Atlas database and a private Supabase Storage bucket. Give development its own database user, database and storage credentials. Never point a development API at production. Set the server variables in [the environment reference](docs/ENVIRONMENT.md), including `MONGODB_URI`, `JWT_SECRET` and the Supabase S3 settings.
 
 On a new, isolated development database run `npm run db:migrate`, then `npm run db:migrate -- --check`. This provisions the campus without a default administrator or fictional reports. Run `npm run dev` to start the API and website. The launcher leaves database selection to Express. Use `npm run dev:web` if an API already exists. A web-only demo is available through explicit `NEXT_PUBLIC_DEMO_MODE=true` in development.
-
-Local MongoDB and MinIO are reserved for isolated tests. The seed commands accept only an explicit test environment with an isolated loopback database named `campusfind_test_*`. Existing local volumes are preserved. Changing the connection string does not transfer old reports or photos.
 
 See [the admin and staff plan](docs/ADMIN_PLAN.md) for proposed roles, invitation flows and the account review process.
 
@@ -192,33 +192,7 @@ npm test
 GitHub Actions runs the same verification sequence for pushes to `main` and pull
 requests after the workspace is connected to a GitHub repository.
 
-The default automated suite verifies local text and embedding similarity and weighted match scoring. The opt-in API integration suite covers session revocation, role checks, privacy boundaries, account preferences, claim review, notifications and two-party handover against a disposable MongoDB database.
-
-Start the local services first:
-
-```powershell
-docker compose --profile test up -d mongo minio
-```
-
-Run the integration suite against a separate database. The test does not call OpenAI, SMTP, OAuth providers or object storage, so those services do not need production credentials:
-
-```powershell
-$env:NODE_ENV = "test"
-$env:MONGODB_URI = "mongodb://127.0.0.1:27017"
-$env:JWT_SECRET = "local-integration-secret-change-me-32-characters"
-$env:RUN_API_INTEGRATION_TESTS = "1"
-npm run server:test:integration
-```
-
-The suite generates a temporary database on loopback MongoDB and cleans up that generated database. External AI calls are disabled in test mode. See [testing](docs/TESTING.md) for the proxy and browser matrix.
-
-For a test-only object-storage smoke test, start the test API with an isolated MinIO
-bucket and disposable accounts. Set `CAMPUSFIND_API_URL` to the API URL ending
-in `/api` and set `CAMPUSFIND_CLAIMANT_TOKEN`, `CAMPUSFIND_ADMIN_TOKEN`
-and `CAMPUSFIND_MATCH_ID` to the test-account bearer tokens and an unclaimed
-match owned by the claimant. Run `node scripts/minio-storage-smoke-test.mjs`.
-The script creates a test claim and checks that its evidence downloads only
-through an authorised review link.
+Run the automated suites described in [testing](docs/TESTING.md). GitHub Actions provisions isolated test data. Media tests exercise the application S3 client against a disposable test endpoint. The tests cover authentication, session revocation, permissions, privacy, reports, claim evidence, notifications and two-party handover.
 
 For a manual smoke test, open a fresh shell so the test variables cannot override development settings. Follow the development setup above with a separate Atlas database and private Supabase project. Use test accounts and a mail capture service.
 

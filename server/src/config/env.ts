@@ -25,7 +25,7 @@ const schema = z.object({
   PORT: z.coerce.number().int().positive().default(5000),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
-  MONGODB_URI: z.string().trim().min(1),
+  MONGODB_URI: z.string().trim(),
   JWT_SECRET: z.string().min(32),
   CLIENT_ORIGIN: z.string().default("http://localhost:5173,http://localhost:3000,http://127.0.0.1:3000"),
   LOCAL_AI_URL: z.string().url().optional().or(z.literal("")),
@@ -36,7 +36,7 @@ const schema = z.object({
   OPENAI_API_KEY: z.string().optional(),
   OPENAI_EMBEDDING_MODEL: z.string().default("text-embedding-3-small"),
   API_PUBLIC_URL: z.string().url().default("http://localhost:5000"),
-  UPLOAD_STORAGE: z.enum(["s3", "local-mongo"]).default("s3"),
+  UPLOAD_STORAGE: z.literal("s3").default("s3"),
   S3_ENDPOINT: z.string().url().optional().or(z.literal("")),
   S3_PUBLIC_ENDPOINT: z.string().url().optional().or(z.literal("")),
   S3_REGION: z.string().default("us-east-1"),
@@ -109,9 +109,6 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env) {
       if (!isAtlasDatabase(config.MONGODB_URI, config.NODE_ENV === "development")) {
         context.addIssue({ code: "custom", path: ["MONGODB_URI"], message: "Use the TLS connection string for MongoDB Atlas. Include the isolated database name in development." });
       }
-      if (config.UPLOAD_STORAGE !== "s3") {
-        context.addIssue({ code: "custom", path: ["UPLOAD_STORAGE"], message: "Use private Supabase S3 storage." });
-      }
       if (!source.S3_BUCKET?.trim()) {
         context.addIssue({ code: "custom", path: ["S3_BUCKET"], message: "Choose the private Supabase bucket." });
       }
@@ -154,7 +151,8 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env) {
     }
   }).safeParse({
     ...source,
-    MONGODB_URI: source.MONGODB_URI ?? (source.NODE_ENV === "test" ? "mongodb://127.0.0.1:27017" : undefined),
+    // Test fixtures own their connection. A test process must never inherit an application database.
+    MONGODB_URI: source.NODE_ENV === "test" ? "" : source.MONGODB_URI,
     API_PUBLIC_URL: source.API_PUBLIC_URL?.trim() || source.RENDER_EXTERNAL_URL?.trim() || undefined,
   });
   if (!result.success) {

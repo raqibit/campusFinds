@@ -33,7 +33,7 @@ Use the Vercel environment scope for each frontend deployment. Every `NEXT_PUBLI
 | `AUTH_COOKIE_SAME_SITE` | Cookie policy. Production cookies are Secure and HttpOnly. | `lax` | `none` for the current cross-site setup. Test `lax` if moving to same-origin. | Preserve direct mode. Restart if switching architecture. |
 | `TRUST_PROXY_HOPS` | Number of trusted ingress hops for Express IP limits | `0` | Validate the ingress chain for the selected deployment first. | Review before changing. Restart on change. |
 | `MONGODB_URI` | Required server-only database credential | Isolated named Atlas development database | Existing TLS Atlas URI with appropriate database permissions. | Preserve existing value. Restart after rotation. |
-| `JWT_SECRET` | Required server-only access, OTP and upload ticket signing key | Generated key of at least 32 characters | Existing key of at least 64 characters. | Preserve. Rotation affects active sessions and outstanding codes. |
+| `JWT_SECRET` | Required server-only key for sessions and verification codes | Generated key of at least 32 characters | Existing key of at least 64 characters. | Preserve. Rotation affects active sessions and outstanding codes. |
 | `CAMPUS_STAFF_EMAILS` | Optional private list of approved institutional addresses | Empty | Use exact addresses for approved ordinary staff. Role provisioning is separate. | Optional. Restart on change. |
 | `FEATURE_STAFF_ACCESS` | Optional Render-only switch for the owner workspace and managed grants | `false` | Leave off until isolated staff acceptance testing passes. | New, optional. Restart the API when changing it. |
 | `FEATURE_STUDENT_REVIEW` | Optional Render-only switch for exact student lookup, temporary restrictions and appeals | `false` | Requires `FEATURE_STAFF_ACCESS=true` and its owner and MFA settings. Keep disabled until policy and pilot approval. | New, optional. Restart the API when changing it. Review active cases before disabling. |
@@ -43,14 +43,13 @@ Use the Vercel environment scope for each frontend deployment. Every `NEXT_PUBLI
 | `FEATURE_BELONGINGS` | Server-controlled private belongings registry for verified students | `false` | Enable during a controlled pilot after applying the schema and testing private uploads. | Optional. Restart on change. |
 | `FEATURE_RECOVERY_TAGS` | Server-controlled QR tag creation and finder notices | `false` | Requires belongings and device tests of printed labels. | Optional. Restart on change. |
 | `CHAT_RETENTION_DAYS` | Optional TTL for case messages covered by retention at completion | Omit | Set only after policy approval. Setting range is 1–3650 days. | Optional. Restart on change. |
-| `SEED_ADMIN_PASSWORD` | Isolated test fixture credential | Omit during development | Omit from hosting environments. | Test only. |
 | `RUN_API_INTEGRATION_TESTS` | Test runner opt-in | `1` in an isolated test shell | Omit. | CI and local tests only. |
 
 ## Render integrations
 
 | Variable | Purpose and visibility | Development value | Production requirement | Action and redeploy |
 | --- | --- | --- | --- | --- |
-| `UPLOAD_STORAGE` | Required private media backend | Private Supabase storage via S3 | `s3` | Configured. |
+| `UPLOAD_STORAGE` | Private media backend, fixed to Supabase S3 | Private Supabase storage via S3 | `s3` | Configured. |
 | `S3_BUCKET` | Private bucket name | Separate private development bucket | `campusfind-media` | Configured. |
 | `S3_REGION` | S3 signing region | Supabase project region | `us-west-2` with the existing Supabase endpoint. | Configured. |
 | `S3_ENDPOINT` | S3-compatible API endpoint | Development Supabase S3 endpoint | Copy the HTTPS S3 endpoint ending in `/storage/v1/s3` from Supabase. Omit the bucket name and query. | Verify the endpoint and both S3 credentials in Render. Restart on change. |
@@ -91,6 +90,6 @@ The API loads development values in this order, with the first value taking prec
 
 Use a [MongoDB Atlas connection string](https://www.mongodb.com/docs/atlas/driver-connection/) with TLS and an explicit development database name such as `campusfind_dev`. A development user must only have access to that database. Copy the [Supabase S3 endpoint and credentials](https://supabase.com/docs/guides/storage/s3/authentication) from an isolated development project. Never reuse the production service key in test infrastructure. The normal API accepts Atlas hosts under `mongodb.net` and HTTPS S3 endpoints under `supabase.co` ending in `/storage/v1/s3`. Verify provider hostnames before rollout if using a custom domain.
 
-Docker's `test` profile is separate. Optional `TEST_MINIO_USER` and `TEST_MINIO_PASSWORD` configure the local test service only. The app never creates a production bucket. Keep the bucket private. No account credentials, reports, photos or volumes are moved or removed by switching endpoints.
+Create the private bucket in Supabase before starting the API. CampusFind never creates a bucket, changes its visibility or transfers existing data automatically.
 
-Before switching an existing development dataset, inventory its reports and object keys, retain a backup and agree on a migration separately. Do not seed or restore development data into the production campus.
+Before switching an existing development dataset, inventory its reports and object keys, retain a backup and agree on a migration separately. Keep development data separate from the production campus.

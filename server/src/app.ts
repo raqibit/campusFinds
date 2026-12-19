@@ -6,7 +6,7 @@ import helmet from "helmet";
 import morgan from "morgan";
 import { rateLimit } from "express-rate-limit";
 import { env } from "./config/env.js";
-import { errorHandler, notFound } from "./lib/errors.js";
+import { errorHandler, notFound } from "./middleware/error-handler.js";
 import adminRoutes from "./routes/admin.js";
 import staffRoutes from "./routes/staff.js";
 import authRoutes from "./routes/auth.js";

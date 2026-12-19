@@ -1,13 +1,8 @@
 import { createHash } from "node:crypto";
-import { pathToFileURL } from "node:url";
-import mongoose, { Types } from "mongoose";
-import { bindCampusDatabase, ensureCampus } from "./config/campus.js";
-import { connectDatabase } from "./config/database.js";
-import { env } from "./config/env.js";
-import { Report } from "./models/report.js";
-import { University } from "./models/university.js";
-import { User } from "./models/user.js";
-import { assertSeedAllowed } from "./services/seed-guard.js";
+import { Types } from "mongoose";
+import { Report } from "../../src/models/report.js";
+import { User } from "../../src/models/user.js";
+import { assertTestDatabase } from "./test-database.js";
 
 const samples = [
   { id: "wallet", type: "found", title: "Black leather wallet", category: "Wallet", landmark: "Kenneth Dike Library", hoursAgo: 3,
@@ -29,6 +24,7 @@ const samples = [
 ] as const;
 
 export async function seedSampleReports(university: Types.ObjectId, now = new Date()) {
+  assertTestDatabase(process.env.NODE_ENV, User.db.name);
   const sampleId = (name: string) => new Types.ObjectId(
     createHash("sha256").update(`campusfind-sample-v1:${university}:${name}`).digest().subarray(0, 12),
   );
@@ -66,28 +62,4 @@ export async function seedSampleReports(university: Types.ObjectId, now = new Da
     } };
   }));
   return { total: samples.length, inserted: result.upsertedCount };
-}
-
-async function main() {
-  assertSeedAllowed(process.env.NODE_ENV, env.MONGODB_URI);
-  if (env.CAMPUS_SHORT_NAME !== "UI") throw new Error("These sample reports use University of Ibadan landmarks.");
-
-  try {
-    await connectDatabase();
-    await bindCampusDatabase();
-    await ensureCampus();
-    const workspace = await University.findOne({ shortName: "UI", active: true }).select("_id").lean();
-    if (!workspace) throw new Error("The University of Ibadan workspace is inactive.");
-    const { total, inserted } = await seedSampleReports(workspace._id);
-    console.log(`CampusFind sample reports available: ${total}. Added: ${inserted}.`);
-  } finally {
-    await mongoose.disconnect();
-  }
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch((error: unknown) => {
-    console.error("Could not add sample reports.", error instanceof mongoose.mongo.MongoError ? error.name : error);
-    process.exitCode = 1;
-  });
 }

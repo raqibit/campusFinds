@@ -1,25 +1,4 @@
 services:
-  mongo:
-    profiles: ["test"]
-    image: mongo:8
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:27017:27017"
-    volumes:
-      - campusfind_mongo:/data/db
-  minio:
-    profiles: ["test"]
-    image: minio/minio:latest
-    restart: unless-stopped
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${TEST_MINIO_USER:-campusfind}
-      MINIO_ROOT_PASSWORD: ${TEST_MINIO_PASSWORD:-change-this-local-minio-secret}
-    ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9001:9001"
-    volumes:
-      - campusfind_objects:/data
   local-ai:
     profiles: ["ai"]
     build: ./worker
@@ -40,6 +19,4 @@ services:
       - "127.0.0.1:8025:8025"
 
 volumes:
-  campusfind_mongo:
-  campusfind_objects:
   campusfind_models:

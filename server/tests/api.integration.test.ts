@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { configureTestDatabase } from "./support/test-database.js";
+import { startTestStorage } from "./support/s3-fixture.js";
+import { configureTestDatabase, connectTestDatabase } from "./support/test-database.js";
 
 if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
   test("API integration suite (set RUN_API_INTEGRATION_TESTS=1 to run)", { skip: "integration tests are opt-in" }, () => {});
 } else {
   const databaseName = configureTestDatabase();
+  const storage = await startTestStorage();
+  test.after(storage.close);
   const { createApp } = await import("../src/app.js");
-  const { connectDatabase } = await import("../src/config/database.js");
   const { env } = await import("../src/config/env.js");
   const { ChatMessage } = await import("../src/models/chat-message.js");
   const { CampusFollow } = await import("../src/models/campus-follow.js");
@@ -137,7 +139,7 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
   }
 
   test.before(async () => {
-    await connectDatabase();
+    await connectTestDatabase();
     assert.equal(mongoose.connection.db?.databaseName, databaseName);
     await Report.init();
     const started = await startServer(createApp());
@@ -154,8 +156,8 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
   test("runs the authenticated recovery workflow end to end", async (context) => {
     const fixture = await createFixture();
     await context.test("upload a lost-item photo, publish once and open its normalised image", async t => {
-      const previous = { UPLOAD_STORAGE: env.UPLOAD_STORAGE, API_PUBLIC_URL: env.API_PUBLIC_URL };
-      Object.assign(env, { UPLOAD_STORAGE: "local-mongo", API_PUBLIC_URL: baseUrl });
+      const previous = { API_PUBLIC_URL: env.API_PUBLIC_URL };
+      Object.assign(env, { API_PUBLIC_URL: baseUrl });
       try {
         const { default: sharp } = await import("sharp");
         const png = await sharp({ create: { width: 12, height: 8, channels: 3, background: "navy" } }).png().toBuffer();
@@ -165,13 +167,11 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
         const { S3Client } = await import("@aws-sdk/client-s3");
         const unavailable = t.mock.method(S3Client.prototype, "send", async () => { throw Object.assign(new Error(), { name: "CredentialsProviderError" }); });
         try {
-          env.UPLOAD_STORAGE = "s3";
           const failed = await fetch(baseUrl + "/api/uploads", { method: "POST", headers: auth(fixture.owner), body: form });
           assert.equal(failed.status, 503);
           assert.equal((await failed.json()).error.code, "UPLOAD_STORAGE_UNAVAILABLE");
         } finally {
           unavailable.mock.restore();
-          env.UPLOAD_STORAGE = "local-mongo";
         }
         const upload = await fetch(baseUrl + "/api/uploads", { method: "POST", headers: auth(fixture.owner), body: form });
         assert.equal(upload.status, 201);
@@ -209,9 +209,9 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
         assert.equal(image.headers.get("content-type"), "image/jpeg");
         assert.equal(image.headers.get("content-disposition"), "inline");
         assert.equal((await sharp(Buffer.from(await image.arrayBuffer())).metadata()).width, 12);
-        assert.equal((await request("/api/uploads/local")).response.status, 403);
-        const { localUploadUrl } = await import("../src/services/local-uploads.js");
-        assert.equal((await fetch(localUploadUrl(photo.key, "inline", -1))).status, 403);
+        assert.ok(image.url.startsWith(storage.base));
+        assert.equal((await fetch(storage.base + photo.key)).status, 403);
+        assert.equal(new URL(image.url).searchParams.get("X-Amz-Expires"), "300");
         const path = "/api/reports/" + report._id;
         await Report.updateOne({ _id: report._id }, { imageUrls: [report.imageUrls[0].replace(baseUrl, "https://previous.example.invalid")] });
         const relocated = (await request(path)).body!.data as { imageUrls: string[]; imageKeys?: string[] };
@@ -242,7 +242,10 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
         const { createMatchSuggestions } = await import("../src/services/matching.js");
         assert.deepEqual(await createMatchSuggestions(report._id, 0, 0), []);
         assert.ok((await request("/api/reports/" + report._id, { method: "DELETE", headers: auth(fixture.owner) })).response.ok);
-        assert.equal((await fetch(image.url)).status, 404);
+        assert.equal((await fetch(photo.publicUrl, { redirect: "manual" })).status, 404);
+        storage.setClockOffset(301);
+        try { assert.equal((await fetch(image.url)).status, 403); }
+        finally { storage.setClockOffset(0); }
         assert.equal((await ownerAction("/permanent", "DELETE")).response.status, 204);
         assert.equal((await ownerAction("/restore", "POST")).response.status, 404);
       } finally {
@@ -360,9 +363,9 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     });
     assert.equal(claim.response.status, 201);
     const claimId = String((claim.body?.data as Record<string, unknown>).id);
-    await context.test("local claim evidence stays private and downloads only through a reviewer link", async () => {
-      const previous = { UPLOAD_STORAGE: env.UPLOAD_STORAGE, API_PUBLIC_URL: env.API_PUBLIC_URL };
-      Object.assign(env, { UPLOAD_STORAGE: "local-mongo", API_PUBLIC_URL: baseUrl });
+    await context.test("claim evidence stays private and downloads only through a reviewer link", async () => {
+      const previous = { API_PUBLIC_URL: env.API_PUBLIC_URL };
+      Object.assign(env, { API_PUBLIC_URL: baseUrl });
       try {
         const bytes = "%PDF-1.4\nSynthetic proof fixture\n%%EOF\n";
         const form = new FormData();
@@ -934,7 +937,7 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
   });
 
   test("sample reports seed once, appear under the right browse filters and stay out of matching", async () => {
-    const { seedSampleReports } = await import("../src/seed-reports.js");
+    const { seedSampleReports } = await import("./support/sample-reports.js");
     const { createMatchSuggestions } = await import("../src/services/matching.js");
     const campus = await University.findOne({ shortName: "UI" }).select("_id").lean();
     assert.ok(campus);
@@ -974,8 +977,8 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     const { startMatchingWorker } = await import("../src/services/matching-queue.js");
     const { startCampusNotices } = await import("../src/services/campus-notices.js");
     const { setTimeout: delay } = await import("node:timers/promises");
-    const previous = { OPENAI_API_KEY: env.OPENAI_API_KEY, LOCAL_AI_URL: env.LOCAL_AI_URL, IMAGE_EMBEDDING_API_URL: env.IMAGE_EMBEDDING_API_URL, UPLOAD_STORAGE: env.UPLOAD_STORAGE };
-    Object.assign(env, { OPENAI_API_KEY: "", LOCAL_AI_URL: "", IMAGE_EMBEDDING_API_URL: "", UPLOAD_STORAGE: "local-mongo" });
+    const previous = { OPENAI_API_KEY: env.OPENAI_API_KEY, LOCAL_AI_URL: env.LOCAL_AI_URL, IMAGE_EMBEDDING_API_URL: env.IMAGE_EMBEDDING_API_URL };
+    Object.assign(env, { OPENAI_API_KEY: "", LOCAL_AI_URL: "", IMAGE_EMBEDDING_API_URL: "" });
     const stopMatching = startMatchingWorker(), stopNotices = startCampusNotices();
     async function waitFor(check: () => Promise<boolean>) {
       const deadline = Date.now() + 30000;
@@ -1072,9 +1075,9 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     await once(adapter, "listening");
     const addr = adapter.address();
     assert.ok(addr && typeof addr === "object");
-    const previous = { LOCAL_AI_URL: env.LOCAL_AI_URL, LOCAL_AI_MODE: env.LOCAL_AI_MODE, UPLOAD_STORAGE: env.UPLOAD_STORAGE,
+    const previous = { LOCAL_AI_URL: env.LOCAL_AI_URL, LOCAL_AI_MODE: env.LOCAL_AI_MODE,
       OPENAI_API_KEY: env.OPENAI_API_KEY, IMAGE_EMBEDDING_API_URL: env.IMAGE_EMBEDDING_API_URL, MATCH_ALERT_THRESHOLD: env.MATCH_ALERT_THRESHOLD, MATCH_SCORING_VERSION: env.MATCH_SCORING_VERSION };
-    Object.assign(env, { LOCAL_AI_URL: "http://127.0.0.1:" + addr.port, LOCAL_AI_MODE: "shadow", UPLOAD_STORAGE: "local-mongo", MATCH_ALERT_THRESHOLD: 95, MATCH_SCORING_VERSION: "baseline-v1", OPENAI_API_KEY: "", IMAGE_EMBEDDING_API_URL: "" });
+    Object.assign(env, { LOCAL_AI_URL: "http://127.0.0.1:" + addr.port, LOCAL_AI_MODE: "shadow", MATCH_ALERT_THRESHOLD: 95, MATCH_SCORING_VERSION: "baseline-v1", OPENAI_API_KEY: "", IMAGE_EMBEDDING_API_URL: "" });
     const stop = startMatchingWorker();
     async function processed(id: string) {
       const deadline = Date.now() + 30000;
@@ -1124,8 +1127,8 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     const { default: sharp } = await import("sharp");
     const fixture = await createFixture();
     const api = "/api/statuses";
-    const previous = { UPLOAD_STORAGE: env.UPLOAD_STORAGE, API_PUBLIC_URL: env.API_PUBLIC_URL };
-    Object.assign(env, { UPLOAD_STORAGE: "local-mongo", API_PUBLIC_URL: baseUrl });
+    const previous = { API_PUBLIC_URL: env.API_PUBLIC_URL };
+    Object.assign(env, { API_PUBLIC_URL: baseUrl });
     const send = (path: string, method: string, who: Session, input?: object) => request(path, {
       method, headers: auth(who), ...(input && { body: JSON.stringify(input) }),
     });
@@ -1203,7 +1206,12 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
         action: "hide", reviewNote: "The photo displays private information.",
       })).response.status, 200);
       assert.equal((await send(photoPath, "GET", fixture.admin)).response.status, 404);
-      assert.equal((await fetch(signedUrl)).status, 404);
+      const hidden = await fetch(baseUrl + photoPath + "/photo", { headers: auth(fixture.finder), redirect: "manual" });
+      assert.equal(hidden.status, 404);
+      assert.ok(Number(new URL(signedUrl).searchParams.get("X-Amz-Expires")) <= 60);
+      storage.setClockOffset(61);
+      try { assert.equal((await fetch(signedUrl)).status, 403); }
+      finally { storage.setClockOffset(0); }
       assert.equal((await send(photoPath, "DELETE", fixture.owner)).response.status, 204);
     } finally {
       Object.assign(env, previous);
@@ -1614,7 +1622,7 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
       const photo = await request(belongs + "/" + id + "/file?kind=photo", { headers: auth(owner) });
       assert.equal(photo.response.status, 200);
       const location = photo.body?.data && "url" in photo.body.data ? String(photo.body.data.url) : "";
-      assert.ok(location.startsWith(baseUrl + "/api/uploads/local"));
+      assert.ok(location.startsWith(storage.base));
       assert.equal((await fetch(location)).status, 200);
       assert.equal((await request(belongs + "/" + id + "/file?kind=photo", { headers: auth(outsider) })).response.status, 404);
       assert.deepEqual((await request(belongs, { headers: auth(outsider) })).body?.data, []);

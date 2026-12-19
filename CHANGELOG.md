@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Standardised API storage on MongoDB Atlas and private Supabase S3. Extracted resource controllers, error handling, media processing and email code services. Sample reports now live exclusively in test fixtures and the explicit web demo.
+
 - Browse cards and map results display available photos or category illustrations regardless of older device preferences. Lazy loading and upload compression remain enabled.
 - Added API startup timings, an owner-only report visibility check, and a separately controlled student review pilot with time limits, appeals and session revocation.
 
