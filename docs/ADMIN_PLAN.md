@@ -1,6 +1,14 @@
 # CampusFind administration and account settings
 
-**Proposed design for review.** The changes to staff access, MFA and account actions below are proposals. They grant no permissions. The initial release is for the University of Ibadan.
+**Pilot implemented, off by default.** The owner workspace at `/admin` includes an overview, operational queue counts, access history, invitation and role management, session locking and authenticator verification. See [the operating procedure](OPERATIONS.md#staff-pilot). The roadmap below retains proposed extensions for review. No owner or staff accounts are created during deployment.
+
+### Pilot boundaries
+
+- A protected API setting identifies one verified account. The owner confirms their password and mailbox, enrols an authenticator and stores recovery codes. No new command or public owner registration is needed.
+- Only the owner can invite an allowlisted institutional address. Invitees register with the existing school email flow, their own password and a real staff number. The invitation contains a single-use code and a clean workspace link. There is no token in the URL.
+- Security officers and administrators use the existing Review centre after a second verification step. Assignments apply campus-wide for 30, 90, 180 or 365 days. Desk-specific grants and additional moderator roles remain design proposals.
+- The pilot uses the current account deletion request flow. It adds protection for the owner and active managed staff. It grants no new power to initiate deletion, suspend students or browse private conversations.
+- Operations shows the current matching queues, failed invitations, flags, pending deletion requests and last successful read. Broader provider monitoring, student MFA and general email preferences remain future work.
 
 ## What exists today
 
@@ -8,9 +16,9 @@ The Profile menu opens the Review centre for admin and security roles. It alread
 
 Staff membership and administrative access are separate. An address in `CAMPUS_STAFF_EMAILS` establishes eligibility for ordinary staff registration. It does not appoint an administrator. The current user model includes student, finder, security and admin roles. Keep existing accounts and memberships compatible.
 
-Account settings already support password changes, reset, email verification, code resend, logout and deletion requests. Push preferences and sounds exist. The current mail service sends verification and reset codes. It does not provide a general email preference centre or staff MFA.
+Account settings already support password changes, reset, email verification, code resend, logout and deletion requests. Push preferences and sounds exist. The mail service also sends staff activation codes when the pilot is enabled.
 
-## First screen for the project owner
+## Target design for the project owner
 
 Open **Profile → Review centre → Overview**. Use a dedicated `/admin` address for a full-width workspace that reuses the same components, session and Express API. A staff member can bookmark a permitted case or queue. Return sign-ins only to validated internal destinations.
 

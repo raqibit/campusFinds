@@ -8,6 +8,7 @@ import { rateLimit } from "express-rate-limit";
 import { env } from "./config/env.js";
 import { errorHandler, notFound } from "./lib/errors.js";
 import adminRoutes from "./routes/admin.js";
+import staffRoutes from "./routes/staff.js";
 import authRoutes from "./routes/auth.js";
 import claimRoutes from "./routes/claims.js";
 import chatRoutes from "./routes/chats.js";
@@ -126,6 +127,7 @@ export function createApp({ started = () => true }: { started?: () => boolean } 
   app.use("/api/handovers", handoverRoutes);
   app.use("/api/pickups", pickupRoutes);
   app.use("/api/admin", adminRoutes);
+  if (env.FEATURE_STAFF_ACCESS) app.use("/api/staff", staffRoutes);
   app.use(notFound);
   app.use(errorHandler);
 

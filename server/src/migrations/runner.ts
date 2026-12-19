@@ -4,6 +4,7 @@ import type { mongo } from "mongoose";
 import { applyRecoveryBaseline, baselineModels } from "./recovery-baseline.js";
 import { Belonging } from "../models/belonging.js";
 import { Report } from "../models/report.js";
+import { StaffGrant } from "../models/staff-grant.js";
 
 const migrations = [
   { id: "001-recovery-baseline", apply: applyRecoveryBaseline },
@@ -12,6 +13,10 @@ const migrations = [
     await Belonging.createIndexes();
     assertLease();
     await Report.createIndexes();
+  } },
+  { id: "003-staff-grants", apply: async (assertLease: () => void) => {
+    assertLease();
+    await StaffGrant.createIndexes();
   } },
 ];
 const leaseId = "lease";
@@ -116,7 +121,7 @@ export async function verifyMigrations(db: mongo.Db, campus: string) {
 
   const binding = await db.collection<{ _id: string; campus: string }>("campusbindings").findOne({ _id: "workspace" });
   const missingIndexes: string[] = [];
-  for (const model of [...baselineModels, Belonging]) {
+  for (const model of [...baselineModels, Belonging, StaffGrant]) {
     const declared = model.schema.indexes();
     if (!declared.length) continue;
     let indexes: mongo.IndexDescriptionInfo[];
