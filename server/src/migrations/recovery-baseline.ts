@@ -1,4 +1,4 @@
-import { ensureLocalCampus } from "../config/campus.js";
+import { ensureCampus } from "../config/campus.js";
 import { AuditEvent } from "../models/audit-event.js";
 import { CampusFollow } from "../models/campus-follow.js";
 import { CampusStatus, CampusStatusReaction } from "../models/campus-status.js";
@@ -33,7 +33,7 @@ export const baselineModels = [
 ];
 
 export async function applyRecoveryBaseline(assertLease: () => void) {
-  await ensureLocalCampus();
+  await ensureCampus();
   // Backfill ownership constraints for handovers that predate the found-report index.
   for await (const handover of Handover.find({
     $or: [{ foundReport: null }, { completedAt: null }],

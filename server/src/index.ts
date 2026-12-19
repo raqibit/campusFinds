@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import { createApp } from "./app.js";
-import { bindCampusDatabase, ensureLocalCampus } from "./config/campus.js";
+import { bindCampusDatabase } from "./config/campus.js";
 import { connectDatabase } from "./config/database.js";
 import { env } from "./config/env.js";
 import { runMigrations } from "./migrations/runner.js";
@@ -25,8 +25,6 @@ async function start() {
     if (!database.db) throw new Error("DATABASE_UNAVAILABLE");
     const applied = await runMigrations(database.db);
     if (applied.length) console.info(JSON.stringify({ event: "migrations_complete", applied }));
-  } else if (env.NODE_ENV === "development" && ["127.0.0.1", "localhost", "::1"].includes(database.host ?? "")) {
-    await ensureLocalCampus();
   }
   const stopMatchingWorker = startMatchingWorker();
   const stopCampusNotices = startCampusNotices();

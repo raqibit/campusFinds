@@ -204,6 +204,8 @@ export class ApiRequestError extends Error {
 }
 
 function availabilityError(phase: Readiness["phase"]) {
+  if (phase === "access") return new ApiRequestError("Access to the CampusFind service is restricted.", 403, "API_ACCESS_RESTRICTED");
+  if (phase === "configuration") return new ApiRequestError("The CampusFind service address needs checking.", 503, "API_CONFIGURATION");
   if (phase === "offline") return new ApiRequestError("You’re offline. Check your internet connection.", 0, "OFFLINE");
   if (phase === "database") return new ApiRequestError("CampusFind is waiting for its database connection.", 503, "DATABASE_UNAVAILABLE");
   return new ApiRequestError("CampusFind cannot be reached right now. Try reconnecting.", 503, "API_UNAVAILABLE");

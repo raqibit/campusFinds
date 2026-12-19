@@ -1,9 +1,9 @@
 import dotenv from "dotenv";
+import { isAtlasDatabase, isSupabaseStorage } from "./service-locations.js";
 import { z } from "zod";
 
 if (process.env.NODE_ENV !== "production" && process.env.NODE_ENV !== "test") {
-  dotenv.config({ quiet: true });
-  dotenv.config({ path: ".env.local", quiet: true });
+  dotenv.config({ path: [".env.development.local", ".env.local", ".env.development", ".env"], quiet: true });
 }
 
 const schema = z.object({
@@ -21,7 +21,7 @@ const schema = z.object({
   PORT: z.coerce.number().int().positive().default(5000),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
-  MONGODB_URI: z.string().min(1).default("mongodb://127.0.0.1:27017/campusfind"),
+  MONGODB_URI: z.string().trim().min(1),
   JWT_SECRET: z.string().min(32),
   CLIENT_ORIGIN: z.string().default("http://localhost:5173,http://localhost:3000,http://127.0.0.1:3000"),
   LOCAL_AI_URL: z.string().url().optional().or(z.literal("")),
@@ -47,7 +47,7 @@ const schema = z.object({
   SMTP_SECURE: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
   SMTP_USER: z.string().trim().optional(),
   SMTP_PASSWORD: z.string().optional(),
-  EMAIL_FROM: z.string().trim().email().optional(),
+  EMAIL_FROM: z.preprocess(value => value === "" ? undefined : value, z.string().trim().email().optional()),
   APPLE_CLIENT_ID: z.string().optional(),
   APPLE_TEAM_ID: z.string().optional(),
   APPLE_KEY_ID: z.string().optional(),
@@ -75,7 +75,7 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env) {
     })) {
       context.addIssue({ code: "custom", path: ["CLIENT_ORIGIN"], message: "CLIENT_ORIGIN must be a comma-separated list of exact HTTP origins." });
     }
-    if (Boolean(config.S3_ACCESS_KEY_ID) !== Boolean(config.S3_SECRET_ACCESS_KEY)) {
+    if (config.NODE_ENV === "test" && Boolean(config.S3_ACCESS_KEY_ID) !== Boolean(config.S3_SECRET_ACCESS_KEY)) {
       context.addIssue({ code: "custom", path: ["S3_ACCESS_KEY_ID"], message: "Set both S3 access credentials or use the host's default credential provider." });
     }
     const vapid = [config.VAPID_PUBLIC_KEY, config.VAPID_PRIVATE_KEY, config.VAPID_SUBJECT];
@@ -89,10 +89,28 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env) {
     if (appleSettings.some(Boolean) && appleSettings.some((value) => !value)) {
       context.addIssue({ code: "custom", path: ["APPLE_CLIENT_ID"], message: "Apple sign-in needs client ID, team ID, key ID and private key." });
     }
-    if (config.NODE_ENV === "production") {
-      if (config.UPLOAD_STORAGE !== "s3") {
-        context.addIssue({ code: "custom", path: ["UPLOAD_STORAGE"], message: "Production uploads require private S3 storage." });
+    if (config.NODE_ENV !== "test") {
+      if (!isAtlasDatabase(config.MONGODB_URI, config.NODE_ENV === "development")) {
+        context.addIssue({ code: "custom", path: ["MONGODB_URI"], message: "Use the TLS connection string for MongoDB Atlas. Include the isolated database name in development." });
       }
+      if (config.UPLOAD_STORAGE !== "s3") {
+        context.addIssue({ code: "custom", path: ["UPLOAD_STORAGE"], message: "Use private Supabase S3 storage." });
+      }
+      if (!source.S3_BUCKET?.trim()) {
+        context.addIssue({ code: "custom", path: ["S3_BUCKET"], message: "Choose the private Supabase bucket." });
+      }
+      for (const name of ["S3_ENDPOINT", "S3_PUBLIC_ENDPOINT"] as const) {
+        const value = config[name];
+        if (name === "S3_PUBLIC_ENDPOINT" && !value) continue;
+        if (!value || !isSupabaseStorage(value)) {
+          context.addIssue({ code: "custom", path: [name], message: "Use the HTTPS Supabase endpoint ending in /storage/v1/s3." });
+        }
+      }
+      if (!config.S3_ACCESS_KEY_ID || !config.S3_SECRET_ACCESS_KEY) {
+        context.addIssue({ code: "custom", path: ["S3_ACCESS_KEY_ID"], message: "Supabase requires an S3 key ID and secret." });
+      }
+    }
+    if (config.NODE_ENV === "production") {
       if (config.JWT_SECRET.length < 64) {
         context.addIssue({ code: "custom", path: ["JWT_SECRET"], message: "Production JWT_SECRET must contain at least 64 characters." });
       }
@@ -101,37 +119,6 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env) {
       }
       if (!config.SMTP_HOST || !config.EMAIL_FROM) {
         context.addIssue({ code: "custom", path: ["SMTP_HOST"], message: "Production email verification requires SMTP_HOST and EMAIL_FROM." });
-      }
-      if (!source.MONGODB_URI?.trim()) {
-        context.addIssue({ code: "custom", path: ["MONGODB_URI"], message: "Production requires an explicit MONGODB_URI." });
-      } else {
-        try {
-          const databaseUrl = new URL(config.MONGODB_URI);
-          const isLoopback = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(databaseUrl.hostname.toLowerCase());
-          if (!["mongodb:", "mongodb+srv:"].includes(databaseUrl.protocol) || isLoopback) {
-            context.addIssue({ code: "custom", path: ["MONGODB_URI"], message: "Production MONGODB_URI must point to a remote MongoDB deployment." });
-          } else if (databaseUrl.protocol === "mongodb:" && !["true", "1"].includes((databaseUrl.searchParams.get("tls") || databaseUrl.searchParams.get("ssl") || "").toLowerCase())) {
-            context.addIssue({ code: "custom", path: ["MONGODB_URI"], message: "Production mongodb:// connections must enable TLS." });
-          }
-        } catch {
-          context.addIssue({ code: "custom", path: ["MONGODB_URI"], message: "Production MONGODB_URI must be a valid MongoDB connection URI." });
-        }
-      }
-      if (!source.S3_BUCKET?.trim()) {
-        context.addIssue({ code: "custom", path: ["S3_BUCKET"], message: "Production requires an explicitly configured private S3 bucket." });
-      }
-      for (const name of ["S3_ENDPOINT", "S3_PUBLIC_ENDPOINT"] as const) {
-        const value = config[name];
-        if (!value) continue;
-        const endpoint = URL.canParse(value) ? new URL(value) : null;
-        if (endpoint?.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
-          context.addIssue({ code: "custom", path: [name], message: "Use an HTTPS S3 endpoint without credentials, query or fragment." });
-        } else if (endpoint.hostname.endsWith(".supabase.co") && endpoint.pathname.replace(/\/$/, "") !== "/storage/v1/s3") {
-          context.addIssue({ code: "custom", path: [name], message: "Use the Supabase S3 endpoint ending in /storage/v1/s3." });
-        }
-      }
-      if (config.S3_ENDPOINT && (!config.S3_ACCESS_KEY_ID || !config.S3_SECRET_ACCESS_KEY)) {
-        context.addIssue({ code: "custom", path: ["S3_ACCESS_KEY_ID"], message: "Custom production storage requires its access key and secret." });
       }
       if (config.SMTP_HOST?.toLowerCase() === "smtp-relay.brevo.com" && (!config.SMTP_USER || !config.SMTP_PASSWORD)) {
         context.addIssue({ code: "custom", path: ["SMTP_USER"], message: "Brevo requires SMTP authentication credentials." });
@@ -151,6 +138,7 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env) {
     }
   }).safeParse({
     ...source,
+    MONGODB_URI: source.MONGODB_URI ?? (source.NODE_ENV === "test" ? "mongodb://127.0.0.1:27017" : undefined),
     API_PUBLIC_URL: source.API_PUBLIC_URL?.trim() || source.RENDER_EXTERNAL_URL?.trim() || undefined,
   });
   if (!result.success) {

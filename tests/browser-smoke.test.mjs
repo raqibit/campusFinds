@@ -71,6 +71,7 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 3
   const engines = process.env.CAMPUSFIND_TEST_BROWSER ? [process.env.CAMPUSFIND_TEST_BROWSER] : profiles;
   assert.ok(engines.every(name => profiles.includes(name)), "Choose chromium, firefox or webkit.");
   let probes = 0;
+  let restricted = false;
   let reports = [];
   const backend = createServer((request, response) => {
     response.setHeader("Content-Type", "application/json");
@@ -79,6 +80,7 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 3
     response.setHeader("Access-Control-Allow-Credentials", "true");
     const path = new URL(request.url ?? "/", "http://fixture.invalid").pathname;
     if (path === "/ready") {
+      if (restricted) return response.writeHead(403).end();
       if (++probes === 1) {
         response.writeHead(503);
         return response.end(JSON.stringify({ status: "not_ready", reason: "starting", service: "campusfind-api" }));
@@ -135,9 +137,16 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 3
         const form = web + "/?post=found";
         const item = page.getByLabel("Item name", { exact: true });
         try {
+          restricted = true;
           await page.goto(form, { waitUntil: "domcontentloaded" });
           await page.getByRole("heading", { name: "Found report" }).waitFor({ timeout: 60_000 });
+          await page.getByText("Service access restricted", { exact: true }).waitFor();
+          assert.equal(await page.getByText("CampusFind is starting…", { exact: true }).count(), 0);
           await item.fill("Green pencil case");
+          restricted = false;
+          await page.getByRole("button", { name: "Check connection now" }).click();
+          await page.getByText("Connection restored", { exact: true }).waitFor();
+          assert.equal(await item.inputValue(), "Green pencil case");
           await page.goto(form, { waitUntil: "domcontentloaded" });
           assert.equal(await item.inputValue(), "Green pencil case");
           reports = [charger, wallet];
@@ -147,6 +156,7 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 3
           throw issue;
         }
       } finally {
+        restricted = false;
         await browser.close();
       }
     });

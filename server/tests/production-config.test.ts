@@ -19,6 +19,8 @@ const productionConfig: NodeJS.ProcessEnv = {
   CLIENT_ORIGIN: "https://campusfind.example.edu.ng",
   API_PUBLIC_URL: "https://api.campusfind.example.edu.ng",
   S3_BUCKET: "campusfind-private-prod",
+  S3_ENDPOINT: "https://fixture.storage.supabase.co/storage/v1/s3",
+  S3_ACCESS_KEY_ID: "fixture-access", S3_SECRET_ACCESS_KEY: "fixture-secret",
   SMTP_HOST: "smtp.example.edu.ng",
   EMAIL_FROM: "no-reply@campusfind.example.edu.ng",
 };
@@ -41,6 +43,8 @@ test("production rejects loopback and non-TLS MongoDB URIs", () => {
 });
 
 test("production rejects incomplete mail credentials and cleartext custom object-storage endpoints", () => {
+  assert.equal(parseEnv({ ...productionConfig, NODE_ENV: "development", SMTP_HOST: "", EMAIL_FROM: "" }).EMAIL_FROM, undefined);
+  assert.throws(() => parseEnv({ ...productionConfig, EMAIL_FROM: "" }), /EMAIL_FROM/);
   assert.throws(() => parseEnv({ ...productionConfig, SMTP_USER: "mailer" }));
   assert.throws(() => parseEnv({ ...productionConfig, S3_ENDPOINT: "http://storage.example.edu.ng" }));
 });
@@ -75,14 +79,27 @@ test("Render supplies the public origin when the explicit setting is absent", ()
   });
 });
 
-test("development retains the documented local MongoDB default", () => {
-  const config = parseEnv({ NODE_ENV: "development", JWT_SECRET: "local-development-secret-1234567890" });
-  assert.equal(config.MONGODB_URI, "mongodb://127.0.0.1:27017/campusfind");
+test("development and production require Atlas and private Supabase, without implicit local services", () => {
+  for (const NODE_ENV of ["development", "production"]) {
+    const configured = { ...productionConfig, NODE_ENV };
+    assert.equal(parseEnv(configured).MONGODB_URI, configured.MONGODB_URI);
+    for (const MONGODB_URI of [undefined, "mongodb://localhost:27017/demo", "mongodb+srv://example.mongodb.net/dev?tls=false", "mongodb+srv://example.invalid/dev"]) {
+      assert.throws(() => parseEnv({ ...configured, MONGODB_URI }), /MONGODB_URI/);
+    }
+    for (const S3_ENDPOINT of [undefined, "http://localhost:9000", "https://example.invalid/storage/v1/s3"]) {
+      assert.throws(() => parseEnv({ ...configured, S3_ENDPOINT }), /S3_ENDPOINT/);
+    }
+    assert.throws(() => parseEnv({ ...configured, UPLOAD_STORAGE: "local-mongo" }), /UPLOAD_STORAGE/);
+    assert.throws(() => parseEnv({ ...configured, S3_SECRET_ACCESS_KEY: undefined }), /S3_ACCESS_KEY_ID/);
+  }
 });
 
-test("the seed command requires an explicit development or test mode", () => {
-  assert.doesNotThrow(() => assertSeedAllowed("development"));
-  assert.doesNotThrow(() => assertSeedAllowed("test"));
-  assert.throws(() => assertSeedAllowed("production"));
-  assert.throws(() => assertSeedAllowed(undefined));
+test("only isolated test databases accept fixtures", () => {
+  const testUri = "mongodb://127.0.0.1:27017/campusfind_test_demo";
+  assert.doesNotThrow(() => assertSeedAllowed("test", testUri));
+  for (const mode of ["development", "production", undefined]) {
+    assert.throws(() => assertSeedAllowed(mode, testUri));
+  }
+  assert.throws(() => assertSeedAllowed("test", productionConfig.MONGODB_URI!));
+  assert.throws(() => assertSeedAllowed("test", "mongodb://127.0.0.1:27017/campusfind"));
 });

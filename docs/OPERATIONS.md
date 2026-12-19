@@ -4,6 +4,21 @@
 
 Use `/health` for process liveness and `/ready` for readiness. Readiness includes database connection and startup work. A browser tab shares a bounded readiness probe and resumes safe reads. The API serves no-store responses. Record a request ID, feature, time and status when reporting a problem. Keep cookies, evidence, student identifiers and credentials out of issue descriptions.
 
+### When reports do not load
+
+Check the URL used by the deployed browser first. A direct API build calls the Express origin's `/ready`. A same-origin build calls the website's `/ready`. Check the configured rewrite target and compare both responses. A failing check on another hosting provider does not establish which backend the browser uses.
+
+| Observed response | Action |
+| --- | --- |
+| 200, service `campusfind-api`, status `ready` | Inspect the reports request and its filters. An empty successful response is different from a failed request. |
+| 503, reason `starting` | Check startup and pending migration logs. Only this response confirms API startup. |
+| 503, reason `database` | Check Atlas availability, application access and network access for the API service. |
+| 401 or 403 | Verify preview access and the proxy. Do not clear student sessions or weaken API authentication. |
+| 404 or 405, or unrelated JSON at a successful URL | Check the API origin, the root-level readiness route and Vercel rewrites. |
+| Gateway error, HTML or timeout | Check connectivity and hosting logs. [Render Free](https://render.com/docs/free) can sleep after 15 minutes of inactivity. A timeout alone does not establish that it is waking. |
+
+The initial check stays quiet on fast connections. After 1.2 seconds the interface reports a connection attempt. Temporary failures use the shared bounded retry window. A tab returning to the foreground after an outage can try again after a short cooldown. Access and configuration errors require a deliberate retry. No background keepalive runs. Never retry an unconfirmed submission without checking whether it already succeeded.
+
 After `npm run server:build`, the operator can check the configured service without sending mail.
 
 ```sh

@@ -16,7 +16,7 @@ export async function bindCampusDatabase() {
   if (binding?.campus !== env.CAMPUS_SHORT_NAME) throw new Error("This database is assigned to another institution.");
 }
 
-export function ensureLocalCampus() {
+export function ensureCampus() {
   return University.updateOne({ shortName: env.CAMPUS_SHORT_NAME }, {
     $setOnInsert: {
       name: env.CAMPUS_NAME,

@@ -13,9 +13,13 @@ function appleClientId() {
   return env.APPLE_CLIENT_ID;
 }
 
+function callbackUrl(provider: OAuthProvider) {
+  return `${(env.AUTH_CALLBACK_URL || `${env.API_PUBLIC_URL}/api/auth/oauth`).replace(/\/+$/, "")}/${provider}/callback`;
+}
+
 export function providerAuthorizationUrl(provider: OAuthProvider, state: string, nonce: string) {
   const clientId = appleClientId();
-  const redirectUri = `${(env.AUTH_CALLBACK_URL || `${env.API_PUBLIC_URL}/api/auth/oauth`).replace(/\/+$/, "")}/${provider}/callback`;
+  const redirectUri = callbackUrl(provider);
   const url = new URL("https://appleid.apple.com/auth/authorize");
   url.searchParams.set("client_id", clientId);
   url.searchParams.set("redirect_uri", redirectUri);
@@ -44,7 +48,7 @@ async function appleClientSecret() {
 
 export async function exchangeOAuthCode(provider: OAuthProvider, code: string) {
   const clientId = appleClientId();
-  const redirectUri = `${(env.AUTH_CALLBACK_URL || `${env.API_PUBLIC_URL}/api/auth/oauth`).replace(/\/+$/, "")}/${provider}/callback`;
+  const redirectUri = callbackUrl(provider);
   const form = new URLSearchParams({
     grant_type: "authorization_code",
     code,
@@ -65,7 +69,7 @@ export async function exchangeOAuthCode(provider: OAuthProvider, code: string) {
 
 export async function verifyProviderIdToken(provider: OAuthProvider, token: string, nonce: string) {
   const clientId = appleClientId();
-  const { payload } = await jwtVerify(token, keySets.apple, {
+  const { payload } = await jwtVerify(token, keySets[provider], {
     algorithms: ["RS256"],
     audience: clientId,
     issuer: "https://appleid.apple.com",
