@@ -9,6 +9,13 @@ import { startCampusNotices } from "./services/campus-notices.js";
 import { startPushDelivery } from "./services/push-delivery.js";
 import { startPickupFinalization } from "./services/handover-completion.js";
 
+const launchedAt = Date.now();
+let phase = "listen";
+function enterStage(stage: string) {
+  phase = stage;
+  console.info(JSON.stringify({ event: "api_start_stage", stage, elapsedMs: Date.now() - launchedAt }));
+}
+
 async function start() {
   let started = false;
   const app = createApp({ started: () => started });
@@ -19,19 +26,23 @@ async function start() {
     console.error(JSON.stringify({ event: "api_listen_failed", code: issue.code }));
     process.exit(1);
   });
+  enterStage("database");
   const database = await connectDatabase();
+  enterStage("campus_binding");
   await bindCampusDatabase();
   if (env.NODE_ENV === "production") {
+    enterStage("migrations");
     if (!database.db) throw new Error("DATABASE_UNAVAILABLE");
     const applied = await runMigrations(database.db);
     if (applied.length) console.info(JSON.stringify({ event: "migrations_complete", applied }));
   }
+  enterStage("workers");
   const stopMatchingWorker = startMatchingWorker();
   const stopCampusNotices = startCampusNotices();
   const stopPushDelivery = startPushDelivery();
   const stopPickupFinalization = startPickupFinalization();
   started = true;
-  console.info(JSON.stringify({ event: "api_ready" }));
+  console.info(JSON.stringify({ event: "api_ready", elapsedMs: Date.now() - launchedAt }));
 
   const shutdown = (signal: string) => {
     started = false;
@@ -49,6 +60,6 @@ async function start() {
 start().catch((error: unknown) => {
   const diagnostic = error instanceof Error && /^[A-Z_]{8,60}$/.test(error.message) ? error.message : "STARTUP_FAILED";
   const errorName = error instanceof Error ? error.name : "UnknownError";
-  console.error(JSON.stringify({ event: "api_start_failed", diagnostic, errorName }));
+  console.error(JSON.stringify({ event: "api_start_failed", phase, elapsedMs: Date.now() - launchedAt, diagnostic, errorName }));
   process.exit(1);
 });

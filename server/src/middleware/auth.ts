@@ -4,7 +4,7 @@ import { Types } from "mongoose";
 import { z } from "zod";
 import { env } from "../config/env.js";
 import { AppError } from "../lib/errors.js";
-import { accessTokenFromRequest, assertCookieMutationIsSameSite } from "../services/auth-session.js";
+import { accessTokenFromRequest, assertCookieMutationIsSameSite, studentAccessPaused } from "../services/auth-session.js";
 import { UserSession } from "../models/user-session.js";
 import { University } from "../models/university.js";
 import { User } from "../models/user.js";
@@ -26,6 +26,7 @@ type AuthContext = {
   email: string;
   verified: boolean;
   suspendedAt: Date | null;
+  restrictedUntil?: Date;
   universityId: Types.ObjectId;
   universityActive: boolean;
   universityShortName: string;
@@ -77,6 +78,7 @@ export async function requireAuth(request: Request, _response: Response, next: N
         email: "$account.email",
         verified: "$account.verified",
         suspendedAt: "$account.suspendedAt",
+        restrictedUntil: "$account.restriction.until",
         universityId: "$campus._id",
         universityActive: "$campus.active",
         universityShortName: "$campus.shortName",
@@ -89,7 +91,7 @@ export async function requireAuth(request: Request, _response: Response, next: N
       next(new AppError(401, "Your session has expired. Please sign in again.", "SESSION_REVOKED"));
       return;
     }
-    if (context.suspendedAt || !context.verified) {
+    if (context.suspendedAt || !context.verified || studentAccessPaused(context.restrictedUntil)) {
       next(new AppError(401, "This account cannot continue its session.", "ACCOUNT_UNAVAILABLE"));
       return;
     }

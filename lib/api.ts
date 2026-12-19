@@ -248,7 +248,7 @@ async function fetchJson(url: string, options: RequestInit, timeoutMs = 15_000) 
 }
 
 const availabilityCodes = new Set(["API_UNAVAILABLE", "REQUEST_TIMEOUT", "OFFLINE", "DATABASE_UNAVAILABLE"]);
-const noRefreshPaths = new Set(["/auth/login", ...mailRequests, "/auth/verify-email", "/auth/password-reset/confirm", "/auth/refresh", "/auth/logout"]);
+const noRefreshPaths = new Set(["/auth/login", "/auth/appeal", ...mailRequests, "/auth/verify-email", "/auth/password-reset/confirm", "/auth/refresh", "/auth/logout"]);
 const sessionErrors = new Set(["AUTH_REQUIRED", "INVALID_TOKEN", "SESSION_REVOKED", "SESSION_SCOPE_INVALID", "ACCOUNT_UNAVAILABLE"]);
 export const sessionExpiredEvent = "campusfind:session-expired";
 let sessionRevision = 0;

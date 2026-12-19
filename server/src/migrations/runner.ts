@@ -5,6 +5,7 @@ import { applyRecoveryBaseline, baselineModels } from "./recovery-baseline.js";
 import { Belonging } from "../models/belonging.js";
 import { Report } from "../models/report.js";
 import { StaffGrant } from "../models/staff-grant.js";
+import { User } from "../models/user.js";
 
 const migrations = [
   { id: "001-recovery-baseline", apply: applyRecoveryBaseline },
@@ -17,6 +18,10 @@ const migrations = [
   { id: "003-staff-grants", apply: async (assertLease: () => void) => {
     assertLease();
     await StaffGrant.createIndexes();
+  } },
+  { id: "004-student-review", apply: async (assertLease: () => void) => {
+    assertLease();
+    await User.createIndexes();
   } },
 ];
 const leaseId = "lease";

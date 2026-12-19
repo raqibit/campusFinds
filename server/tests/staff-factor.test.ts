@@ -12,6 +12,12 @@ test("staff authentication uses the six-digit form of the RFC 6238 SHA-1 vectors
   assert.throws(() => matchingStep(secret, "287082", 119_000));
 });
 
+test("student reviews are off by default and require the managed staff workspace", () => {
+  const disabled = { ...process.env, NODE_ENV: "test", FEATURE_STAFF_ACCESS: "false", FEATURE_STUDENT_REVIEW: undefined };
+  assert.equal(parseEnv(disabled).FEATURE_STUDENT_REVIEW, false);
+  assert.throws(() => parseEnv({ ...disabled, FEATURE_STUDENT_REVIEW: "true" }), /FEATURE_STUDENT_REVIEW/);
+});
+
 test("staff credentials stay bound to their grant and separate server key", async () => {
   assert.throws(() => parseEnv({ ...process.env, NODE_ENV: "test", FEATURE_STAFF_ACCESS: "true", STAFF_OWNER_ID: "", STAFF_MFA_KEY: "" }), /STAFF_OWNER_ID.*STAFF_MFA_KEY/);
   const key = randomBytes(32).toString("base64url");

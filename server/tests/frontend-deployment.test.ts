@@ -3,6 +3,16 @@ import test from "node:test";
 import { abortable, createBackendReadiness, readinessProbe } from "../../lib/backend-readiness";
 import { deploymentOrigin, resolveProxyTarget, resolveSiteOrigin, resolveWebMode } from "../../lib/deployment";
 
+test("the API and readiness probe distinguish first connection, startup work and a dropped database", async () => {
+  const { readinessIssue } = await import("../src/app.js");
+  assert.equal(readinessIssue(false, 2), "starting");
+  assert.equal(readinessIssue(false, 1), "starting");
+  assert.equal(readinessIssue(true, 1), null);
+  assert.equal(readinessIssue(true, 2), "database");
+  assert.equal(readinessIssue(true, 0), "database");
+  assert.equal(readinessIssue(false, 0), "database");
+});
+
 test("a missing API is a configuration error and production ignores demo flags", () => {
   assert.equal(resolveWebMode({ environment: "production", demo: "true" }).mode, "configuration");
   assert.equal(resolveWebMode({ environment: "development" }).mode, "configuration");

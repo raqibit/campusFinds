@@ -315,6 +315,9 @@
 .browse-search button { min-width: 36px; min-height: 36px; }
 .browse-filters summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
 .secondary-app-button.browse-map-toggle { display: inline-flex; width: auto; align-items: center; gap: 7px; padding-inline: 14px; }
+.auth-password-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
+.auth-password-tools button { min-height: 44px; font-weight: 600; font-size: .875rem; color: var(--green); }
+.auth-form select { width: 100%; min-width: 0; min-height: 48px; background: var(--surface); color: var(--ink); font-size: 1rem; padding: 10px; border: 1px solid var(--line); border-radius: 12px; }
 .browse-map-toggle[aria-pressed="true"] { background: var(--blue-soft); color: var(--blue-dark); border-color: var(--blue); }
 
 .browse-active-chips {

@@ -91,6 +91,7 @@
   .staff-actions > * { width: 100%; }
   .staff-top button { padding-inline: 10px; font-size: .85rem; }
   .staff-space .staff-rail nav { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .staff-space .staff-rail nav:has(button:nth-child(4)), .staff-space .staff-rail nav:has(button:nth-child(2):last-child) { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .staff-space .staff-rail nav button { justify-content: center; flex-direction: column; gap: 4px; padding: 9px 2px; font-size: .875rem; text-transform: capitalize; }
   .staff-wide { display: none; }
   .staff-stats div { flex-direction: row; align-items: center; justify-content: space-between; }

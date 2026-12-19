@@ -2,6 +2,8 @@ import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 
 import { Router } from "express";
 import { hasBelongingsAccess } from "../services/belongings-access.js";
 import { eligibleForWorkspace } from "../services/staff-access.js";
+import { appeal, checkStudentAccess, reviewEnabled } from "../services/student-review.js";
+import { appealReasons } from "../config/student-review.js";
 import type { Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import { rateLimit } from "express-rate-limit";
@@ -16,7 +18,7 @@ import { Report } from "../models/report.js";
 import { University } from "../models/university.js";
 import { User } from "../models/user.js";
 import { env } from "../config/env.js";
-import { assertClientOrigin, assertCookieMutationIsSameSite, clearLoginCookies, clearOAuthStateCookie, createLoginSession, getCookie, isCookieAuthenticated, revokeAccountSessions, revokeLoginSession, rotateLoginSession, setOAuthStateCookie } from "../services/auth-session.js";
+import { assertClientOrigin, assertCookieMutationIsSameSite, clearLoginCookies, clearOAuthStateCookie, createLoginSession, getCookie, isCookieAuthenticated, revokeAccountSessions, revokeLoginSession, rotateLoginSession, setOAuthStateCookie, studentAccessPaused } from "../services/auth-session.js";
 import { sendVerificationCode, usesLocalMailInbox, type VerificationDelivery } from "../services/email.js";
 import { verifyProviderIdToken, exchangeOAuthCode, providerAuthorizationUrl, type OAuthProvider } from "../services/oauth.js";
 import { memberIdentity } from "../config/campus.js";
@@ -350,7 +352,7 @@ router.post(
   loginLimiter,
   asyncRoute(async (request, response) => {
     const input = loginSchema.parse(request.body);
-    const user = await User.findOne({ email: input.email }).select("+passwordHash").populate("university", "name shortName active");
+    const user = await User.findOne({ email: input.email }).select("+passwordHash +restriction").populate("university", "name shortName active");
     const passwordMatches = user?.passwordHash ? await bcrypt.compare(input.password, user.passwordHash) : false;
     if (!user || !passwordMatches) throw new AppError(401, "Email or password is incorrect.", "INVALID_CREDENTIALS");
     if (user.suspendedAt) throw new AppError(403, "This account is suspended.", "ACCOUNT_SUSPENDED");
@@ -358,9 +360,23 @@ router.post(
     const university = user.university as unknown as { _id: Types.ObjectId; name: string; shortName: string; active: boolean };
     if (!university?.active) throw new AppError(403, "This university workspace is inactive.", "UNIVERSITY_INACTIVE");
     if (university.shortName !== env.CAMPUS_SHORT_NAME) throw new AppError(403, "Use the CampusFind workspace for your institution.", "UNIVERSITY_OUT_OF_SCOPE");
+    checkStudentAccess(user.restriction);
     await respondWithSession(user, university, response);
   }),
 );
+
+router.post("/appeal", loginLimiter, asyncRoute(async (request, response) => {
+  if (!reviewEnabled()) throw new AppError(404, "Account review unavailable.", "NOT_FOUND");
+  assertClientOrigin(request);
+  const input = loginSchema.extend({ basis: z.enum(Object.keys(appealReasons) as (keyof typeof appealReasons)[]) }).strict().parse(request.body);
+  const campus = await activeCampusUniversity();
+  const user = await User.findOne({ email: input.email, university: campus._id, verified: true, suspendedAt: null }).select("+passwordHash");
+  if (!user?.passwordHash || !await bcrypt.compare(input.password, user.passwordHash)) {
+    throw new AppError(401, "Email or password is incorrect.", "INVALID_CREDENTIALS");
+  }
+  await appeal(user.id, campus.id, input.basis);
+  response.status(204).end();
+}));
 
 router.post(
   "/password-reset/request",
@@ -506,29 +522,23 @@ async function handleOAuthCallback(request: Request, response: Response) {
   const idToken = await exchangeOAuthCode(provider, code);
   const identity = await verifyProviderIdToken(provider, idToken, attempt.nonce);
   const campus = await activeCampusUniversity();
-  let user = await User.findOne({ university: campus._id, identities: { $elemMatch: { provider, subject: identity.subject } } }).populate("university", "name shortName active");
+  let user = await User.findOne({ university: campus._id, identities: { $elemMatch: { provider, subject: identity.subject } } }).select("+restriction").populate("university", "name shortName active");
 
   if (attempt.linkUser) {
-    const target = await User.findOne({ _id: attempt.linkUser, university: campus._id }).populate("university", "name shortName active");
+    const target = await User.findOne({ _id: attempt.linkUser, university: campus._id }).select("+restriction").populate("university", "name shortName active");
     if (!target || target.suspendedAt) throw new AppError(404, "The CampusFind account could not be found.", "USER_NOT_FOUND");
     if (user && user.id !== target.id) throw new AppError(409, "This provider account is linked to a different CampusFind account.", "OAUTH_IDENTITY_IN_USE");
-    if (!target.identities.some((item) => item.provider === provider && item.subject === identity.subject)) {
-      target.identities.push({ provider, subject: identity.subject, email: identity.email });
-      await target.save();
-    }
     user = target;
   } else if (!user) {
     if (!identity.email || !identity.emailVerified) {
       response.redirect(`${env.CLIENT_ORIGIN.split(",")[0]}?oauthError=account_not_found`);
       return;
     }
-    const emailUser = await User.findOne({ email: identity.email, university: campus._id, verified: true }).populate("university", "name shortName active");
+    const emailUser = await User.findOne({ email: identity.email, university: campus._id, verified: true }).select("+restriction").populate("university", "name shortName active");
     if (!emailUser) {
       response.redirect(`${env.CLIENT_ORIGIN.split(",")[0]}?oauthError=account_not_found`);
       return;
     }
-    emailUser.identities.push({ provider, subject: identity.subject, email: identity.email });
-    await emailUser.save();
     user = emailUser;
   }
 
@@ -536,6 +546,14 @@ async function handleOAuthCallback(request: Request, response: Response) {
   if (!user.verified) throw new AppError(403, "Verify your school email before signing in.", "EMAIL_NOT_VERIFIED");
   const university = user.university as unknown as { _id: Types.ObjectId; name: string; shortName: string; active: boolean };
   if (!university.active || university.shortName !== env.CAMPUS_SHORT_NAME) throw new AppError(403, "Use the CampusFind workspace for your institution.", "UNIVERSITY_OUT_OF_SCOPE");
+  if (studentAccessPaused(user.restriction?.until)) {
+    response.redirect(`${env.CLIENT_ORIGIN.split(",")[0]}?oauthError=account_restricted`);
+    return;
+  }
+  if (!user.identities.some(item => item.provider === provider && item.subject === identity.subject)) {
+    user.identities.push({ provider, subject: identity.subject, email: identity.email });
+    await user.save();
+  }
   await createLoginSession({ id: user.id, universityId: university._id.toString() }, response);
   response.redirect(`${env.CLIENT_ORIGIN.split(",")[0]}?oauth=success`);
 }

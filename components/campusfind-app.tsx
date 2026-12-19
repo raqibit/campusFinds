@@ -396,6 +396,7 @@ export default function CampusFindApp() {
         setEntry(current => returning || current === "app" ? "app" : "welcome");
         if (oauthError) resumeLostReport();
         if (oauthError === "account_not_found") showToast("Create and verify your school email account before linking Apple.");
+        if (oauthError === "account_restricted") showToast("Sign in with your campus password to view the decision or appeal.");
         if (oauthError || oauthResult.get("view") === "alerts") window.history.replaceState({}, "", window.location.pathname);
       }
     }, quickReturn ? 180 : 750);

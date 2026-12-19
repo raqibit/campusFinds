@@ -33,11 +33,11 @@ const categoryArt: Record<ItemCategory, string> = {
   Bag: "bag", Keys: "keys", Books: "books", Other: "other",
 };
 
-export function ReportImage({ report, alt = report.title, illustrate = false, omitPhotos = false, lazy = false }: {
-  report: ItemReport; alt?: string; illustrate?: boolean; omitPhotos?: boolean; lazy?: boolean;
+export function ReportImage({ report, alt = report.title, illustrate = false, lazy = false }: {
+  report: ItemReport; alt?: string; illustrate?: boolean; lazy?: boolean;
 }) {
   const [failedImage, setFailedImage] = useState<string>();
-  if (!omitPhotos && report.image && report.image !== failedImage) {
+  if (report.image && report.image !== failedImage) {
     const index = report.images?.indexOf(report.image) ?? 0;
     if (report.photoKinds?.[Math.max(0, index)] === "reference") {
       return <span className="reference-photo">
@@ -50,7 +50,7 @@ export function ReportImage({ report, alt = report.title, illustrate = false, om
     return <img src={report.image} alt={alt} loading={lazy ? "lazy" : "eager"} decoding="async" onError={() => setFailedImage(report.image)} />;
   }
   const charger = report.category === "Electronics" && /\b(?:chargers?|power adapt[eo]rs?)\b/i.test(report.title);
-  if (illustrate && !omitPhotos) return <span className="report-category-illustration">
+  if (illustrate) return <span className="report-category-illustration">
     {/* eslint-disable-next-line @next/next/no-img-element */}
     <img src={charger ? "/report-categories/charger.svg" : `/report-categories/${categoryArt[report.category] ?? categoryArt.Other}.webp`} alt="" loading="lazy" />
     <span>Illustration</span>

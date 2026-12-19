@@ -12,6 +12,10 @@ const accessCookie = "campusfind_access";
 const refreshCookie = "campusfind_refresh";
 const refreshDays = 30;
 
+export function studentAccessPaused(until?: Date) {
+  return env.FEATURE_STAFF_ACCESS && env.FEATURE_STUDENT_REVIEW && !!until && until.getTime() > Date.now();
+}
+
 function cookieValue(request: Request, name: string) {
   const raw = request.header("cookie") || "";
   const entry = raw.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${name}=`));
@@ -73,8 +77,10 @@ export async function rotateLoginSession(request: Request, response: Response) {
   const refreshTokenHash = hash(refreshToken);
   const session = await UserSession.findOne({ refreshTokenHash, revokedAt: null, expiresAt: { $gt: new Date() } });
   if (!session) throw new AppError(401, "Your session has expired. Please sign in again.", "INVALID_REFRESH_TOKEN");
-  const user = await User.findById(session.user).populate("university", "_id name shortName active");
-  if (!user || user.suspendedAt || !user.verified) throw new AppError(401, "This account cannot continue its session.", "ACCOUNT_UNAVAILABLE");
+  const user = await User.findById(session.user).select("+restriction").populate("university", "_id name shortName active");
+  if (!user || user.suspendedAt || !user.verified || studentAccessPaused(user.restriction?.until)) {
+    throw new AppError(401, "This account cannot continue its session.", "ACCOUNT_UNAVAILABLE");
+  }
   if (user.role === "student" || user.role === "finder") memberIdentity(user.email);
   const university = user.university as unknown as { _id: { toString(): string }; active: boolean; shortName: string };
   if (!university || university.shortName !== env.CAMPUS_SHORT_NAME) throw new AppError(403, "Use your institution’s workspace.", "UNIVERSITY_OUT_OF_SCOPE");

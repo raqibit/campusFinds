@@ -2,11 +2,14 @@
 
 ## Unreleased
 
+- Browse cards and map results display available photos or category illustrations regardless of older device preferences. Lazy loading and upload compression remain enabled.
+- Added API startup timings, an owner-only report visibility check, and a separately controlled student review pilot with time limits, appeals and session revocation.
+
 - Added deployment validation, explicit local demo mode, public SEO metadata and private API cache controls.
 - Coordinated backend readiness and safe read recovery during Render cold starts. Session restoration validates cookies and keeps personal account fields in memory.
 - Added an optional fixed-target same-origin API rewrite, versioned database migrations, and disposable MongoDB coverage in CI.
 - Made refresh rotation atomic and added sign-out across devices. Verification mail now guards concurrent code issuance and records sanitised relay failures.
-- Added cross-tab public report drafts, smaller image uploads, data saver, campus-language search and related-report checks during review.
+- Added cross-tab public report drafts, smaller image uploads, campus-language search and related-report checks during review.
 - Added a 14-day recovery cohort metric, daily aggregate CSV export, structured request logs and dry-run storage cleanup.
 - Added the flag-controlled private belongings registry, signed attachments and revocable printable QR tags.
 
