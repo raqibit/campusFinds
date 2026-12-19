@@ -15,9 +15,9 @@ export function publicReportFilter(university: Types.ObjectId) {
 }
 
 // Operator-only, read-only counts. Never move records between campuses automatically.
-export async function inspectReportVisibility(db: mongo.Db) {
+export async function inspectReportVisibility(db: mongo.Db, scope?: { university: Types.ObjectId; maxTimeMS: number }) {
   const campus = await db.collection(University.collection.name).findOne(
-    { shortName: env.CAMPUS_SHORT_NAME }, { projection: { active: 1 } },
+    { shortName: env.CAMPUS_SHORT_NAME, ...(scope && { _id: scope.university }) }, { projection: { active: 1 } },
   );
   if (!campus?.active) throw Object.assign(new Error("Inactive campus"), { code: "CAMPUS_UNAVAILABLE" });
   const reports = db.collection(Report.collection.name);
@@ -36,6 +36,6 @@ export async function inspectReportVisibility(db: mongo.Db) {
         { $count: "count" },
       ],
     } },
-  ], { maxTimeMS: 15000 }).toArray();
+  ], { maxTimeMS: scope?.maxTimeMS ?? 15000 }).toArray();
   return Object.fromEntries(Object.entries(totals ?? {}).map(([label, rows]) => [label, rows[0]?.count ?? 0]));
 }

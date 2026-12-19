@@ -62,6 +62,20 @@ Restrict Atlas network access to the actual API ingress and approved operator ho
 
 Use the [deployment rollback procedure](DEPLOYMENT.md) for application issues. Review any reconciliation or retrospective retention separately before applying it. Use local test fixtures when checking cleanup behavior. `npm run storage:cleanup` counts unattached candidates older than 48 hours. Review the count, confirm the intended environment and use `npm run storage:cleanup -- --apply` only after approval. Cleanup preserves attachments linked to current or historical evidence, reports, active statuses and belongings. The archive and orphan cleanup commands use the selected API environment.
 
+## Report visibility and startup
+
+An unlocked owner can select **Overview → Check report visibility** to compare Browse with the API in use. The check reads aggregate counts only, runs on demand, has an eight-second aggregation limit and allows two requests per minute. Report groups can overlap. Production excludes samples. Clear Browse filters and check the API target, campus binding, trash, archives and reporter links before investigating data loss. Do not reassign records, unhide samples or seed production to fill a gap.
+
+Compare Render's `api_start_stage` events for database connection, campus binding, migrations and worker startup. Timings are cumulative milliseconds since the API entry point started. A successful boot ends with `api_ready`. On failure, check the phase and sanitised diagnostic in `api_start_failed`. Host wake time before Node starts is outside this measurement. A public `/ready` response of 503 with reason `starting` covers normal connection and startup work. A disconnected database returns `database`.
+
+## Student review pilot
+
+1. Keep `FEATURE_STUDENT_REVIEW=false` by default. Complete the staff pilot first. Migration `004-student-review` adds a partial index for the campus and restriction expiry queue. The optional private field lives on the existing user. No user backfill or role changes are needed.
+2. In an isolated environment enable the switch on the API and restart it. Only an unlocked owner or appointed administrator may open **Students**. Search with the full university email or matric number. Never put student identifiers in URLs. Confirm the case and identity before choosing a reason, duration and final confirmation.
+3. A restriction lasts 1, 3, 7 or 14 days. It ends existing sessions and blocks sign-in until restoration or expiry. The workflow excludes staff, existing permanent suspensions, pending deletion requests and students with active claims or outstanding handovers. Reports remain in place.
+4. A restricted student can use their school email and password to submit one appeal from sign-in. This grants no session. A reviewer can restore access immediately. Only a different reviewer may confirm the existing end date. The student can check the decision at sign-in. Review the **Appeals** queue regularly during the pilot. Use the recorded action, reviewer, time and review ID to investigate a decision.
+5. Before rollback resolve active reviews and restore access where appropriate. Disabling the review flag lifts temporary enforcement. Re-enabling it before expiry reactivates any remaining restrictions. Disable this flag before disabling staff access. Existing account-deletion suspensions remain enforced. Retain the additive index and audit history.
+
 ## Web Push
 
 Run `npm run push:keys` once. Store the key pair and contact URI in Render. Keep the private key server-only and stable between releases. Members opt in from Alert settings. Expired device subscriptions are removed by the delivery worker. The in-app feed works without VAPID. Sleeping instances resume queued work when Render starts the service. Use the browser acceptance checks with a test device.

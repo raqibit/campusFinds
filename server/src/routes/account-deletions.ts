@@ -5,11 +5,8 @@ import { asyncRoute, AppError } from "../lib/errors.js";
 import { requireAdmin, requireAuth } from "../middleware/auth.js";
 import { CampusFollow } from "../models/campus-follow.js";
 import { StudySession } from "../models/study-session.js";
-import { Claim } from "../models/claim.js";
-import { Handover } from "../models/handover.js";
+import { hasOpenRecovery } from "../services/open-recovery.js";
 import { ChatMember, ChatTyping } from "../models/chat-member.js";
-import { Match } from "../models/match.js";
-import { Report } from "../models/report.js";
 import { ReportWatch } from "../models/report-watch.js";
 import { PushDevice } from "../models/push-device.js";
 import { UserSession } from "../models/user-session.js";
@@ -69,14 +66,7 @@ router.patch("/:id", requireAdmin, asyncRoute(async (request, response) => {
         await StaffGrant.exists({ university: universityId, account: id, state: "active" }))) {
       throw new AppError(409, "Remove management access before reviewing account deletion.", "STAFF_ACCESS_ACTIVE");
     }
-    const reports = await Report.find({ reporter: id, university: universityId }).distinct("_id");
-    const matches = await Match.find({ university: universityId, $or: [{ lostReport: { $in: reports } }, { foundReport: { $in: reports } }] }).distinct("_id");
-    const claimScope = { $or: [{ claimant: id }, { match: { $in: matches } }] };
-    const [pending, approved] = await Promise.all([
-      Claim.exists({ ...claimScope, status: { $in: ["pending", "more_evidence"] } }),
-      Claim.find({ ...claimScope, status: "approved" }).distinct("_id"),
-    ]);
-    if (pending || await Handover.exists({ claim: { $in: approved }, completedAt: null })) {
+    if (await hasOpenRecovery(id, universityId)) {
       throw new AppError(409, "Resolve the active recovery case before approving deletion.", "DELETION_ACTIVE_CASE");
     }
   }
@@ -84,7 +74,7 @@ router.patch("/:id", requireAdmin, asyncRoute(async (request, response) => {
   const decision = { "deletionRequest.status": status, "deletionRequest.decidedAt": new Date(), "deletionRequest.decidedBy": userId };
   const update = status === "approved" ? {
     $set: { ...decision, verified: false, suspendedAt: new Date(), fullName: "Deleted account", email: `${id}@deleted.campusfind.invalid`, matricNumber: `DELETED-${id}`, matricVerified: false },
-    $unset: { passwordHash: 1, identities: 1, profile: 1, profileBanner: 1, studyGoalMinutes: 1, pushPreferences: 1 },
+    $unset: { passwordHash: 1, identities: 1, profile: 1, profileBanner: 1, studyGoalMinutes: 1, pushPreferences: 1, restriction: 1 },
   } : { $set: decision };
   const result = await User.updateOne({ ...filter, "deletionRequest.requestedAt": account.deletionRequest?.requestedAt }, update);
   if (!result.modifiedCount) throw new AppError(409, "The deletion request has changed. Reload the queue.", "DELETION_CHANGED");

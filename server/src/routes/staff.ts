@@ -1,7 +1,7 @@
 import { Router, type RequestHandler } from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
-import { asyncRoute } from "../lib/errors.js";
+import { AppError, asyncRoute } from "../lib/errors.js";
 import { requireAuth } from "../middleware/auth.js";
 import { StaffGrant } from "../models/staff-grant.js";
 import { UserSession } from "../models/user-session.js";
@@ -10,11 +10,15 @@ import { ForumFlag } from "../models/forum-flag.js";
 import { User } from "../models/user.js";
 import { MatchingJob } from "../models/matching-job.js";
 import { Types } from "mongoose";
+import { inspectReportVisibility } from "../services/report-visibility.js";
+import { env } from "../config/env.js";
 import { accessDenied, changeGrant, invite, ownerId, publicGrant } from "../services/staff-access.js";
 import { finishSetup, ownGrant, staffAccount, startSetup, unlock } from "../services/staff-enrolment.js";
+import studentReview from "./student-review.js";
 
 const router = Router();
 router.use(requireAuth);
+router.use("/students", studentReview);
 const limited = (limit: number) => rateLimit({
   windowMs: 15 * 60_000, limit, keyGenerator: request => request.auth!.userId,
   standardHeaders: "draft-8", legacyHeaders: false, skipSuccessfulRequests: true,
@@ -42,6 +46,7 @@ router.get("/me", asyncRoute(async (request, response) => {
     email, owner: actor.userId === ownerId(), grant: grant ? publicGrant(grant) : null,
     unlockedUntil: actor.staff?.until ?? null,
     remainingMs: actor.staff ? Math.max(0, actor.staff.until.getTime() - Date.now()) : 0,
+    studentReview: env.FEATURE_STUDENT_REVIEW && (actor.staff?.role === "owner" || actor.staff?.role === "admin"),
   } });
 }));
 
@@ -79,6 +84,25 @@ router.post("/lock", asyncRoute(async (request, response) => {
   });
   response.status(204).end();
 }));
+
+router.get("/report-health", ownerOnly, limitedScan(), asyncRoute(async (request, response) => {
+  const db = User.db.db;
+  if (!db) throw new AppError(503, "Report checks are unavailable.", "DATABASE_UNAVAILABLE");
+  const counts = await inspectReportVisibility(db, {
+    university: new Types.ObjectId(request.auth!.universityId), maxTimeMS: 8000,
+  });
+  response.json({ data: {
+    counts, sampledItemsHidden: env.NODE_ENV === "production", checkedAt: new Date(),
+  } });
+}));
+
+function limitedScan() {
+  return rateLimit({
+    windowMs: 60_000, limit: 2, keyGenerator: request => request.auth!.userId,
+    standardHeaders: "draft-8", legacyHeaders: false,
+    message: { error: { code: "REPORT_SCAN_LIMIT", message: "Wait a minute before checking reports again." } },
+  });
+}
 
 router.get("/operations", ownerOnly, asyncRoute(async (request, response) => {
   const university = new Types.ObjectId(request.auth!.universityId);

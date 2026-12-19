@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowUpRight, ChartNoAxesCombined, Clock3, History, Users } from "lucide-react";
+import { ArrowUpRight, ChartNoAxesCombined, Clock3, GraduationCap, History, Users } from "lucide-react";
 import { getRecoveryOverview, type RecoveryOverview } from "@/lib/api";
 import { dateLabel, message, roles, staffRead, type Access, type StaffRole } from "./access";
 import { Appointments } from "./team";
+import { ReportHealth } from "./report-health";
+import { Students } from "./students";
 
 type Snapshot = { checkedAt: string; deletions: number; flags: number; failedInvites: number; pending: number; failed: number };
 
@@ -34,6 +36,7 @@ function Operations() {
         <div><dt>Undelivered invitations</dt><dd>{data.failedInvites}</dd></div>
       </dl>
       <small>API and database responded at {dateLabel(data.checkedAt)} WAT.</small>
+      <ReportHealth />
     </>}
   </section>;
 }
@@ -82,7 +85,7 @@ function Overview() {
 }
 
 export function Console({ role, access }: { role: StaffRole; access: Access }) {
-  const [view, setView] = useState<"overview" | "people" | "audit">("overview");
+  const [view, setView] = useState<"overview" | "people" | "audit" | "students">("overview");
   return <div className="staff-layout">
     <aside className="staff-rail">
       <div>
@@ -90,10 +93,13 @@ export function Console({ role, access }: { role: StaffRole; access: Access }) {
         <h1>Campus operations</h1>
         <p>{access.email}</p>
       </div>
-      {role === "owner" && <nav aria-label="Staff workspace">
+      {(role === "owner" || access.studentReview) && <nav aria-label="Staff workspace">
         <button type="button" aria-pressed={view === "overview"} onClick={() => setView("overview")}><ChartNoAxesCombined size={18} /> Overview</button>
-        <button type="button" aria-label="Staff and access" aria-pressed={view === "people"} onClick={() => setView("people")}><Users size={18} /> <span>Staff<span className="staff-wide"> and access</span></span></button>
-        <button type="button" aria-label="Access history" aria-pressed={view === "audit"} onClick={() => setView("audit")}><History size={18} /> <span><span className="staff-wide">Access </span>history</span></button>
+        {access.studentReview && <button type="button" aria-pressed={view === "students"} onClick={() => setView("students")}><GraduationCap size={18} /> Students</button>}
+        {role === "owner" && <>
+          <button type="button" aria-label="Staff and access" aria-pressed={view === "people"} onClick={() => setView("people")}><Users size={18} /> <span>Staff<span className="staff-wide"> and access</span></span></button>
+          <button type="button" aria-label="Access history" aria-pressed={view === "audit"} onClick={() => setView("audit")}><History size={18} /> <span><span className="staff-wide">Access </span>history</span></button>
+        </>}
       </nav>}
       {access.unlockedUntil && <small><Clock3 size={15} className="inline" aria-hidden="true" /> Locks at {dateLabel(access.unlockedUntil)} WAT</small>}
     </aside>
@@ -107,7 +113,8 @@ export function Console({ role, access }: { role: StaffRole; access: Access }) {
           <Link prefetch={false} className="staff-primary" href="/?view=review">Open review centre <ArrowUpRight size={17} /></Link>
         </section>
         {role === "owner" && <Operations />}
-      </> : <Appointments key={view} history={view === "audit"} />}
+      </> : view === "students" && access.studentReview ? <Students /> :
+        role === "owner" && <Appointments key={view} history={view === "audit"} />}
     </div>
   </div>;
 }

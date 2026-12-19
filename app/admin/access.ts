@@ -20,6 +20,7 @@ export interface Access {
   grant: Appointment | null;
   unlockedUntil: string | null;
   remainingMs: number;
+  studentReview: boolean;
 }
 
 export interface Team {

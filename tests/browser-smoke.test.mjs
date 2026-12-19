@@ -46,6 +46,9 @@ async function checkReportLayout(page, web) {
   const art = card(charger.title).locator("img");
   assert.equal(await art.getAttribute("src"), "/report-categories/charger.svg");
   await art.evaluate(image => image.decode());
+  const photo = card(wallet.title).locator("img");
+  assert.equal(await photo.getAttribute("loading"), "lazy");
+  await photo.evaluate(image => image.decode());
   await card(wallet.title).click();
   await detail.getByRole("heading", { name: wallet.title }).waitFor();
   await detail.getByRole("button", { name: "View photo 2 of 2" }).click();
@@ -120,19 +123,18 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 3
         await page.getByRole("heading", { name: "No matching campus reports" }).waitFor({ timeout: 60_000 });
         assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
 
-        const saver = page.getByRole("button", { name: "Data saver" });
-        await saver.click();
-        assert.equal(await saver.getAttribute("aria-pressed"), "true");
+        // An old profile setting must not suppress report images after an upgrade.
+        await page.evaluate(() => localStorage.setItem("campusfind.data-saver", "on"));
         await page.reload({ waitUntil: "domcontentloaded" });
-        await saver.waitFor();
-        assert.equal(await saver.getAttribute("aria-pressed"), "true");
+        await page.getByRole("button", { name: "Show map" }).waitFor();
+        assert.equal(await page.getByRole("button", { name: "Data saver" }).count(), 0);
+        assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
         for (const width of [320, 360, 375, 390, 414, 768, 1024, 1280, 1440]) {
           await page.setViewportSize({ width, height: 852 });
           const sizes = await page.evaluate(() => ({ viewport: window.innerWidth, page: document.documentElement.scrollWidth }));
           assert.ok(sizes.page <= sizes.viewport + 1, `Browse overflows at ${width}px`);
         }
 
-        await saver.click();
         await page.setViewportSize({ width: 390, height: 852 });
         const form = web + "/?post=found";
         const item = page.getByLabel("Item name", { exact: true });

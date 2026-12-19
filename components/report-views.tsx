@@ -18,7 +18,6 @@ import { ReportMap } from "./report-map";
 import { campusLandmarks, findCampusLandmark } from "@/server/src/config/campus-landmarks";
 import { getReportOwnership, searchReports, type ReportWatchInput } from "@/lib/api";
 import { backend } from "@/lib/connection";
-import { useDataSaver } from "@/components/use-data-saver";
 import type { CreatePrefill, ItemCategory, ItemReport, ReportType } from "@/lib/types";
 import { categories, LocationMapPreview, ReportImage, ReportKind, ReportStatusBadge } from "@/components/report-ui";
 import { displayReportLocation, mapApiReport } from "@/lib/report-mapping";
@@ -65,7 +64,6 @@ export function BrowseView({
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const [searchRevision, setSearchRevision] = useState(0);
-  const dataSaver = useDataSaver();
   const requestVersion = useRef(0);
   const paginationRequest = useRef<AbortController>(undefined);
   const lastQuery = useRef("");
@@ -295,7 +293,6 @@ export function BrowseView({
 
       <div className="result-count">
         <div className="results-heading"><h2>Campus reports</h2><strong aria-live="polite">{loading ? "Searching…" : error && !filtered.length ? "Unavailable" : `${itemCount} ${itemCount === 1 ? "item" : "items"}`}</strong></div>
-        <button type="button" className="secondary-app-button browse-map-toggle" aria-pressed={dataSaver.enabled} onClick={() => dataSaver.setEnabled(!dataSaver.enabled)}>Data saver</button>
         <button
           type="button"
           className="secondary-app-button browse-map-toggle"
@@ -337,7 +334,6 @@ export function BrowseView({
                   <BrowseCard
                     key={report.id}
                     report={report}
-                    dataSaver={dataSaver.enabled}
                     selected={activeReportId ? activeReportId === report.id : mapVisible && selectedMapReport?.id === report.id}
                     onClick={() => onOpen(report)}
                   />
@@ -403,7 +399,7 @@ export function BrowseView({
               {selectedMapReport && (
                 <div className="map-preview-sheet" aria-label="Selected map item">
                   <div className="map-preview-thumb">
-                    <ReportImage report={selectedMapReport} alt="" omitPhotos={dataSaver.enabled} />
+                    <ReportImage report={selectedMapReport} alt="" illustrate />
                   </div>
                   <div className="map-preview-info">
                     <strong>{selectedMapReport.title}</strong>
@@ -442,7 +438,7 @@ function revealSelectedCard(card: HTMLButtonElement | null) {
   return () => observer.disconnect();
 }
 
-function BrowseCard({ report, selected, dataSaver, onClick }: { report: ItemReport; selected?: boolean; dataSaver: boolean; onClick: () => void }) {
+function BrowseCard({ report, selected, onClick }: { report: ItemReport; selected?: boolean; onClick: () => void }) {
   return (
     <button
       ref={selected ? revealSelectedCard : undefined}
@@ -454,7 +450,7 @@ function BrowseCard({ report, selected, dataSaver, onClick }: { report: ItemRepo
       onClick={onClick}
     >
       <div className="browse-card-image">
-        <ReportImage report={report} alt="" illustrate lazy omitPhotos={dataSaver} />
+        <ReportImage report={report} alt="" illustrate lazy />
         <div className="browse-card-labels">
           <ReportKind report={report} />
           {!report.isSample && <ReportStatusBadge status={report.status} />}

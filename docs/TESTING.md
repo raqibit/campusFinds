@@ -38,7 +38,7 @@ See [implementation progress](IMPLEMENTATION_PROGRESS.md) for observed results. 
 
 ## Browser and preview acceptance
 
-Install the optional browser runner in a clean test checkout and run the smoke suite. It uses a local mock API, covers cold startup, theme, data saver, guest results and the report entry, and checks the requested viewport widths in Chromium, Firefox and WebKit.
+Install the optional browser runner in a clean test checkout and run the smoke suite. It uses a local mock API, covers cold startup, theme, guest results and the report entry, and checks the requested viewport widths in Chromium, Firefox and WebKit.
 
 ```sh
 npm install --no-save --package-lock=false playwright@1.57.0
@@ -56,7 +56,9 @@ The pull request workflow runs this Chromium test with third-party cookies restr
 
 The same test publishes a found report with a generated photo, signs out, loads the image through its public redirect and checks that the public feed omits the private identifying detail. Set `CAMPUSFIND_TEST_DIRECT=true` to repeat this test with separate localhost ports. Both hosts are loopback, so this direct test cannot establish third-party cookie acceptance between Vercel and Render.
 
-Set `CAMPUSFIND_TEST_BROWSER` to run one of the guest smoke engines. The CI workflow also exposes that suite through a manual run on GitHub. Use the physical-device checks below before enabling the hosted proxy and scanner features.
+Run `node --import tsx --test tests/staff-browser.test.mjs` with the same test environment as the Community test. It uses a mocked mailbox, two browser contexts and isolated student and owner accounts. It exercises staff enrolment, aggregate report checks, suspension, a password-confirmed appeal, restoration, fresh sign-in, invitation, revocation and locking. The default is the proxy with a light owner view. Set `CAMPUSFIND_TEST_DIRECT=true` for separate localhost ports and a dark owner view. The API integration suite also exercises an independent administrator, blocked actions and automatic expiry.
+
+Set `CAMPUSFIND_TEST_BROWSER` to run one of the guest smoke engines. The CI workflow also exposes that suite through a manual run on GitHub. The guest regression checks that a legacy browser preference cannot hide a real photo or category illustration. Use the physical-device checks below before enabling the hosted proxy and scanner features.
 
 Use disposable, verified school-email test identities in isolated staging. Keep separate owner, finder, member, security and administrator accounts. Mailpit can accept all staged mail. Test on desktop Chrome, Safari and Firefox, Android Chrome and iOS Safari. Check widths from 320 to 1440 px with keyboard and reduced motion.
 

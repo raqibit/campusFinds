@@ -7,8 +7,8 @@
 - A protected API setting identifies one verified account. The owner confirms their password and mailbox, enrols an authenticator and stores recovery codes. No new command or public owner registration is needed.
 - Only the owner can invite an allowlisted institutional address. Invitees register with the existing school email flow, their own password and a real staff number. The invitation contains a single-use code and a clean workspace link. There is no token in the URL.
 - Security officers and administrators use the existing Review centre after a second verification step. Assignments apply campus-wide for 30, 90, 180 or 365 days. Desk-specific grants and additional moderator roles remain design proposals.
-- The pilot uses the current account deletion request flow. It adds protection for the owner and active managed staff. It grants no new power to initiate deletion, suspend students or browse private conversations.
-- Operations shows the current matching queues, failed invitations, flags, pending deletion requests and last successful read. Broader provider monitoring, student MFA and general email preferences remain future work.
+- The pilot retains the student-initiated deletion request flow with protection for the owner and active managed staff. A separate [student review switch](OPERATIONS.md#student-review-pilot) adds exact student lookup, time-limited suspension, appeals and access restoration for the owner and managed administrators. Staff cannot initiate permanent deletion or browse private conversations.
+- Operations shows matching queues, failed invitations, flags, pending deletion requests, the last successful read and an on-demand report visibility check. Broader provider monitoring, student MFA and general email preferences remain future work.
 
 ## What exists today
 

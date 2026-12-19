@@ -10,7 +10,8 @@ import { configureTestDatabase } from "../server/tests/support/test-database.ts"
 import { startWebServer } from "./support/web-server.mjs";
 import { authenticator } from "./support/authenticator.mjs";
 
-test("the owner enrols, invites staff, reviews activity and locks the workspace", { timeout: 360_000 }, async t => {
+const direct = process.env.CAMPUSFIND_TEST_DIRECT === "true";
+test(`Owner enrolment, student appeals and staff access using ${direct ? "direct localhost" : "the Next proxy"}`, { timeout: 360_000 }, async t => {
   const database = configureTestDatabase();
   const { chromium } = await import("playwright");
   const api = createServer();
@@ -19,7 +20,7 @@ test("the owner enrols, invites staff, reviews activity and locks the workspace"
   t.after(() => { api.close(); api.closeAllConnections(); });
   const origin = "http://127.0.0.1:" + api.address().port;
   const web = await startWebServer(t, {
-    NEXT_PUBLIC_API_BASE_URL: "/api", API_PROXY_TARGET: origin, NEXT_PUBLIC_DEMO_MODE: "false",
+    NEXT_PUBLIC_API_BASE_URL: direct ? origin + "/api" : "/api", API_PROXY_TARGET: direct ? "" : origin, NEXT_PUBLIC_DEMO_MODE: "false",
   });
   const { env } = await import("../server/src/config/env.ts");
   const { createApp } = await import("../server/src/app.ts");
@@ -39,8 +40,12 @@ test("the owner enrols, invites staff, reviews activity and locks the workspace"
     passwordHash: await bcrypt.hash(password, 4), verified: true,
   });
   const staff = "staff-test@ui.edu.ng";
+  const student = await User.create({
+    university: campus._id, fullName: "Student Fixture", email: "student-test@ui.edu.ng", matricNumber: "TEMP789",
+    passwordHash: await bcrypt.hash(password, 4), verified: true,
+  });
   Object.assign(env, {
-    STAFF_OWNER_ID: user.id, CAMPUS_STAFF_EMAILS: staff, FEATURE_STAFF_ACCESS: true,
+    STAFF_OWNER_ID: user.id, CAMPUS_STAFF_EMAILS: staff, FEATURE_STAFF_ACCESS: true, FEATURE_STUDENT_REVIEW: true,
     STAFF_MFA_KEY: randomBytes(32).toString("base64url"), CLIENT_ORIGIN: web, API_PUBLIC_URL: origin,
     SMTP_HOST: "smtp.test.invalid", EMAIL_FROM: "test@test.invalid",
   });
@@ -57,7 +62,7 @@ test("the owner enrols, invites staff, reviews activity and locks the workspace"
   assert.ok(!html.includes(user.email) && !html.includes(env.STAFF_MFA_KEY));
   const browser = await chromium.launch({ executablePath: process.env.CAMPUSFIND_CHROMIUM_PATH });
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce", colorScheme: direct ? "dark" : "light" });
   const errors = [];
   let guestRefreshes = 0;
   page.on("request", request => {
@@ -79,7 +84,7 @@ test("the owner enrols, invites staff, reviews activity and locks the workspace"
   await page.goto(web + "/admin", { waitUntil: "domcontentloaded" });
   await heading("Sign in to continue");
   assert.equal(guestRefreshes, 0);
-  const signed = await page.request.post(web + "/api/auth/login", {
+  const signed = await page.request.post((direct ? origin : web) + "/api/auth/login", {
     headers: { origin: web, "X-CampusFind-Client": "1" }, data: { email: user.email, password },
   });
   assert.equal(signed.status(), 200);
@@ -104,8 +109,63 @@ test("the owner enrols, invites staff, reviews activity and locks the workspace"
   await heading("Recovery overview");
   await page.getByText("Pending claims now").waitFor();
   await page.getByText("Failed matching jobs").waitFor();
+  await button("Check report visibility").click();
+  await page.getByText("Visible in Browse", { exact: true }).waitFor();
   await checkLayout();
   if (process.env.CAMPUSFIND_TEST_SCREENSHOTS) await page.screenshot({ path: process.env.CAMPUSFIND_TEST_SCREENSHOTS + "/overview.png" });
+  await button("Students").click();
+  await field("School email or matric number").fill(student.matricNumber);
+  await button("Find student").click();
+  await button("Suspend access").click();
+  await page.getByLabel("Reason for suspension").selectOption("privacy");
+  await page.getByLabel("Duration").selectOption("1");
+  await button("Review decision").click();
+  await checkLayout();
+  await button("Confirm decision").click();
+  await page.getByText("Access paused. All sessions ended.", { exact: true }).waitFor();
+
+  const learner = await browser.newPage({ viewport: { width: 360, height: 800 }, reducedMotion: "reduce" });
+  learner.on("pageerror", issue => errors.push(issue.name));
+  const press = name => learner.getByRole("button", { name, exact: true }).filter({ visible: true }).first().click();
+  await learner.addInitScript(() => localStorage.setItem("campusfind_mobile_onboarding_v1", "seen"));
+  await learner.goto(web, { waitUntil: "domcontentloaded", timeout: 90_000 });
+  await press("Community");
+  await press("Sign in to join");
+  await press("Log in with school email");
+  const emailInput = learner.getByLabel("School email", { exact: true });
+  const passwordInput = learner.getByLabel("Password", { exact: true });
+  await emailInput.fill(student.email);
+  await passwordInput.fill(password);
+  await press("Show password");
+  assert.equal(await passwordInput.getAttribute("type"), "text");
+  await press("Sign in");
+  await learner.getByLabel("Reason for appeal", { exact: true }).selectOption("mistake");
+  assert.equal(await passwordInput.getAttribute("type"), "password");
+  assert.ok(await learner.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await press("Submit appeal");
+  await learner.getByText(/Your appeal is awaiting review/).waitFor();
+  assert.equal(await passwordInput.inputValue(), "");
+  assert.equal((await learner.context().cookies()).filter(c => c.name.startsWith("campusfind_")).length, 0);
+
+  await page.bringToFront();
+  await button("Students").click();
+  await button("Appeals").click();
+  await page.getByText(/The decision was made in error/).waitFor();
+  assert.equal(await button("Keep end date").count(), 0);
+  await checkLayout();
+  await page.setViewportSize({ width: 390, height: 844 });
+  if (process.env.CAMPUSFIND_TEST_SCREENSHOTS) await page.screenshot({ path: process.env.CAMPUSFIND_TEST_SCREENSHOTS + "/students.png", fullPage: true });
+  await button("Restore access").click();
+  await button("Review decision").click();
+  await button("Confirm decision").click();
+  await page.getByText("Access restored.", { exact: true }).waitFor();
+  await emailInput.fill(student.email);
+  await passwordInput.fill(password);
+  const fresh = learner.waitForResponse(res => new URL(res.url()).pathname === "/api/auth/me" && res.status() === 200);
+  await press("Sign in");
+  await fresh;
+  await learner.close();
+
   await button("Staff and access").click();
   await button("Invite staff").click();
   await field("Institutional email").fill(staff);

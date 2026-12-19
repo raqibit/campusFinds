@@ -31,6 +31,13 @@ import accountDeletionRoutes from "./routes/account-deletions.js";
 import uploadRoutes from "./routes/uploads.js";
 import belongingsRoutes, { recoveryTags } from "./routes/belongings.js";
 
+export function readinessIssue(started: boolean, databaseState: number) {
+  // Mongoose reports connecting (2) on initial startup and during later reconnects.
+  if (!started && databaseState === 2) return "starting";
+  if (databaseState !== 1) return "database";
+  return started ? null : "starting";
+}
+
 export function createApp({ started = () => true }: { started?: () => boolean } = {}) {
   const app = express();
   const allowedOrigins = env.CLIENT_ORIGIN.split(",").map((origin) => origin.trim());
@@ -62,9 +69,10 @@ export function createApp({ started = () => true }: { started?: () => boolean } 
     next();
   });
   app.use("/api", (_request, response, next) => {
-    if (mongoose.connection.readyState !== 1) {
+    const issue = readinessIssue(started(), mongoose.connection.readyState);
+    if (issue === "database") {
       response.status(503).json({ error: { code: "DATABASE_UNAVAILABLE", message: "CampusFind is waiting for its database connection." } });
-    } else if (!started()) {
+    } else if (issue === "starting") {
       response.status(503).json({ error: { code: "BACKEND_STARTING", message: "CampusFind is starting. Please try again shortly." } });
     } else next();
   });
@@ -94,12 +102,9 @@ export function createApp({ started = () => true }: { started?: () => boolean } 
     response.json({ status: "ok", service: "campusfind-api", time: new Date().toISOString() });
   });
   app.get("/ready", (_request, response) => {
-    if (mongoose.connection.readyState !== 1) {
-      response.status(503).json({ status: "not_ready", service: "campusfind-api", reason: "database" });
-      return;
-    }
-    if (!started()) {
-      response.status(503).json({ status: "not_ready", service: "campusfind-api", reason: "starting" });
+    const reason = readinessIssue(started(), mongoose.connection.readyState);
+    if (reason) {
+      response.status(503).json({ status: "not_ready", service: "campusfind-api", reason });
       return;
     }
     response.json({ status: "ready", service: "campusfind-api" });
