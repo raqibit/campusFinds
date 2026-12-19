@@ -52,6 +52,8 @@ test("readiness shares the startup probe and lets a cancelled read detach", asyn
     baseDelayMs: 2,
     probe: async () => ++probes === 1 ? "unavailable" : "ready",
   });
+  const phases = [readiness.getSnapshot().phase];
+  readiness.subscribe(() => phases.push(readiness.getSnapshot().phase));
   const startup = readiness.ensure();
   assert.equal(startup, readiness.ensure());
   const request = new AbortController();
@@ -61,6 +63,72 @@ test("readiness shares the startup probe and lets a cancelled read detach", asyn
   assert.equal((await startup).phase, "connected");
   assert.equal(probes, 2);
   assert.equal(readiness.getSnapshot().revision, 0);
+  assert.equal(phases[0], "checking");
+  assert.equal(phases.includes("starting"), false);
+});
+
+test("only an explicit startup response announces a cold start", async t => {
+  const phases: string[] = [];
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    if (++calls === 1) return Response.json({
+      service: "campusfind-api", status: "not_ready", reason: "starting",
+    }, { status: 503 });
+    return Response.json({ service: "campusfind-api", status: "ready" });
+  });
+  const readiness = createBackendReadiness({
+    online: () => true, startupMs: 2000, baseDelayMs: 1,
+    probe: signal => readinessProbe("/ready", signal),
+  });
+  readiness.subscribe(() => phases.push(readiness.getSnapshot().phase));
+  await readiness.ensure();
+  assert.deepEqual(phases, ["starting", "connected"]);
+  await readiness.resume();
+  assert.equal(calls, 2);
+});
+
+test("restricted previews and missing routes fail promptly and recover on deliberate retry", async t => {
+  let status = 403;
+  const mock = t.mock.method(globalThis, "fetch", async () =>
+    status === 200 ? Response.json({ service: "campusfind-api", status: "ready" }) : new Response(null, { status }));
+  for (const code of [401, 403, 404, 405]) {
+    status = code;
+    const readiness = createBackendReadiness({
+      online: () => true, startupMs: 500, baseDelayMs: 1, probe: signal => readinessProbe("/ready", signal),
+    });
+    const before = mock.mock.callCount();
+    const state = await readiness.ensure();
+    assert.equal(state.phase, code < 404 ? "access" : "configuration");
+    assert.equal(state.retrying, false);
+    await readiness.resume();
+    assert.equal(mock.mock.callCount(), before + 1);
+    status = 200;
+    assert.equal((await readiness.ensure(true)).revision, 1);
+    readiness.offline();
+  }
+});
+
+test("going offline cancels a stale probe and tab resume shares one reconnect", async () => {
+  let online = true;
+  let probes = 0;
+  const readiness = createBackendReadiness({
+    online: () => online, startupMs: 2000,
+    probe: async signal => {
+      if (++probes === 1) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve()));
+      return "ready";
+    },
+  });
+  const stale = readiness.ensure();
+  await Promise.resolve();
+  online = false;
+  readiness.offline();
+  assert.equal((await stale).phase, "offline");
+  online = true;
+  const next = readiness.resume();
+  assert.equal(readiness.resume(), next);
+  assert.equal((await next).phase, "restored");
+  assert.equal(probes, 2);
+  readiness.offline();
 });
 
 test("a database outage exhausts one window and a manual retry restores reads", async () => {

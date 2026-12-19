@@ -1,11 +1,12 @@
 import bcrypt from "bcryptjs";
 import { connectDatabase } from "./config/database.js";
+import { env } from "./config/env.js";
 import { University } from "./models/university.js";
 import { User } from "./models/user.js";
 import { assertSeedAllowed } from "./services/seed-guard.js";
 
 async function seed() {
-  assertSeedAllowed(process.env.NODE_ENV);
+  assertSeedAllowed(process.env.NODE_ENV, env.MONGODB_URI);
   const seedPassword = process.env.SEED_ADMIN_PASSWORD;
   if (!seedPassword || seedPassword.length < 12) {
     throw new Error("Set SEED_ADMIN_PASSWORD to a private value of at least 12 characters before seeding.");

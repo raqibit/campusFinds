@@ -8,7 +8,6 @@ const fileEnv = Object.assign({}, ...[".env", ".env.development", ".env.local", 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? fileEnv.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:5000/api";
 const demo = (process.env.NEXT_PUBLIC_DEMO_MODE ?? fileEnv.NEXT_PUBLIC_DEMO_MODE) === "true";
 const proxyTarget = process.env.API_PROXY_TARGET ?? fileEnv.API_PROXY_TARGET;
-const localDatabase = "mongodb://127.0.0.1:27017/campusfind";
 const children = new Set();
 
 function run(args, env) {
@@ -39,10 +38,10 @@ async function main() {
   try { if (upstream && !demo) api = new URL(upstream); } catch { /* The web app displays configuration errors. */ }
   if (api) {
     if (["127.0.0.1", "localhost", "[::1]"].includes(api.hostname) && !await ready(api.origin)) {
-      const mongoUri = process.env.MONGODB_URI || localDatabase;
-      console.log(mongoUri === localDatabase ? "Starting the CampusFind API with local MongoDB." : "Starting the CampusFind API with the database selected in your shell.");
+      // Only the API reads storage and database credentials. Do not override its env files.
+      console.log("Starting the CampusFind API with the configured Atlas database.");
       const server = run(["--import", "tsx", "server/src/index.ts"], {
-        ...process.env, PORT: api.port || "5000", NODE_ENV: "development", MONGODB_URI: mongoUri,
+        ...process.env, PORT: api.port || "5000", NODE_ENV: "development",
       });
       const deadline = Date.now() + 35_000;
       let connected = false;
@@ -50,7 +49,7 @@ async function main() {
         if (await ready(api.origin)) { connected = true; break; }
         await delay(350);
       }
-      if (!connected) throw new Error("The API did not become ready. Check that MongoDB is running and the API port is free.");
+      if (!connected) throw new Error("The API did not become ready. Check API configuration, Atlas access and the API port.");
       server.once("exit", (code) => { process.exitCode = code || 1; stop(); });
     }
   }

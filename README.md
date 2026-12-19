@@ -99,34 +99,17 @@ M = 0.35I + 0.25T + 0.20A + 0.10L + 0.10D
 
 Candidates score from 0 to 100. A score of 60 creates a suggestion, and 75 sends in-app alerts to both report owners. Campus staff review ownership claims. Photo comparison is opt-in.
 
-## Local setup
+## Development setup
 
-Run `npm run dev` to start the local API and web app together. The launcher uses MongoDB at `127.0.0.1:27017/campusfind` by default, waits for API readiness, and accepts a shell-supplied `MONGODB_URI` for a different database. Use `npm run dev:web` when a separately managed API is already available.
+Use Node.js 22 and install the locked dependencies with `npm ci`. Copy `.env.example` only when creating a new environment. Preserve existing files and credentials.
 
-Requirements: Node.js 22+, npm and MongoDB. Docker Compose provides MongoDB and MinIO together. For a local MongoDB setup without MinIO, set `UPLOAD_STORAGE=local-mongo` in the API's `.env.local` and restart the API. This stores private uploads in the campus database and serves time-limited download links. S3 is the default and is required in production. Keep each environment on its selected backend or migrate its existing objects before switching.
+The application uses a named MongoDB Atlas database and a private Supabase Storage bucket. Give development its own database user, database and storage credentials. Never point a development API at production. Set the server variables in [the environment reference](docs/ENVIRONMENT.md), including `MONGODB_URI`, `JWT_SECRET` and the Supabase S3 settings.
 
-```bash
-npm install
-cp .env.example .env
-docker compose up -d
-npm run server:seed
-```
+On a new, isolated development database run `npm run db:migrate`, then `npm run db:migrate -- --check`. This provisions the campus without a default administrator or fictional reports. Run `npm run dev` to start the API and website. The launcher leaves database selection to Express. Use `npm run dev:web` if an API already exists. A web-only demo is available through explicit `NEXT_PUBLIC_DEMO_MODE=true` in development.
 
-Start the API:
+Local MongoDB and MinIO are reserved for isolated tests. The seed commands accept only an explicit test environment with an isolated loopback database named `campusfind_test_*`. Existing local volumes are preserved. Changing the connection string does not transfer old reports or photos.
 
-```bash
-npm run server:dev
-```
-
-In a second terminal, expose the API URL to the client and start the interface:
-
-```bash
-NEXT_PUBLIC_API_BASE_URL=http://localhost:5000/api npm run dev
-```
-
-Before running the seed command, set `NODE_ENV=development`, `JWT_SECRET` to a private value of at least 32 characters, and `SEED_ADMIN_PASSWORD` to a private value of at least 12 characters in your local `.env` file. The seed command refuses to run unless `NODE_ENV` is explicitly `development` or `test`; it is never a production bootstrap mechanism. Docker starts MongoDB and MinIO; the API creates the local object bucket on first use. The seed creates the University of Ibadan workspace and a local administrator using the password supplied at runtime.
-
-To populate Recently found and the browse filters in the local University of Ibadan workspace, run `npm run server:seed:reports` with `NODE_ENV=development` and `MONGODB_URI=mongodb://127.0.0.1:27017/campusfind`. This adds four lost and four found examples. Each is labelled as a sample and excluded from matching and pilot totals. Rerunning the command preserves existing samples.
+See [the admin and staff plan](docs/ADMIN_PLAN.md) for proposed roles, invitation flows and the account review process.
 
 For local email testing, start Mailpit with `docker compose up -d mailpit`. Set `SMTP_HOST=127.0.0.1`, `SMTP_PORT=1025`, `SMTP_SECURE=false`, and `EMAIL_FROM=no-reply@campusfind.test` in your local API environment. Leave the SMTP credentials blank and restart the API. The sign-in forms link to the [local mail inbox](http://127.0.0.1:8025/). Verification and reset messages are captured there. When SMTP is unconfigured, the development API prints verification codes to its console.
 
@@ -214,7 +197,7 @@ The default automated suite verifies local text and embedding similarity and wei
 Start the local services first:
 
 ```powershell
-docker compose up -d mongo minio
+docker compose --profile test up -d mongo minio
 ```
 
 Run the integration suite against a separate database. The test does not call OpenAI, SMTP, OAuth providers or object storage, so those services do not need production credentials:
@@ -229,7 +212,7 @@ npm run server:test:integration
 
 The suite generates a temporary database on loopback MongoDB and cleans up that generated database. External AI calls are disabled in test mode. See [testing](docs/TESTING.md) for the proxy and browser matrix.
 
-For a local object-storage smoke test, start the API with an isolated MinIO
+For a test-only object-storage smoke test, start the test API with an isolated MinIO
 bucket and disposable accounts. Set `CAMPUSFIND_API_URL` to the API URL ending
 in `/api` and set `CAMPUSFIND_CLAIMANT_TOKEN`, `CAMPUSFIND_ADMIN_TOKEN`
 and `CAMPUSFIND_MATCH_ID` to the test-account bearer tokens and an unclaimed
@@ -237,17 +220,7 @@ match owned by the claimant. Run `node scripts/minio-storage-smoke-test.mjs`.
 The script creates a test claim and checks that its evidence downloads only
 through an authorised review link.
 
-For a complete local smoke test, run the API and web client in separate terminals after the integration suite:
-
-```powershell
-$env:CLIENT_ORIGIN = "http://localhost:3000"
-npm run server:dev
-```
-
-```powershell
-$env:NEXT_PUBLIC_API_BASE_URL = "http://localhost:5000/api"
-npm run dev
-```
+For a manual smoke test, open a fresh shell so the test variables cannot override development settings. Follow the development setup above with a separate Atlas database and private Supabase project. Use test accounts and a mail capture service.
 
 Then verify school-email registration, email verification, password recovery, profile editing and visibility, report-photo upload, case alerts, forum discussions and moderation, claim evidence, owner-finder chat, administrator review, and two-party handover confirmation in the browser. When testing Apple sign-in, use HTTPS-compatible deployment URLs and real provider credentials. The local email fallback prints verification codes in the API console.
 

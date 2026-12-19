@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import mongoose, { Types } from "mongoose";
-import { bindCampusDatabase, ensureLocalCampus } from "./config/campus.js";
+import { bindCampusDatabase, ensureCampus } from "./config/campus.js";
 import { connectDatabase } from "./config/database.js";
 import { env } from "./config/env.js";
 import { Report } from "./models/report.js";
@@ -69,17 +69,13 @@ export async function seedSampleReports(university: Types.ObjectId, now = new Da
 }
 
 async function main() {
-  assertSeedAllowed(process.env.NODE_ENV);
-  const database = new URL(env.MONGODB_URI);
-  if (database.protocol !== "mongodb:" || !["localhost", "127.0.0.1", "[::1]"].includes(database.hostname)) {
-    throw new Error("Sample reports require a local MongoDB database.");
-  }
+  assertSeedAllowed(process.env.NODE_ENV, env.MONGODB_URI);
   if (env.CAMPUS_SHORT_NAME !== "UI") throw new Error("These sample reports use University of Ibadan landmarks.");
 
   try {
     await connectDatabase();
     await bindCampusDatabase();
-    await ensureLocalCampus();
+    await ensureCampus();
     const workspace = await University.findOne({ shortName: "UI", active: true }).select("_id").lean();
     if (!workspace) throw new Error("The University of Ibadan workspace is inactive.");
     const { total, inserted } = await seedSampleReports(workspace._id);
