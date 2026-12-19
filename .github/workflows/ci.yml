@@ -61,6 +61,14 @@ jobs:
           npm install --no-save --package-lock=false playwright@1.57.0
           npx --no-install playwright install --with-deps chromium
           node --import tsx --test tests/session-browser.test.mjs
+      - name: Verify staff enrolment, access changes and workspace locking
+        if: github.event_name == 'pull_request'
+        env:
+          NODE_ENV: test
+          MONGODB_URI: mongodb://127.0.0.1:27017
+          RUN_API_INTEGRATION_TESTS: "1"
+          JWT_SECRET: campusfind-ci-test-only-signing-key
+        run: node --import tsx --test tests/staff-browser.test.mjs
       - name: Verify connection recovery, drafts and report layouts in Chromium
         if: github.event_name == 'pull_request'
         env:

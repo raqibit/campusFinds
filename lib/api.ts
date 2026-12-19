@@ -8,6 +8,7 @@ import { browserApiBase, demoEnabled, webConfig } from "./client-config";
 import { backend } from "./connection";
 import { prepareImageForUpload } from "./image-preparation";
 export const sessionStorageKey = "campusfind_session";
+export const staffLockChannel = "campusfind_staff_lock";
 
 import type { CampusMemberScope, ProfileDetails } from "@/server/src/config/profile-options";
 
@@ -25,6 +26,8 @@ export interface ApiSession {
     verified: boolean;
     linkedProviders?: string[];
     features?: { belongings: boolean; recoveryTags: boolean };
+    staffWorkspace?: boolean;
+    staffRemainingMs?: number;
     university: { id: string; name: string; shortName: string };
   };
 }
@@ -211,7 +214,7 @@ function availabilityError(phase: Readiness["phase"]) {
   return new ApiRequestError("CampusFind cannot be reached right now. Try reconnecting.", 503, "API_UNAVAILABLE");
 }
 
-const mailRequests = new Set(["/auth/register", "/auth/resend-verification", "/auth/password-reset/request"]);
+const mailRequests = new Set(["/auth/register", "/auth/resend-verification", "/auth/password-reset/request", "/staff/invitations", "/staff/owner-invite"]);
 
 async function fetchJson(url: string, options: RequestInit, timeoutMs = 15_000) {
   const controller = new AbortController();
@@ -294,7 +297,7 @@ function refreshAccess(base: string, revision: number) {
   return refreshInFlight;
 }
 
-async function request<T>(path: string, options: RequestInit = {}, token?: string, allowRefresh = true) {
+export async function request<T>(path: string, options: RequestInit = {}, token?: string, allowRefresh = true) {
   const base = browserApiBase();
   if (!base) throw new ApiRequestError("CampusFind account and report services are unavailable.", 503, "API_CONFIGURATION");
   const browser = typeof window !== "undefined";

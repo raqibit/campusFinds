@@ -14,6 +14,8 @@ import { ReportWatch } from "../models/report-watch.js";
 import { PushDevice } from "../models/push-device.js";
 import { UserSession } from "../models/user-session.js";
 import { User } from "../models/user.js";
+import { StaffGrant } from "../models/staff-grant.js";
+import { env } from "../config/env.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -63,6 +65,10 @@ router.patch("/:id", requireAdmin, asyncRoute(async (request, response) => {
   if (!account) throw new AppError(409, "The deletion request is no longer pending.", "DELETION_CHANGED");
 
   if (status === "approved") {
+    if (env.FEATURE_STAFF_ACCESS && (id === env.STAFF_OWNER_ID ||
+        await StaffGrant.exists({ university: universityId, account: id, state: "active" }))) {
+      throw new AppError(409, "Remove management access before reviewing account deletion.", "STAFF_ACCESS_ACTIVE");
+    }
     const reports = await Report.find({ reporter: id, university: universityId }).distinct("_id");
     const matches = await Match.find({ university: universityId, $or: [{ lostReport: { $in: reports } }, { foundReport: { $in: reports } }] }).distinct("_id");
     const claimScope = { $or: [{ claimant: id }, { match: { $in: matches } }] };

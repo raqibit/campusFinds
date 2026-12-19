@@ -11,6 +11,9 @@ const schema = z.object({
   CAMPUS_NAME: z.string().trim().min(1).default("University of Ibadan"),
   CAMPUS_EMAIL_DOMAIN: z.string().trim().toLowerCase().default("ui.edu.ng"),
   CAMPUS_STAFF_EMAILS: z.string().default(""),
+  FEATURE_STAFF_ACCESS: z.enum(["true", "false"]).default("false").transform(value => value === "true"),
+  STAFF_OWNER_ID: z.string().trim().toLowerCase().default(""),
+  STAFF_MFA_KEY: z.string().trim().default(""),
   CAMPUS_REPORTING_STATIONS: z.string().max(1000).default(""),
   FEATURE_BELONGINGS: z.enum(["true", "false"]).default("false").transform(value => value === "true"),
   FEATURE_RECOVERY_TAGS: z.enum(["true", "false"]).default("false").transform(value => value === "true"),
@@ -58,6 +61,15 @@ const schema = z.object({
 
 export function parseEnv(source: NodeJS.ProcessEnv = process.env) {
   const result = schema.superRefine((config, context) => {
+    if (config.FEATURE_STAFF_ACCESS) {
+      if (!/^[a-f\d]{24}$/.test(config.STAFF_OWNER_ID)) {
+        context.addIssue({ code: "custom", path: ["STAFF_OWNER_ID"], message: "Choose one verified account by its MongoDB ID." });
+      }
+      const key = Buffer.from(config.STAFF_MFA_KEY, "base64url");
+      if (key.length !== 32 || key.toString("base64url") !== config.STAFF_MFA_KEY || config.STAFF_MFA_KEY === config.JWT_SECRET) {
+        context.addIssue({ code: "custom", path: ["STAFF_MFA_KEY"], message: "A separate random 32-byte base64url key is required." });
+      }
+    }
     if (config.CAMPUS_SHORT_NAME !== "UI" && (config.CAMPUS_EMAIL_DOMAIN === "ui.edu.ng" || config.CAMPUS_NAME === "University of Ibadan")) {
       context.addIssue({ code: "custom", message: "Set a distinct institution name and email domain for this campus." });
     }

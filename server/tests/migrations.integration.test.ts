@@ -26,13 +26,13 @@ test("migrations retry incomplete work, preserve records, and stamp a version on
     await db.collection("matches").insertOne({ _id: match, lostReport, foundReport });
     await db.collection("forumthreads").insertOne({ title: "Legacy campus discussion" });
 
-    assert.equal((await pendingMigrations(db)).length, 2);
+    assert.equal((await pendingMigrations(db)).length, 3);
     await assert.rejects(runMigrations(db), /HANDOVER_RECONCILIATION_REQUIRED/);
-    assert.equal((await pendingMigrations(db)).length, 2);
+    assert.equal((await pendingMigrations(db)).length, 3);
 
     await reports.insertOne({ _id: foundReport, title: "Legacy found report" });
     const runs = await Promise.all([runMigrations(db), runMigrations(db)]);
-    assert.deepEqual(runs.flat(), ["001-recovery-baseline", "002-belongings-and-report-media"]);
+    assert.deepEqual(runs.flat(), ["001-recovery-baseline", "002-belongings-and-report-media", "003-staff-grants"]);
     assert.deepEqual(await runMigrations(db), []);
     assert.deepEqual(await verifyMigrations(db, "UI"), { pending: [], missingIndexes: [], campusBound: true });
     const legacy = await reports.findOne({ _id: lostReport });

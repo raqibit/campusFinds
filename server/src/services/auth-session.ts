@@ -52,13 +52,18 @@ function setSessionCookies(response: Response, userId: string, universityId: str
   return accessToken;
 }
 
-export async function createLoginSession(user: { id: string; universityId: string }, response: Response) {
+export async function createLoginSession(user: { id: string; universityId: string }, response: Response,
+  elevation?: { previous: string; proof: { staffGrant: string; staffVersion: number; staffUntil: Date } }) {
   const refreshToken = randomBytes(48).toString("base64url");
   const session = await UserSession.create({
+    ...elevation?.proof,
     user: user.id,
     refreshTokenHash: hash(refreshToken),
     expiresAt: new Date(Date.now() + refreshDays * 86_400_000),
   });
+  if (elevation) {
+    await PushDevice.updateMany({ user: user.id, session: elevation.previous }, { session: session._id });
+  }
   return setSessionCookies(response, user.id, user.universityId, session.id, refreshToken);
 }
 

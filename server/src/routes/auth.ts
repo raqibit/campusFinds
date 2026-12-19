@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { Router } from "express";
 import { hasBelongingsAccess } from "../services/belongings-access.js";
+import { eligibleForWorkspace } from "../services/staff-access.js";
 import type { Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import { rateLimit } from "express-rate-limit";
@@ -197,6 +198,7 @@ function safeUser(user: {
     matricVerified: Boolean(user.matricVerified),
     role: user.role,
     verified: user.verified,
+    ...(eligibleForWorkspace(user.id || user._id?.toString() || "", user.email) && { staffWorkspace: true }),
     ...(hasBelongingsAccess(user.email, user.role) && { features: { belongings: true, recoveryTags: env.FEATURE_RECOVERY_TAGS } }),
     linkedProviders: user.identities?.some((identity) => identity.provider === "apple") ? ["apple"] : [],
     university: { id: university._id.toString(), name: university.name, shortName: university.shortName },
@@ -206,7 +208,9 @@ function safeUser(user: {
 async function respondWithSession(user: InstanceType<typeof User>, university: { _id: Types.ObjectId; name: string; shortName: string; active?: boolean }, response: Response) {
   if (university.shortName !== env.CAMPUS_SHORT_NAME) throw new AppError(403, "Use your institution’s workspace.", "UNIVERSITY_OUT_OF_SCOPE");
   await createLoginSession({ id: user.id, universityId: university._id.toString() }, response);
-  response.json({ data: { user: safeUser(user, university) } });
+  const account = safeUser(user, university);
+  if (env.FEATURE_STAFF_ACCESS && env.STAFF_OWNER_ID === user.id) account.role = "student";
+  response.json({ data: { user: account } });
 }
 
 async function activeCampusUniversity() {
@@ -553,7 +557,11 @@ router.get(
     const user = await User.findById(request.auth!.userId).populate("university", "name shortName").lean();
     if (!user) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
     const university = user.university as unknown as { _id: Types.ObjectId; name: string; shortName: string };
-    response.json({ data: { user: safeUser(user, university) } });
+    const staff = request.auth!.staff;
+    response.json({ data: { user: {
+      ...safeUser(user, university), role: request.auth!.role,
+      ...(staff && { staffRemainingMs: Math.max(0, staff.until.getTime() - Date.now()) }),
+    } } });
   }),
 );
 

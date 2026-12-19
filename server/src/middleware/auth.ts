@@ -10,6 +10,7 @@ import { University } from "../models/university.js";
 import { User } from "../models/user.js";
 import type { UserRole } from "../services/jwt.js";
 import { memberIdentity } from "../config/campus.js";
+import { sessionGrant } from "../services/staff-access.js";
 
 const tokenPayloadSchema = z.object({
   sub: z.string().regex(/^[a-f\d]{24}$/i),
@@ -28,6 +29,9 @@ type AuthContext = {
   universityId: Types.ObjectId;
   universityActive: boolean;
   universityShortName: string;
+  staffGrant?: Types.ObjectId;
+  staffVersion?: number;
+  staffUntil?: Date;
 };
 
 export async function requireAuth(request: Request, _response: Response, next: NextFunction) {
@@ -76,6 +80,9 @@ export async function requireAuth(request: Request, _response: Response, next: N
         universityId: "$campus._id",
         universityActive: "$campus.active",
         universityShortName: "$campus.shortName",
+        staffGrant: 1,
+        staffVersion: 1,
+        staffUntil: 1,
       } },
     ]);
     if (!context || context.userId.toString() !== payload.sub) {
@@ -95,11 +102,16 @@ export async function requireAuth(request: Request, _response: Response, next: N
       next(new AppError(403, "This university workspace is inactive.", "UNIVERSITY_INACTIVE"));
       return;
     }
+    const staff = await sessionGrant(context);
+    // A managed role belongs only to a recently verified session.
+    const owner = env.FEATURE_STAFF_ACCESS && env.STAFF_OWNER_ID === payload.sub;
+    const role = staff ? (staff.role === "owner" ? "admin" : staff.role) : owner ? "student" : context.role;
     request.auth = {
       sessionId: payload.sid,
       userId: context.userId.toString(),
       universityId: context.universityId.toString(),
-      role: context.role,
+      role,
+      staff,
       membership,
     };
     next();

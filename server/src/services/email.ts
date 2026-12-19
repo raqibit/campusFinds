@@ -72,14 +72,33 @@ export async function sendVerificationCode(email: string, code: string, purpose:
     throw new AppError(503, "Email delivery is temporarily unavailable. Please try again shortly.", "EMAIL_DELIVERY_UNAVAILABLE");
   }
 
+  await deliver(email, purpose, accountCodeMessage(purpose, code));
+  return "email";
+}
+
+export async function sendStaffInvitation(email: string, code: string, role: "owner" | "admin" | "security") {
+  const label = { owner: "project owner", admin: "administrator", security: "security officer" }[role];
+  const url = env.CLIENT_ORIGIN.split(",")[0]!.trim() + "/admin";
+  const subject = "CampusFind · Activate staff access";
+  const instructions = "Sign in with this address. If you need an account, register with your own password and campus number first. Open Staff access and enter this code within 24 hours. You will need an authenticator app.";
+  const note = "Do not share your code or password. If you did not expect this invitation, ignore it and contact your campus coordinator.";
+  await deliver(email, "staff_invitation", {
+    subject,
+    text: [subject, env.CAMPUS_NAME, "Role · " + label, instructions, url, code, note].join("\n\n"),
+    html: '<main style="max-width:520px;padding:24px;font:16px/1.5 Arial,sans-serif;color:#173b2d">' +
+      '<h1>CampusFind</h1><p>' + htmlText(env.CAMPUS_NAME) + ' · ' + label + '</p><p>' + instructions +
+      '</p><p style="font: bold 18px monospace;overflow-wrap:anywhere">' + htmlText(code) + '</p><p><a href="' +
+      htmlText(url) + '">Open staff access</a></p><p>' + note + '</p></main>',
+  });
+}
+
+async function deliver(email: string, purpose: CodePurpose | "staff_invitation", message: ReturnType<typeof accountCodeMessage>) {
+  if (!env.SMTP_HOST || !env.EMAIL_FROM) {
+    throw new AppError(503, "Email delivery is temporarily unavailable.", "EMAIL_DELIVERY_UNAVAILABLE");
+  }
   const transport = emailTransport(env.SMTP_HOST);
   try {
-    await transport.sendMail({
-      from: env.EMAIL_FROM,
-      to: email,
-      ...accountCodeMessage(purpose, code),
-    });
-    return "email";
+    await transport.sendMail({ from: env.EMAIL_FROM, to: email, ...message });
   } catch (issue) {
     const candidate = issue && typeof issue === "object" && "code" in issue ? issue.code : undefined;
     const failure = typeof candidate === "string" && smtpFailureCodes.has(candidate) ? candidate : "SMTP_FAILED";
