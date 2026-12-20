@@ -2,6 +2,12 @@
 
 See [production readiness](PRODUCTION_READINESS.md) and [testing](TESTING.md) for the current release checks. Older entries below describe their original revisions.
 
+## Database startup and reset checks
+
+- Development and production share pending migrations, the single-campus binding and a readiness check. Read-only operations cannot create the workspace.
+- Isolated integration coverage includes concurrent startup from an empty users collection, a guest feed with zero reports, missing campus and ledger records, restored readiness and surviving foreign references. Storage retention tests protect files created before the workspace.
+- No production reset, migration or cleanup is part of the test procedure. See [operations](OPERATIONS.md#after-an-atlas-reset) before enabling a rebuilt workspace.
+
 ## API structure and cloud storage
 
 - [x] Separated request routing, named controllers, access checks, error handling, email code issuance and file processing. The frontend and public API paths are unchanged.

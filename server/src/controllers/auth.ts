@@ -12,7 +12,8 @@ import { Claim } from "../models/claim.js";
 import { EmailVerification } from "../models/email-verification.js";
 import { OAuthAttempt } from "../models/oauth-attempt.js";
 import { Report } from "../models/report.js";
-import { University } from "../models/university.js";
+import type { University } from "../models/university.js";
+import { activeCampusUniversity } from "../services/campus-workspace.js";
 import { User } from "../models/user.js";
 import { env } from "../config/env.js";
 import { assertClientOrigin, assertCookieMutationIsSameSite, clearLoginCookies, clearOAuthStateCookie, createLoginSession, getCookie, revokeAccountSessions, revokeLoginSession, rotateLoginSession, setOAuthStateCookie, studentAccessPaused } from "../services/auth-session.js";
@@ -82,12 +83,6 @@ async function respondWithSession(user: InstanceType<typeof User>, university: {
   const account = safeUser(user, university);
   if (env.FEATURE_STAFF_ACCESS && env.STAFF_OWNER_ID === user.id) account.role = "student";
   response.json({ data: { user: account } });
-}
-
-async function activeCampusUniversity() {
-  const university = await University.findOne({ shortName: env.CAMPUS_SHORT_NAME, active: true });
-  if (!university) throw new AppError(503, "This campus workspace is unavailable.", "CAMPUS_UNAVAILABLE");
-  return university;
 }
 
 export const register = asyncRoute(async (request, response) => {

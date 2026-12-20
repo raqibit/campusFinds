@@ -107,7 +107,9 @@ Use Node.js 22 and install the locked dependencies with `npm ci`. Copy `.env.exa
 
 The application uses a named MongoDB Atlas database and a private Supabase Storage bucket. Give development its own database user, database and storage credentials. Never point a development API at production. Set the server variables in [the environment reference](docs/ENVIRONMENT.md), including `MONGODB_URI`, `JWT_SECRET` and the Supabase S3 settings.
 
-On a new, isolated development database run `npm run db:migrate`, then `npm run db:migrate -- --check`. This provisions the campus without a default administrator or fictional reports. Run `npm run dev` to start the API and website. The launcher leaves database selection to Express. Use `npm run dev:web` if an API already exists. A web-only demo is available through explicit `NEXT_PUBLIC_DEMO_MODE=true` in development.
+Run `npm run dev` from this checkout to start Express and Next.js together. Express runs pending migrations before accepting traffic. A new database gets the University of Ibadan workspace and indexes, with no default accounts or sample reports. Verify it with `npm run db:check`. See [database recovery](docs/OPERATIONS.md#after-an-atlas-reset) before reusing a bucket from a previous database.
+
+Use `npm run dev:web` for an already running API and set `API_PROXY_TARGET` to its origin. In this repository `npm start` serves the last Next.js production build only. Changing a browser-facing API URL requires a new build. Local sample browsing requires an explicit `NEXT_PUBLIC_DEMO_MODE=true` in development.
 
 See [the admin and staff plan](docs/ADMIN_PLAN.md) for proposed roles, invitation flows and the account review process.
 

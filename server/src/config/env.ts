@@ -119,8 +119,8 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env) {
           context.addIssue({ code: "custom", path: [name], message: "Use the HTTPS Supabase endpoint ending in /storage/v1/s3." });
         }
       }
-      if (!config.S3_ACCESS_KEY_ID || !config.S3_SECRET_ACCESS_KEY) {
-        context.addIssue({ code: "custom", path: ["S3_ACCESS_KEY_ID"], message: "Supabase requires an S3 key ID and secret." });
+      for (const key of ["S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"] as const) {
+        if (!config[key]?.trim()) context.addIssue({ code: "custom", path: [key], message: "Required for private Supabase storage." });
       }
     }
     if (config.NODE_ENV === "production") {
@@ -151,8 +151,9 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env) {
     }
   }).safeParse({
     ...source,
-    // Test fixtures own their connection. A test process must never inherit an application database.
-    MONGODB_URI: source.NODE_ENV === "test" ? "" : source.MONGODB_URI,
+    // Test fixtures own their connection. Empty strings also let Zod report missing services together.
+    MONGODB_URI: source.NODE_ENV === "test" ? "" : source.MONGODB_URI ?? "",
+    JWT_SECRET: source.JWT_SECRET ?? "",
     API_PUBLIC_URL: source.API_PUBLIC_URL?.trim() || source.RENDER_EXTERNAL_URL?.trim() || undefined,
   });
   if (!result.success) {

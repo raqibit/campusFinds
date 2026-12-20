@@ -90,7 +90,8 @@ test("development and production require Atlas and private Supabase, without imp
       assert.throws(() => parseEnv({ ...configured, S3_ENDPOINT }), /S3_ENDPOINT/);
     }
     assert.throws(() => parseEnv({ ...configured, UPLOAD_STORAGE: "unsupported" }), /UPLOAD_STORAGE/);
-    assert.throws(() => parseEnv({ ...configured, S3_SECRET_ACCESS_KEY: undefined }), /S3_ACCESS_KEY_ID/);
+    assert.throws(() => parseEnv({ ...configured, S3_ACCESS_KEY_ID: undefined }), /S3_ACCESS_KEY_ID/);
+    assert.throws(() => parseEnv({ ...configured, S3_SECRET_ACCESS_KEY: undefined }), /S3_SECRET_ACCESS_KEY/);
   }
 });
 
@@ -101,4 +102,14 @@ test("test processes cannot inherit an application database or load fixtures int
   for (const mode of ["development", "production", undefined]) assert.throws(() => assertTestDatabase(mode, name));
   assert.throws(() => assertTestDatabase("test", "campusfind"));
   assert.throws(() => assertTestDatabase("test", "campusfind_test_demo"));
+});
+
+test("a fresh development checkout reports all missing API settings in one pass", () => {
+  assert.throws(() => parseEnv({ NODE_ENV: "development" }), error => {
+    assert.ok(error instanceof Error);
+    for (const key of ["MONGODB_URI", "JWT_SECRET", "S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]) {
+      assert.ok(error.message.includes(key), key);
+    }
+    return true;
+  });
 });

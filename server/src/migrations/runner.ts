@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { mongo } from "mongoose";
-import { applyRecoveryBaseline, baselineModels } from "./recovery-baseline.js";
+import { applyRecoveryBaseline, workspaceModels } from "./recovery-baseline.js";
 import { Belonging } from "../models/belonging.js";
 import { Report } from "../models/report.js";
 import { StaffGrant } from "../models/staff-grant.js";
 import { User } from "../models/user.js";
+import { hasActiveWorkspace } from "../services/campus-workspace.js";
 
 const migrations = [
   { id: "001-recovery-baseline", apply: applyRecoveryBaseline },
@@ -40,7 +41,7 @@ function databaseCode(issue: unknown) {
 }
 
 export async function pendingMigrations(db: mongo.Db) {
-  const complete = await registry(db).find({ completedAt: { $exists: true } }, { projection: { _id: 1 } }).toArray();
+  const complete = await registry(db).find({ completedAt: { $exists: true } }, { projection: { _id: 1 }, maxTimeMS: 2000 }).toArray();
   const versions = new Set(complete.map(row => row._id));
   return migrations.filter(migration => !versions.has(migration.id));
 }
@@ -124,9 +125,9 @@ export async function verifyMigrations(db: mongo.Db, campus: string) {
   const pending = (await pendingMigrations(db)).map(migration => migration.id);
   if (pending.length) return { pending, missingIndexes: [], campusBound: false };
 
-  const binding = await db.collection<{ _id: string; campus: string }>("campusbindings").findOne({ _id: "workspace" });
+  const campusBound = await hasActiveWorkspace(db, campus);
   const missingIndexes: string[] = [];
-  for (const model of [...baselineModels, Belonging, StaffGrant]) {
+  for (const model of workspaceModels) {
     const declared = model.schema.indexes();
     if (!declared.length) continue;
     let indexes: mongo.IndexDescriptionInfo[];
@@ -142,5 +143,5 @@ export async function verifyMigrations(db: mongo.Db, campus: string) {
       }
     }
   }
-  return { pending, missingIndexes, campusBound: binding?.campus === campus };
+  return { pending, missingIndexes, campusBound };
 }

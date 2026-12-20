@@ -1,5 +1,7 @@
-import { ensureCampus } from "../config/campus.js";
+import { env } from "../config/env.js";
 import { AuditEvent } from "../models/audit-event.js";
+import { Belonging } from "../models/belonging.js";
+import { StaffGrant } from "../models/staff-grant.js";
 import { CampusFollow } from "../models/campus-follow.js";
 import { CampusStatus, CampusStatusReaction } from "../models/campus-status.js";
 import { ChatMessage } from "../models/chat-message.js";
@@ -32,8 +34,25 @@ export const baselineModels = [
   StudyGroup, StudySession, AuditEvent, MatchingJob,
 ];
 
+export const workspaceModels = [...baselineModels, Belonging, StaffGrant];
+
 export async function applyRecoveryBaseline(assertLease: () => void) {
-  await ensureCampus();
+  // Never replace a missing campus with an unrelated ObjectId while its records survive.
+  if (!await University.exists({ shortName: env.CAMPUS_SHORT_NAME })) {
+    for (const model of workspaceModels) {
+      if (!model.schema.path("university")) continue;
+      assertLease();
+      const linked = await model.collection.findOne({ university: { $ne: null } }, { projection: { _id: 1 } });
+      if (linked) throw new Error("CAMPUS_RECONCILIATION_REQUIRED");
+    }
+    assertLease();
+    await University.updateOne({ shortName: env.CAMPUS_SHORT_NAME }, {
+      $setOnInsert: {
+        name: env.CAMPUS_NAME, shortName: env.CAMPUS_SHORT_NAME,
+        emailDomain: env.CAMPUS_EMAIL_DOMAIN, campuses: ["Main Campus"], active: true,
+      },
+    }, { upsert: true });
+  }
   // Backfill ownership constraints for handovers that predate the found-report index.
   for await (const handover of Handover.find({
     $or: [{ foundReport: null }, { completedAt: null }],

@@ -22,14 +22,16 @@ function stop() {
   for (const child of children) child.kill();
 }
 
-async function ready(origin) {
+async function probe(origin) {
   try {
-    const response = await fetch(new URL("/ready", origin), { signal: AbortSignal.timeout(800) });
-    if (!response.ok) return false;
-    const health = await response.json();
-    return health.status === "ready" && health.service === "campusfind-api";
-  } catch {
-    return false;
+    const response = await fetch(new URL("/ready", origin), { signal: AbortSignal.timeout(3000), redirect: "manual" });
+    const health = await response.json().catch(() => null);
+    if (health?.service !== "campusfind-api") throw new Error("The API port is occupied by another service. Check API_PROXY_TARGET.");
+    return response.ok && health.status === "ready" ? "ready" : "starting";
+  } catch (error) {
+    if (error.cause?.code === "ECONNREFUSED") return "absent";
+    if (error.name === "TimeoutError") return "starting";
+    throw error;
   }
 }
 
@@ -38,20 +40,29 @@ async function main() {
   let api;
   try { if (upstream && !demo) api = new URL(upstream); } catch { /* The web app displays configuration errors. */ }
   if (api) {
-    if (["127.0.0.1", "localhost", "[::1]"].includes(api.hostname) && !await ready(api.origin)) {
-      // Only the API reads storage and database credentials. Do not override its env files.
-      console.log("Starting the CampusFind API with the configured Atlas database.");
-      const server = run(["--import", "tsx", "server/src/index.ts"], {
-        ...process.env, PORT: api.port || "5000", NODE_ENV: "development",
-      });
-      const deadline = Date.now() + 35_000;
-      let connected = false;
-      while (Date.now() < deadline && server.exitCode === null && server.signalCode === null) {
-        if (await ready(api.origin)) { connected = true; break; }
-        await delay(350);
+    if (["127.0.0.1", "localhost", "[::1]"].includes(api.hostname)) {
+      let state = await probe(api.origin);
+      let server;
+      if (state === "absent") {
+        if (api.protocol !== "http:" || !api.port) throw new Error("Choose a local HTTP API port in API_PROXY_TARGET.");
+        console.log("Starting the CampusFind API with the configured Atlas database.");
+        server = run(["--import", "tsx", "server/src/index.ts"], {
+          ...process.env, PORT: api.port, NODE_ENV: "development",
+        });
       }
-      if (!connected) throw new Error("The API did not become ready. Check API configuration, Atlas access and the API port.");
-      server.once("exit", (code) => { process.exitCode = code || 1; stop(); });
+      // A slow API might already own the port. Wait for it instead of launching a second instance.
+      const deadline = Date.now() + 75_000;
+      let wait = 300;
+      while (state !== "ready") {
+        if (server && (server.exitCode !== null || server.signalCode !== null)) {
+          throw new Error("API startup failed. Check the fields above and the .env.local file in " + process.cwd());
+        }
+        if (Date.now() >= deadline) throw new Error("The API did not become ready. Check Atlas access and the migration logs.");
+        await delay(wait);
+        state = await probe(api.origin);
+        wait = Math.min(2000, wait * 2);
+      }
+      server?.once("exit", (code) => { process.exitCode = code || 1; stop(); });
     }
   }
 

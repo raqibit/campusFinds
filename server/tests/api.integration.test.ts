@@ -816,7 +816,8 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
       await University.create({shortName:"SYN",name:"Synthetic Institute",emailDomain:"synthetic.example",active:true});
       try {
         Object.assign(env,{SMTP_HOST:"",NODE_ENV:"development",CAMPUS_SHORT_NAME:"SYN",CAMPUS_NAME:"Synthetic Institute",CAMPUS_EMAIL_DOMAIN:"synthetic.example",CAMPUS_STAFF_EMAILS:"staff@synthetic.example"});
-        const { memberIdentity, bindCampusDatabase } = await import("../src/config/campus.js");
+        const { memberIdentity } = await import("../src/config/campus.js");
+        const { bindCampusDatabase } = await import("../src/services/campus-workspace.js");
         assert.equal(memberIdentity("staff@synthetic.example").membership, "staff");
         assert.throws(()=>memberIdentity("student@ui.edu.ng"));
         await assert.rejects(bindCampusDatabase(), /another institution/);

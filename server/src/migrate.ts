@@ -1,9 +1,9 @@
 import mongoose from "mongoose";
 import { parseArgs } from "node:util";
-import { bindCampusDatabase } from "./config/campus.js";
+import { initializeDatabase } from "./services/database-state.js";
 import { connectDatabase } from "./config/database.js";
 import { env } from "./config/env.js";
-import { runMigrations, verifyMigrations } from "./migrations/runner.js";
+import { verifyMigrations } from "./migrations/runner.js";
 
 async function main() {
   const { values } = parseArgs({ options: { check: { type: "boolean" } } });
@@ -15,8 +15,7 @@ async function main() {
     if (!verification.campusBound || verification.pending.length || verification.missingIndexes.length) process.exitCode = 1;
     return;
   }
-  await bindCampusDatabase();
-  const applied = await runMigrations(db);
+  const applied = await initializeDatabase(db);
   console.info(JSON.stringify({ event: "migrations_complete", applied }));
 }
 
