@@ -1,32 +1,6 @@
-import { Schema, model } from "mongoose";
 import { env } from "./env.js";
 import { classifyStudentEmail } from "./identity.js";
 import { AppError } from "../lib/errors.js";
-import { University } from "../models/university.js";
-
-const CampusBinding = model("CampusBinding", new Schema({ _id: String, campus: { type: String, required: true } }));
-
-// Workers use private storage and delivery credentials belonging to this deployment.
-export async function bindCampusDatabase() {
-  if (await University.exists({ shortName: { $ne: env.CAMPUS_SHORT_NAME } })) {
-    throw new Error("This database contains another institution. Configure a separate MongoDB database for this deployment.");
-  }
-  await CampusBinding.updateOne({ _id: "workspace" }, { $setOnInsert: { campus: env.CAMPUS_SHORT_NAME } }, { upsert: true });
-  const binding = await CampusBinding.findById("workspace").lean();
-  if (binding?.campus !== env.CAMPUS_SHORT_NAME) throw new Error("This database is assigned to another institution.");
-}
-
-export function ensureCampus() {
-  return University.updateOne({ shortName: env.CAMPUS_SHORT_NAME }, {
-    $setOnInsert: {
-      name: env.CAMPUS_NAME,
-      shortName: env.CAMPUS_SHORT_NAME,
-      emailDomain: env.CAMPUS_EMAIL_DOMAIN,
-      campuses: ["Main Campus"],
-      active: true,
-    },
-  }, { upsert: true });
-}
 
 export function memberIdentity(email: string) {
   email = email.trim().toLowerCase();

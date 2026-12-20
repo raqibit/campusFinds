@@ -7,7 +7,7 @@ test("migrations retry incomplete work, preserve records, and stamp a version on
 }, async () => {
   const name = configureTestDatabase();
   const { default: mongoose, Types } = await import("mongoose");
-  const { bindCampusDatabase } = await import("../src/config/campus.js");
+  const { bindCampusDatabase } = await import("../src/services/campus-workspace.js");
   const { pendingMigrations, runMigrations, verifyMigrations } = await import("../src/migrations/runner.js");
   const { db } = await connectTestDatabase({ autoIndex: false });
   assert.ok(db && db.databaseName === name);

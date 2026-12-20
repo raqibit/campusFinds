@@ -38,8 +38,16 @@ export function readinessIssue(started: boolean, databaseState: number) {
   return started ? null : "starting";
 }
 
-export function createApp({ started = () => true }: { started?: () => boolean } = {}) {
+export function createApp({ started = () => true, workspaceReady }: {
+  started?: () => boolean;
+  workspaceReady?: () => Promise<boolean>;
+} = {}) {
   const app = express();
+  async function availability() {
+    const issue = readinessIssue(started(), mongoose.connection.readyState);
+    if (issue || !workspaceReady) return issue;
+    return await workspaceReady() ? null : "database";
+  }
   const allowedOrigins = env.CLIENT_ORIGIN.split(",").map((origin) => origin.trim());
 
   app.disable("x-powered-by");
@@ -68,8 +76,8 @@ export function createApp({ started = () => true }: { started?: () => boolean } 
     response.setHeader("X-Robots-Tag", "noindex, nofollow");
     next();
   });
-  app.use("/api", (_request, response, next) => {
-    const issue = readinessIssue(started(), mongoose.connection.readyState);
+  app.use("/api", async (_request, response, next) => {
+    const issue = await availability();
     if (issue === "database") {
       response.status(503).json({ error: { code: "DATABASE_UNAVAILABLE", message: "CampusFind is waiting for its database connection." } });
     } else if (issue === "starting") {
@@ -101,8 +109,8 @@ export function createApp({ started = () => true }: { started?: () => boolean } 
   app.get("/health", (_request, response) => {
     response.json({ status: "ok", service: "campusfind-api", time: new Date().toISOString() });
   });
-  app.get("/ready", (_request, response) => {
-    const reason = readinessIssue(started(), mongoose.connection.readyState);
+  app.get("/ready", async (_request, response) => {
+    const reason = await availability();
     if (reason) {
       response.status(503).json({ status: "not_ready", service: "campusfind-api", reason });
       return;

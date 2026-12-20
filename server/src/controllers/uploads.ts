@@ -1,5 +1,4 @@
-import { University } from "../models/university.js";
-import { env } from "../config/env.js";
+import { findActiveCampus } from "../services/campus-workspace.js";
 import { Belonging } from "../models/belonging.js";
 import { canManageBelongings } from "../services/belongings-access.js";
 import { purposes, saveMedia } from "../services/media-uploads.js";
@@ -16,7 +15,7 @@ export const openPublicImage = asyncRoute(async (request, response) => {
   const key = z.string().min(1).max(500).parse(request.query.key);
   if (!isSafeUploadKey(key, "report-media")) throw new AppError(404, "Image not found.", "MEDIA_NOT_FOUND");
 
-  const campus = await University.findOne({ shortName: env.CAMPUS_SHORT_NAME, active: true }).select("_id");
+  const campus = await findActiveCampus().select("_id").lean();
   const report = campus && await Report.exists({
     ...publicReportFilter(campus._id),
     imageKeys: key,

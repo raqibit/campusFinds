@@ -4,6 +4,7 @@ import { connectDatabase } from "./config/database.js";
 import { env } from "./config/env.js";
 import { verifyCampusEmail } from "./services/email.js";
 import { inspectReportVisibility } from "./services/report-visibility.js";
+import { verifyMigrations } from "./migrations/runner.js";
 
 const { values } = parseArgs({ options: { database: { type: "boolean" }, smtp: { type: "boolean" }, reports: { type: "boolean" } } });
 const both = !values.database && !values.smtp && !values.reports;
@@ -21,9 +22,19 @@ async function checkDatabase() {
   }
   try {
     const connection = await connectDatabase();
-    await connection.db!.command({ ping: 1 });
+    const { db } = connection;
+    if (!db) throw new Error("DATABASE_UNAVAILABLE");
+    await db.command({ ping: 1 });
     console.log("MongoDB Atlas connection verified.");
-    if (values.reports) console.log(JSON.stringify({ event: "report_visibility", ...await inspectReportVisibility(connection.db!) }));
+    if (values.reports) {
+      const state = await verifyMigrations(db, env.CAMPUS_SHORT_NAME);
+      console.log(JSON.stringify({ event: "database_check", ...state }));
+      if (!state.campusBound || state.pending.length || state.missingIndexes.length) {
+        process.exitCode = 1;
+        return;
+      }
+      console.log(JSON.stringify({ event: "report_visibility", ...await inspectReportVisibility(db) }));
+    }
   } finally {
     await mongoose.disconnect();
   }

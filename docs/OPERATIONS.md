@@ -30,6 +30,16 @@ npm run db:migrate -- --check
 
 Check Brevo's SMTP authentication, sender verification, domain approval and delivery logs. With Render Free, keep port 2525 and STARTTLS. Authentication codes take priority over optional mail. A successful SMTP verification confirms the connection, TLS and login. Verify delivery to a controlled inbox separately. [Render Free restrictions](https://render.com/docs/free)
 
+## After an Atlas reset
+
+1. Pause cleanup and archiving. Keep the private bucket intact. If user records should still exist, restore the original database and ObjectIds from a verified backup before resuming service. Migrations cannot recover removed records.
+2. Confirm the intended Atlas cluster, database name and bucket in the API host's settings. Do not copy production credentials into the development checkout. An Atlas project visible to one operator can differ from the project used by Render.
+3. Run `npm run db:migrate -- --check` on a configured API host. It is read-only. An empty database has pending versions. An existing ledger with a missing campus, or surviving references with no university, needs reconciliation. Keep the ledger and restore the original campus identity.
+4. For an authorized fresh start, use `npm run db:migrate` or start the new API once. They share the same migration lock. An empty users collection is supported. The only application data created for a new database is the UI workspace and its binding. Indexes and migration metadata are created without seeding example data.
+5. Require a successful `npm run db:check` and `/ready`. Verify a guest reports request returns HTTP 200 with a real count. A new database should return zero. Review any orphaned media separately before approving a cleanup. The cleanup window excludes objects created before the current campus record.
+
+On `CAMPUS_RECONCILIATION_REQUIRED`, check the active campus record and surviving campus references. Avoid reassigning records to a newly created ID. On `DATABASE_NOT_INITIALIZED`, check the ledger, binding and indexes. Rolling back the API cannot undo database deletion.
+
 ## Missing reports
 
 Check the site mode and the browser's actual API origin first. Sample previews, a developer database and Atlas have separate records. Reset search and category filters and compare the first unfiltered response's `meta.total` with the rendered feed. A timeout or a non-200 response needs connectivity or API investigation.

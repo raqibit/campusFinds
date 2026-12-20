@@ -1,9 +1,8 @@
 import mongoose from "mongoose";
 import { createApp } from "./app.js";
-import { bindCampusDatabase } from "./config/campus.js";
+import { databaseReadiness, initializeDatabase } from "./services/database-state.js";
 import { connectDatabase } from "./config/database.js";
 import { env } from "./config/env.js";
-import { runMigrations } from "./migrations/runner.js";
 import { startMatchingWorker } from "./services/matching-queue.js";
 import { startCampusNotices } from "./services/campus-notices.js";
 import { startPushDelivery } from "./services/push-delivery.js";
@@ -18,7 +17,8 @@ function enterStage(stage: string) {
 
 async function start() {
   let started = false;
-  const app = createApp({ started: () => started });
+  let workspaceReady = async () => false;
+  const app = createApp({ started: () => started, workspaceReady: () => workspaceReady() });
   const server = app.listen(env.PORT, () => {
     console.info(JSON.stringify({ event: "api_listening", port: env.PORT }));
   });
@@ -28,14 +28,11 @@ async function start() {
   });
   enterStage("database");
   const database = await connectDatabase();
-  enterStage("campus_binding");
-  await bindCampusDatabase();
-  if (env.NODE_ENV === "production") {
-    enterStage("migrations");
-    if (!database.db) throw new Error("DATABASE_UNAVAILABLE");
-    const applied = await runMigrations(database.db);
-    if (applied.length) console.info(JSON.stringify({ event: "migrations_complete", applied }));
-  }
+  enterStage("migrations");
+  if (!database.db) throw new Error("DATABASE_UNAVAILABLE");
+  const applied = await initializeDatabase(database.db);
+  if (applied.length) console.info(JSON.stringify({ event: "migrations_complete", applied }));
+  workspaceReady = databaseReadiness(database.db);
   enterStage("workers");
   const stopMatchingWorker = startMatchingWorker();
   const stopCampusNotices = startCampusNotices();

@@ -14,7 +14,7 @@ import { Match } from "../models/match.js";
 import { MatchingJob } from "../models/matching-job.js";
 import { Claim } from "../models/claim.js";
 import { Notification } from "../models/notification.js";
-import { University } from "../models/university.js";
+import { activeCampusId } from "../services/campus-workspace.js";
 import { deletePrivateObject, getObjectMetadata, publicReportImageUrl } from "../services/object-storage.js";
 import { isSafeUploadKey, maxUploadBytes } from "../services/storage-keys.js";
 import { enqueueMatchingJob } from "../services/matching-queue.js";
@@ -119,9 +119,7 @@ export const listReports = asyncRoute(async (request, response) => {
     limit: z.coerce.number().int().min(1).max(50).default(18),
   });
   const query = querySchema.parse(request.query);
-  const university = await University.findOne({ shortName: env.CAMPUS_SHORT_NAME, active: true }).select("_id").lean();
-  if (!university) throw new AppError(503, "This campus workspace is unavailable.", "CAMPUS_UNAVAILABLE");
-  const filter: Record<string, unknown> = publicReportFilter(university._id);
+  const filter: Record<string, unknown> = publicReportFilter(await activeCampusId());
   const search = interpretReportSearch(query.q ?? "", env.CAMPUS_SHORT_NAME === "UI", query.landmark);
   if (query.type || search.type) filter.type = query.type || search.type;
   if (query.category) filter.category = query.category;
@@ -268,11 +266,10 @@ export const getManagedReport = asyncRoute(async (request, response) => {
 });
 
 export const getReport = asyncRoute(async (request, response) => {
-  const university = await University.findOne({ shortName: env.CAMPUS_SHORT_NAME, active: true }).select("_id").lean();
-  if (!university) throw new AppError(503, "This campus workspace is unavailable.", "CAMPUS_UNAVAILABLE");
+  const campusId = await activeCampusId();
   const report = await Report.findOne({
     _id: request.params.reportId,
-    ...publicReportFilter(university._id),
+    ...publicReportFilter(campusId),
   })
     .select(reportFieldsForDisplay)
     .populate("reporter", "verified")

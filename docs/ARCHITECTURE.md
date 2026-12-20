@@ -2,7 +2,8 @@
 
 ```mermaid
 flowchart LR
-  Browser[Next.js PWA client] -->|HTTPS, secure cookies| API[Express API]
+  Browser[Next.js PWA client] -->|Same-origin /api| Web[Next.js]
+  Web -->|API and health rewrites| API[Express API]
   API --> Mongo[(MongoDB Atlas)]
   API --> Storage[(Private Supabase Storage)]
   API --> Sessions[Session and role guard]
@@ -23,6 +24,29 @@ CampusFind follows the separation of concerns in the [Natours backend example](h
 2. `app.ts` composes Express middleware, readiness checks and resource routers. Each router maps HTTP methods and paths to named controllers, with its access and request limits applied in order.
 3. Controllers validate input and shape responses. Services handle operations such as email code issuance, media processing, private object access, matching and recovery. Mongoose models define stored data and indexes.
 4. The shared async handler forwards failures to `middleware/error-handler.ts`. Known errors use a stable status and code. Unexpected failures have a public request ID and sanitised server diagnostics.
+
+### Database ownership and recovery
+
+`config/database.ts` owns the Atlas connection pool. The Express entry point and migration CLI call `services/database-state.ts` to check the workspace and apply pending versions through the existing renewable lease. HTTP controllers never create a campus during a read. The database check, report archive and upload cleanup commands cannot initialize a new workspace.
+
+```mermaid
+erDiagram
+  UNIVERSITY ||--o{ USER : registers
+  UNIVERSITY ||--o{ REPORT : scopes
+  USER ||--o{ REPORT : submits
+  USER ||--o{ USER_SESSION : owns
+  USER ||--o{ BELONGING : owns
+  REPORT ||--o{ MATCH : lostReport
+  REPORT ||--o{ MATCH : foundReport
+  MATCH ||--o{ CLAIM : receives
+  USER ||--o{ CLAIM : submits
+  CLAIM ||--o| HANDOVER : schedules
+  REPORT ||--o| HANDOVER : foundReport
+```
+
+The workspace binding is a singleton keyed by `workspace`. University short name and email domain are unique. Recovery references keep the existing ObjectIds. Unique indexes prevent duplicate lost/found pairs, duplicate claims by the same person on a match, and overlapping handovers on a found report. Services check campus scope and permissions before following references. Claim evidence stays private.
+
+`/health` checks process liveness. Once startup finishes, `/ready` and API requests share a read-only check of the active university, binding and migration ledger. A successful result is cached for 30 seconds and an unsuccessful one for two seconds. These checks run on demand. Full index verification is an operator command.
 
 ### Media lifecycle
 

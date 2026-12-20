@@ -7,8 +7,17 @@ import { deletePrivateObjects, listPrivateObjects } from "./object-storage.js";
 const uploadPrefixes = ["report-media/", "claim-evidence/", "status-media/", "belonging-photo/", "belonging-proof/"];
 const uploadGracePeriodMs = 48 * 60 * 60 * 1000;
 
-export async function cleanupOrphanedUploads(now = new Date(), { apply = false } = {}) {
-  const cutoff = new Date(now.getTime() - uploadGracePeriodMs);
+export function cleanupWindow(workspaceCreatedAt: Date, now = new Date()) {
+  if (!(workspaceCreatedAt instanceof Date) || !Number.isFinite(workspaceCreatedAt.getTime())) {
+    throw new Error("WORKSPACE_AGE_UNKNOWN");
+  }
+  const cutoff = now.getTime() - uploadGracePeriodMs;
+  // A rebuilt database cannot establish ownership of files from the previous workspace.
+  return (uploaded?: Date) => Boolean(uploaded && uploaded > workspaceCreatedAt && uploaded.getTime() < cutoff);
+}
+
+export async function cleanupOrphanedUploads({ workspaceCreatedAt, apply = false }: { workspaceCreatedAt: Date; apply?: boolean }) {
+  const eligible = cleanupWindow(workspaceCreatedAt);
   let unattachedCount = 0;
 
   for (const prefix of uploadPrefixes) {
@@ -16,7 +25,7 @@ export async function cleanupOrphanedUploads(now = new Date(), { apply = false }
     do {
       const page = await listPrivateObjects(prefix, continuationToken);
       const candidates = (page.Contents || [])
-        .filter((object) => object.Key && object.LastModified && object.LastModified < cutoff)
+        .filter((object) => object.Key && eligible(object.LastModified))
         .map((object) => object.Key!);
       if (candidates.length) {
         const candidateSet = new Set(candidates);
