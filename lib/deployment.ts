@@ -23,6 +23,22 @@ export function deploymentOrigin(value: string | undefined, allowLocal = false) 
   return url?.pathname === "/" ? url.origin : undefined;
 }
 
+// A single server-only target is enough for new installations. Accept the old
+// absolute API URL on Vercel production without exposing a second browser route.
+export function apiRouting(apiBase: string | undefined, target: string | undefined, production: boolean) {
+  const base = apiBase?.trim();
+  if (!base || base === "/api" || base === "/api/") {
+    return { apiBase: target?.trim() ? "/api" : base, target };
+  }
+  if (!production) return { apiBase: base, target };
+  const url = parseHttpUrl(base, false);
+  if (!url || !/^\/api\/?$/.test(url.pathname)) throw new Error("Invalid production API base.");
+  if (target?.trim() && deploymentOrigin(target) !== url.origin) {
+    throw new Error("API_PROXY_TARGET and NEXT_PUBLIC_API_BASE_URL refer to different services.");
+  }
+  return { apiBase: "/api", target: url.origin };
+}
+
 export function resolveProxyTarget(input: {
   apiBase?: string;
   target?: string;

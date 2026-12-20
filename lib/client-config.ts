@@ -1,7 +1,7 @@
 import { isLoopback, resolveWebMode } from "./deployment";
 
 export const webConfig = resolveWebMode({
-  apiBase: process.env.NEXT_PUBLIC_API_BASE_URL,
+  apiBase: process.env.NEXT_PUBLIC_SAME_ORIGIN_API === "true" ? "/api" : process.env.NEXT_PUBLIC_API_BASE_URL,
   proxyEnabled: process.env.NEXT_PUBLIC_SAME_ORIGIN_API === "true",
   previewFixtures: process.env.NEXT_PUBLIC_PREVIEW_FIXTURES === "true",
   demo: process.env.NEXT_PUBLIC_DEMO_MODE,

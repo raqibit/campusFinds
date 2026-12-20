@@ -1,6 +1,6 @@
 # Environment reference
 
-Set local values in a git-ignored `.env` or `.env.local` using [.env.example](../.env.example) as the template. Shell variables take precedence over files. In development the Express loader reads `.env` first and fills missing values from `.env.local`. Next.js uses its native per-environment precedence. Express test and production processes take their values from the environment. Preview and CI must use isolated services or controlled fixtures.
+Set local values in a git-ignored `.env` or `.env.local` using [.env.example](../.env.example) as the template. Shell variables take precedence over files. Development file precedence is listed below. Next.js uses its native per-environment precedence. Express test and production processes take their values from the environment. Preview and CI must use isolated services or controlled fixtures.
 
 Use the Vercel environment scope for each frontend deployment. Every `NEXT_PUBLIC_*` setting and the three campus labels are visible in the built site. Use Render's environment settings for API configuration and credentials. Save changes and redeploy or restart the owning service. Production settings below are based on the owner's configuration. Provider dashboards still need verification.
 
@@ -8,14 +8,14 @@ Use the Vercel environment scope for each frontend deployment. Every `NEXT_PUBLI
 
 | Variable | Purpose and visibility | Development value | Production requirement | Action and redeploy |
 | --- | --- | --- | --- | --- |
-| `NEXT_PUBLIC_API_BASE_URL` | Required public API base | `http://127.0.0.1:5000/api` | `https://campusfind-api-c0x0.onrender.com/api` in direct mode | Configured. Rebuild only if changing. |
+| `NEXT_PUBLIC_API_BASE_URL` | Legacy setting | Omit | Omit or use `/api` with the target | Vercel production converts an existing absolute API base into a same-origin rewrite. |
 | `NEXT_PUBLIC_SITE_URL` | Canonical HTTPS origin and social previews | `http://localhost:3000` | `https://ui-campusfinds.vercel.app` | Set explicitly if needed. Defaults to the Vercel production hostname when available. |
 | `NEXT_PUBLIC_DEMO_MODE` | Optional public flag for local demo data | `false` | `false`. Production builds ignore `true`. | Optional. Rebuild if set. |
 | `CAMPUSFIND_PREVIEW_FIXTURES` | Set to `true` only on a Vercel preview branch without an API to browse labelled sample data. An explicit API setting takes precedence. | Omit | Ignored outside Vercel Preview. | Rebuild the preview after changes. |
 | `NEXT_PUBLIC_MAINTENANCE_MODE` | Optional public flag for a frontend maintenance screen | `false` | Default off. | Optional. Rebuild to change. |
 | `NEXT_PUBLIC_API_STARTUP_MS` | Optional browser readiness window in milliseconds | `75000` | Defaults to 75 seconds, allowed range 60–90 seconds. | Optional. Rebuild on change. |
 | `NEXT_PUBLIC_APPLE_SIGN_IN_ENABLED` | Optional public sign-in action | `false` | `false` unless Apple and callback settings are provisioned. | Configured. Rebuild on change. |
-| `API_PROXY_TARGET` | Optional server-only rewrite origin, used with `/api` | `http://127.0.0.1:5000` | HTTPS origin without `/api`. Activate only after preview testing. | Leave unset in direct mode. Rebuild to activate. |
+| `API_PROXY_TARGET` | Server-only rewrite origin | `http://127.0.0.1:5000` | `https://campusfind-api-c0x0.onrender.com` | Rebuild when changed. |
 | `VERCEL_ENV`, `VERCEL_PROJECT_PRODUCTION_URL` | Provider-supplied mode and canonical fallback hostname | Omit | Vercel supplies these where exposed. Keep the explicit site URL. | Provider-managed. |
 | `CAMPUS_NAME` | Shared public campus name | `University of Ibadan` | Same value on Vercel and Render. | Configured. Redeploy both if changed. |
 | `CAMPUS_SHORT_NAME` | Shared public campus code and database binding | `UI` | Keep the existing `UI` binding. | Configured. |
@@ -30,7 +30,7 @@ Use the Vercel environment scope for each frontend deployment. Every `NEXT_PUBLI
 | `API_PUBLIC_URL` | Public origin used by links and media redirects | `http://localhost:5000` | HTTPS API origin. Render fallback below applies if empty. | Preserve the existing dynamic setting. |
 | `RENDER_EXTERNAL_URL` | Provider-supplied public service origin | Omit | Render supplies it. The parser accepts it when `API_PUBLIC_URL` is absent. | Provider-managed. |
 | `CLIENT_ORIGIN` | Exact comma-separated origins for CORS and cookie mutations | `http://localhost:3000,http://127.0.0.1:3000` | `https://ui-campusfinds.vercel.app` | Configured. Restart if a trusted origin changes. |
-| `AUTH_COOKIE_SAME_SITE` | Cookie policy. Production cookies are Secure and HttpOnly. | `lax` | `none` for the current cross-site setup. Test `lax` if moving to same-origin. | Preserve direct mode. Restart if switching architecture. |
+| `AUTH_COOKIE_SAME_SITE` | Session cookie policy | `lax` | `lax` for the same-origin frontend | Restart after a change. |
 | `TRUST_PROXY_HOPS` | Number of trusted ingress hops for Express IP limits | `0` | Validate the ingress chain for the selected deployment first. | Review before changing. Restart on change. |
 | `MONGODB_URI` | Required server-only database credential | Isolated named Atlas development database | Existing TLS Atlas URI with appropriate database permissions. | Preserve existing value. Restart after rotation. |
 | `JWT_SECRET` | Required server-only key for sessions and verification codes | Generated key of at least 32 characters | Existing key of at least 64 characters. | Preserve. Rotation affects active sessions and outstanding codes. |

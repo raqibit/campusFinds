@@ -46,7 +46,7 @@ test("the same-origin rewrite forwards HTTP semantics through Next.js", { timeou
   });
   const upstreamOrigin = await listen(upstream);
   t.after(() => { upstream.close(); upstream.closeAllConnections(); });
-  const webOrigin = await startWebServer(t, { NEXT_PUBLIC_API_BASE_URL: "/api", API_PROXY_TARGET: upstreamOrigin });
+  const webOrigin = await startWebServer(t, { NEXT_PUBLIC_API_BASE_URL: "", API_PROXY_TARGET: upstreamOrigin });
 
   for (const [path, status] of [["/ready", "ready"], ["/health", "ok"]]) {
     const response = await fetch(webOrigin + path);

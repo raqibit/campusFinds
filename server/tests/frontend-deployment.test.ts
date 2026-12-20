@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { abortable, createBackendReadiness, readinessProbe } from "../../lib/backend-readiness";
-import { deploymentOrigin, resolveProxyTarget, resolveSiteOrigin, resolveWebMode } from "../../lib/deployment";
+import { apiRouting, deploymentOrigin, resolveProxyTarget, resolveSiteOrigin, resolveWebMode } from "../../lib/deployment";
 
 test("the API and readiness probe distinguish first connection, startup work and a dropped database", async () => {
   const { readinessIssue } = await import("../src/app.js");
@@ -170,4 +170,17 @@ test("readiness recognises the API contract and ignores gateway HTML", async t =
   assert.equal(await readinessProbe("/ready", controller.signal), "database");
   mock.mock.mockImplementation(async () => new Response("Gateway unavailable", { status: 502 }));
   assert.equal(await readinessProbe("/ready", controller.signal), "unavailable");
+});
+
+test("one target routes through /api and legacy production URLs cannot silently change hosts", () => {
+  const origin = "https://backend.example.org";
+  const routing = { apiBase: "/api", target: origin };
+  assert.deepEqual(apiRouting(undefined, origin, true), routing);
+  assert.deepEqual(apiRouting(origin + "/api/", undefined, true), routing);
+  assert.deepEqual(apiRouting("/api", origin, true), routing);
+  assert.equal(apiRouting(undefined, undefined, true).apiBase, undefined);
+  assert.equal(apiRouting(origin + "/api", undefined, false).apiBase, origin + "/api");
+  assert.throws(() => apiRouting(origin + "/api", "https://other.example.org", true));
+  assert.throws(() => apiRouting("https://user:pass@backend.example.org/api", undefined, true));
+  assert.throws(() => resolveProxyTarget({ ...routing, site: origin, local: false }));
 });

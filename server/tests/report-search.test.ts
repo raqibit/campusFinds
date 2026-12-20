@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { interpretReportSearch } from "../src/services/report-search.js";
+import { interpretReportSearch, reportPageTotal } from "../src/services/report-search.js";
 
 test("combines natural-language item terms with an exact campus landmark", () => {
   const result = interpretReportSearch("Black wallet near KDL", true);
@@ -26,4 +26,13 @@ test("a type alone or with a landmark does not also require the word in the item
   assert.equal(result.type, "lost");
   assert.equal(result.place?.id, "kdl");
   assert.equal(result.text, "");
+});
+
+test("partial pages avoid a count query and empty out-of-range pages keep the true total", async () => {
+  const unexpected = async () => assert.fail("redundant count");
+  assert.equal(await reportPageTotal(1, 18, 0, unexpected), 0);
+  assert.equal(await reportPageTotal(1, 18, 7, unexpected), 7);
+  assert.equal(await reportPageTotal(2, 18, 4, unexpected), 22);
+  assert.equal(await reportPageTotal(1, 18, 18, async () => 22), 22);
+  assert.equal(await reportPageTotal(3, 18, 0, async () => 22), 22);
 });

@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { parseArgs } from "node:util";
+import { connectDatabase } from "./config/database.js";
 import { env } from "./config/env.js";
 import { verifyCampusEmail } from "./services/email.js";
 import { inspectReportVisibility } from "./services/report-visibility.js";
@@ -18,14 +19,13 @@ async function checkDatabase() {
   if (/[<>]|%3c(?:db[_ -])?(?:username|password)%3e|YOUR_(?:USER|PASS)|CHANGEME|replace-me/i.test(uri)) {
     throw Object.assign(new Error("Database connection string contains a placeholder."), { code: "DATABASE_PLACEHOLDER" });
   }
-  const connection = mongoose.createConnection(uri, { serverSelectionTimeoutMS: 6000, connectTimeoutMS: 5000, autoIndex: false });
   try {
-    await connection.asPromise();
+    const connection = await connectDatabase();
     await connection.db!.command({ ping: 1 });
     console.log("MongoDB Atlas connection verified.");
     if (values.reports) console.log(JSON.stringify({ event: "report_visibility", ...await inspectReportVisibility(connection.db!) }));
   } finally {
-    await connection.close();
+    await mongoose.disconnect();
   }
 }
 

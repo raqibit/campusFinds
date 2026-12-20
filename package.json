@@ -24,6 +24,7 @@
     "reports:archive": "tsx server/src/archive-reports.ts",
     "storage:cleanup": "tsx server/src/cleanup-uploads.ts",
     "server:start": "node server/dist/index.js",
+    "db:check": "tsx server/src/check-infrastructure.ts --reports",
     "check:infrastructure": "node server/dist/check-infrastructure.js",
     "matching:reindex": "tsx server/src/reindex-local-models.ts",
     "matching:evaluate": "tsx server/src/evaluate-matching.ts",

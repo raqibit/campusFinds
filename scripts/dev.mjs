@@ -5,9 +5,10 @@ import { parse } from "dotenv";
 
 const fileEnv = Object.assign({}, ...[".env", ".env.development", ".env.local", ".env.development.local"]
   .filter((file) => existsSync(file)).map((file) => parse(readFileSync(file))));
-const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? fileEnv.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:5000/api";
+
 const demo = (process.env.NEXT_PUBLIC_DEMO_MODE ?? fileEnv.NEXT_PUBLIC_DEMO_MODE) === "true";
-const proxyTarget = process.env.API_PROXY_TARGET ?? fileEnv.API_PROXY_TARGET;
+const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || fileEnv.NEXT_PUBLIC_API_BASE_URL || "/api";
+const proxyTarget = process.env.API_PROXY_TARGET || fileEnv.API_PROXY_TARGET || "http://127.0.0.1:5000";
 const children = new Set();
 
 function run(args, env) {
@@ -55,7 +56,7 @@ async function main() {
   }
 
   const web = run(["node_modules/next/dist/bin/next", "dev", ...process.argv.slice(2)], {
-    ...process.env, NEXT_PUBLIC_API_BASE_URL: apiBase,
+    ...process.env, NEXT_PUBLIC_API_BASE_URL: apiBase, API_PROXY_TARGET: proxyTarget,
   });
   web.once("exit", (code) => { process.exitCode = code || 0; stop(); });
 }

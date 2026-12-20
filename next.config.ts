@@ -1,9 +1,13 @@
 import type { NextConfig } from "next";
-import { resolveProxyTarget } from "./lib/deployment";
+import { apiRouting, resolveProxyTarget } from "./lib/deployment";
 
+const routing = apiRouting(
+  process.env.NEXT_PUBLIC_API_BASE_URL,
+  process.env.API_PROXY_TARGET,
+  process.env.VERCEL_ENV === "production",
+);
 const proxyTarget = resolveProxyTarget({
-  apiBase: process.env.NEXT_PUBLIC_API_BASE_URL,
-  target: process.env.API_PROXY_TARGET,
+  ...routing,
   site: process.env.NEXT_PUBLIC_SITE_URL,
   hostingNames: [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL],
   local: process.env.NODE_ENV !== "production",

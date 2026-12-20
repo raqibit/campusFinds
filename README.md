@@ -7,7 +7,7 @@ The repository contains both parts of the MERN TypeScript application:
 - `app/`, `components/`, `lib/`: Next.js and React TypeScript client, deployable as a responsive web app.
 - `server/`: Node.js, Express and Mongoose TypeScript API for MongoDB.
 
-Set `NEXT_PUBLIC_API_BASE_URL` to enable account and report services. Local development supports an explicit `NEXT_PUBLIC_DEMO_MODE=true` for browsing sample data. A production build without an API shows a temporary service screen.
+Set `API_PROXY_TARGET` to the Express origin. The browser uses `/api`. Local development supports an explicit `NEXT_PUBLIC_DEMO_MODE=true` for browsing sample data. A production build without an API shows a temporary service screen.
 
 For a release, see [deployment](docs/DEPLOYMENT.md), the [environment reference](docs/ENVIRONMENT.md), [testing](docs/TESTING.md) and [operations](docs/OPERATIONS.md). Current results are recorded in [implementation progress](docs/IMPLEMENTATION_PROGRESS.md) and [production readiness](docs/PRODUCTION_READINESS.md).
 
@@ -56,7 +56,7 @@ flowchart LR
   B --> H[Notifications and case chat]
 ```
 
-The deployed client and the Node API are deliberately separated. The client can be hosted on a static/edge platform, while the Express service runs on a Node host such as Render or Railway and connects to MongoDB Atlas and an S3-compatible object store. Keep the client and API on the same site where possible; cross-site cookie deployments need HTTPS and `AUTH_COOKIE_SAME_SITE=none`.
+Vercel proxies requests to one Render API. Express uses MongoDB Atlas for application data and private Supabase Storage for files. See [deployment](docs/DEPLOYMENT.md).
 
 ## Security and production operations
 
@@ -77,13 +77,13 @@ The deployed client and the Node API are deliberately separated. The client can 
 Deploy the repository root as a Next.js project. Vercel should use the default commands:
 
 ```text
-Install command: npm install
+Install command: npm ci
 Build command: npm run build
 Output directory: leave blank (Next.js default)
 Node.js version: 22.x
 ```
 
-Set `NEXT_PUBLIC_API_BASE_URL` only after the Express API is deployed. Without it, the site shows a service notice unless local demo mode or isolated preview fixtures are explicitly enabled. The Express server is a separate MERN service and is not started by the frontend Vercel deployment.
+Set `API_PROXY_TARGET` to the Render origin without /api. Leave it unset on sample-only previews.
 
 ## Matching model
 
@@ -170,8 +170,7 @@ Run `npm run push:keys` once, then configure `VAPID_PUBLIC_KEY`,
 `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` on the Express API. Use a
 public contact URI such as an institution-owned `mailto:` address for the
 subject. Keep the private key on the API and retain the same key pair across
-deployments. Run `npm run db:migrate` before starting the updated API in
-production so the device and delivery indexes are available.
+deployments. Production startup applies pending indexes automatically.
 
 Serve the web app over HTTPS and enable device alerts from **Alert settings**.
 Signing out removes the device alert registration for that session. The notification

@@ -7,7 +7,7 @@ import { runMigrations, verifyMigrations } from "./migrations/runner.js";
 
 async function main() {
   const { values } = parseArgs({ options: { check: { type: "boolean" } } });
-  const { db } = await connectDatabase({ autoIndex: false });
+  const { db } = await connectDatabase();
   if (!db) throw new Error("DATABASE_UNAVAILABLE");
   if (values.check) {
     const verification = await verifyMigrations(db, env.CAMPUS_SHORT_NAME);

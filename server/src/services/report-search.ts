@@ -56,3 +56,9 @@ export function interpretReportSearch(search: string, useCampusLandmarks: boolea
   const related = corrected.map(term => synonyms[term]).filter(Boolean);
   return { place, text: [...new Set([...corrected, ...related])].join(" "), type };
 }
+
+// A partial page tells us the exact total, except when the offset was past the end.
+export function reportPageTotal(page: number, limit: number, length: number, count: () => Promise<number>) {
+  if (length === limit || (length === 0 && page > 1)) return count();
+  return (page - 1) * limit + length;
+}

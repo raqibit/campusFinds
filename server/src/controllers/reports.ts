@@ -1,5 +1,5 @@
 import { env } from "../config/env.js";
-import { interpretReportSearch } from "../services/report-search.js";
+import { interpretReportSearch, reportPageTotal } from "../services/report-search.js";
 import { publicReportFilter } from "../services/report-visibility.js";
 import { Belonging } from "../models/belonging.js";
 import { canManageBelongings } from "../services/belongings-access.js";
@@ -142,16 +142,14 @@ export const listReports = asyncRoute(async (request, response) => {
     filter.$text = { $search: search.text };
   }
 
-  const [items, total] = await Promise.all([
-    Report.find(filter)
-      .select(reportFieldsForDisplay)
-      .populate("reporter", "verified")
-      .sort({ createdAt: -1, _id: -1 })
-      .skip((query.page - 1) * query.limit)
-      .limit(query.limit)
-      .lean(),
-    Report.countDocuments(filter),
-  ]);
+  const items = await Report.find(filter)
+    .select(reportFieldsForDisplay)
+    .populate("reporter", "verified")
+    .sort({ createdAt: -1, _id: -1 })
+    .skip((query.page - 1) * query.limit)
+    .limit(query.limit)
+    .lean();
+  const total = await reportPageTotal(query.page, query.limit, items.length, () => Report.countDocuments(filter).exec());
   response.json({ data: items.map((item) => publicReport(item as unknown as Record<string, unknown>)), meta: { page: query.page, limit: query.limit, total } });
 });
 
@@ -222,15 +220,13 @@ export const listMyReports = asyncRoute(async (request, response) => {
     ...(query.category ? { category: query.category } : {}),
     ...(query.type ? { type: query.type } : {}),
   };
-  const [items, total] = await Promise.all([
-    Report.find(filter)
-      .select(reportFieldsForDisplay + " +moderationHistory +moderationState")
-      .sort({ createdAt: -1, _id: -1 })
-      .skip((query.page - 1) * query.limit)
-      .limit(query.limit)
-      .lean(),
-    Report.countDocuments(filter),
-  ]);
+  const items = await Report.find(filter)
+    .select(reportFieldsForDisplay + " +moderationHistory +moderationState")
+    .sort({ createdAt: -1, _id: -1 })
+    .skip((query.page - 1) * query.limit)
+    .limit(query.limit)
+    .lean();
+  const total = await reportPageTotal(query.page, query.limit, items.length, () => Report.countDocuments(filter).exec());
   response.json({ data: items.map(({ moderationHistory, moderationState, ...item }) => {
     const decision = moderationHistory?.slice().reverse().find(event => ["reject", "restore", "dismiss"].includes(event.action));
     return { ...publicReport(item), appealPending: moderationState === "appealed",

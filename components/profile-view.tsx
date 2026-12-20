@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { ArrowUpRight, BadgeCheck, BookOpen, Camera, CircleHelp, ClipboardList, Eye, Globe, IdCard, ImagePlus, Link2, LockKeyhole, PackageOpen, Pencil, Settings2, Sparkles, User } from "lucide-react";
 import { apiConfigured, getAccountActivity, getNextRecoveryAction, profileBannerUrl, saveMyProfile, type ApiSession, type CampusProfile, type NextRecoveryAction } from "@/lib/api";
 import { CompactHeader } from "@/components/campusfind-ui";
@@ -250,6 +251,7 @@ export function ProfileView({ session, profile, profileError, onRetry, onSignIn,
   onStudyTracker: () => void;
   onReplay: () => void;
 }) {
+  const router = useRouter();
   const [activity, setActivity] = useState<Awaited<ReturnType<typeof getAccountActivity>> | null>(null);
   const [activityUnavailable, setActivityUnavailable] = useState(false);
   const [nextRecovery, setNextRecovery] = useState<NextRecoveryAction | null>(null);
@@ -345,7 +347,7 @@ export function ProfileView({ session, profile, profileError, onRetry, onSignIn,
           <button type="button" onClick={onMyReports}><span><PackageOpen size={19} aria-hidden="true" /> <b>My reports</b></span><ArrowUpRight size={16} aria-hidden="true" /></button>
           {onBelongings && <button type="button" onClick={onBelongings}><span><PackageOpen size={19} aria-hidden="true" /> <b>My belongings</b></span><ArrowUpRight size={16} aria-hidden="true" /></button>}
           <button type="button" onClick={onCases}><span><ClipboardList size={19} aria-hidden="true" /> <b>Recovery cases</b></span><ArrowUpRight size={16} aria-hidden="true" /></button>
-          {session.user.staffWorkspace && <button type="button" onClick={() => window.location.assign("/admin")}><span><LockKeyhole size={19} aria-hidden="true" /> <b>Staff access</b></span><ArrowUpRight size={16} aria-hidden="true" /></button>}
+          {session.user.staffWorkspace && <button type="button" onClick={() => router.push("/admin")}><span><LockKeyhole size={19} aria-hidden="true" /> <b>Staff access</b></span><ArrowUpRight size={16} aria-hidden="true" /></button>}
           {(session.user.role === "admin" || session.user.role === "security") && <button type="button" onClick={onAdmin}><span><BadgeCheck size={19} aria-hidden="true" /> <b>Review centre</b></span><ArrowUpRight size={16} aria-hidden="true" /></button>}
         </nav>
         {canManage && <nav className="profile-options student-links" aria-label="Your study activity">
