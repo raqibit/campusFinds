@@ -8,6 +8,7 @@ import { browserApiBase, demoEnabled, webConfig } from "./client-config";
 import { backend } from "./connection";
 import { prepareImageForUpload } from "./image-preparation";
 export const sessionStorageKey = "campusfind_session";
+export const staffLockChannel = "campusfind_staff_lock";
 
 import type { CampusMemberScope, ProfileDetails } from "@/server/src/config/profile-options";
 
@@ -25,6 +26,8 @@ export interface ApiSession {
     verified: boolean;
     linkedProviders?: string[];
     features?: { belongings: boolean; recoveryTags: boolean };
+    staffWorkspace?: boolean;
+    staffRemainingMs?: number;
     university: { id: string; name: string; shortName: string };
   };
 }
@@ -204,12 +207,14 @@ export class ApiRequestError extends Error {
 }
 
 function availabilityError(phase: Readiness["phase"]) {
+  if (phase === "access") return new ApiRequestError("Access to the CampusFind service is restricted.", 403, "API_ACCESS_RESTRICTED");
+  if (phase === "configuration") return new ApiRequestError("The CampusFind service address needs checking.", 503, "API_CONFIGURATION");
   if (phase === "offline") return new ApiRequestError("You’re offline. Check your internet connection.", 0, "OFFLINE");
   if (phase === "database") return new ApiRequestError("CampusFind is waiting for its database connection.", 503, "DATABASE_UNAVAILABLE");
   return new ApiRequestError("CampusFind cannot be reached right now. Try reconnecting.", 503, "API_UNAVAILABLE");
 }
 
-const mailRequests = new Set(["/auth/register", "/auth/resend-verification", "/auth/password-reset/request"]);
+const mailRequests = new Set(["/auth/register", "/auth/resend-verification", "/auth/password-reset/request", "/staff/invitations", "/staff/owner-invite"]);
 
 async function fetchJson(url: string, options: RequestInit, timeoutMs = 15_000) {
   const controller = new AbortController();
@@ -243,7 +248,7 @@ async function fetchJson(url: string, options: RequestInit, timeoutMs = 15_000) 
 }
 
 const availabilityCodes = new Set(["API_UNAVAILABLE", "REQUEST_TIMEOUT", "OFFLINE", "DATABASE_UNAVAILABLE"]);
-const noRefreshPaths = new Set(["/auth/login", ...mailRequests, "/auth/verify-email", "/auth/password-reset/confirm", "/auth/refresh", "/auth/logout"]);
+const noRefreshPaths = new Set(["/auth/login", "/auth/appeal", ...mailRequests, "/auth/verify-email", "/auth/password-reset/confirm", "/auth/refresh", "/auth/logout"]);
 const sessionErrors = new Set(["AUTH_REQUIRED", "INVALID_TOKEN", "SESSION_REVOKED", "SESSION_SCOPE_INVALID", "ACCOUNT_UNAVAILABLE"]);
 export const sessionExpiredEvent = "campusfind:session-expired";
 let sessionRevision = 0;
@@ -292,7 +297,7 @@ function refreshAccess(base: string, revision: number) {
   return refreshInFlight;
 }
 
-async function request<T>(path: string, options: RequestInit = {}, token?: string, allowRefresh = true) {
+export async function request<T>(path: string, options: RequestInit = {}, token?: string, allowRefresh = true) {
   const base = browserApiBase();
   if (!base) throw new ApiRequestError("CampusFind account and report services are unavailable.", 503, "API_CONFIGURATION");
   const browser = typeof window !== "undefined";

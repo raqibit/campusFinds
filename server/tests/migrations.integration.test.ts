@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { configureTestDatabase } from "./support/test-database.js";
+import { configureTestDatabase, connectTestDatabase } from "./support/test-database.js";
 
 test("migrations retry incomplete work, preserve records, and stamp a version once", {
   skip: process.env.RUN_API_INTEGRATION_TESTS !== "1",
 }, async () => {
   const name = configureTestDatabase();
   const { default: mongoose, Types } = await import("mongoose");
-  const { connectDatabase } = await import("../src/config/database.js");
   const { bindCampusDatabase } = await import("../src/config/campus.js");
   const { pendingMigrations, runMigrations, verifyMigrations } = await import("../src/migrations/runner.js");
-  const { db } = await connectDatabase({ autoIndex: false });
+  const { db } = await connectTestDatabase({ autoIndex: false });
   assert.ok(db && db.databaseName === name);
   try {
     await bindCampusDatabase();
@@ -26,13 +25,13 @@ test("migrations retry incomplete work, preserve records, and stamp a version on
     await db.collection("matches").insertOne({ _id: match, lostReport, foundReport });
     await db.collection("forumthreads").insertOne({ title: "Legacy campus discussion" });
 
-    assert.equal((await pendingMigrations(db)).length, 2);
+    assert.equal((await pendingMigrations(db)).length, 4);
     await assert.rejects(runMigrations(db), /HANDOVER_RECONCILIATION_REQUIRED/);
-    assert.equal((await pendingMigrations(db)).length, 2);
+    assert.equal((await pendingMigrations(db)).length, 4);
 
     await reports.insertOne({ _id: foundReport, title: "Legacy found report" });
     const runs = await Promise.all([runMigrations(db), runMigrations(db)]);
-    assert.deepEqual(runs.flat(), ["001-recovery-baseline", "002-belongings-and-report-media"]);
+    assert.deepEqual(runs.flat(), ["001-recovery-baseline", "002-belongings-and-report-media", "003-staff-grants", "004-student-review"]);
     assert.deepEqual(await runMigrations(db), []);
     assert.deepEqual(await verifyMigrations(db, "UI"), { pending: [], missingIndexes: [], campusBound: true });
     const legacy = await reports.findOne({ _id: lostReport });

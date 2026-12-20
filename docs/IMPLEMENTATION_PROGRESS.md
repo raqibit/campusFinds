@@ -1,6 +1,20 @@
 # Production stabilisation progress
 
-Work is on the local `stabilization/production` branch, based on `5d5f32c`. Use this checklist with [production readiness](PRODUCTION_READINESS.md) and the test commands in [testing](TESTING.md).
+See [production readiness](PRODUCTION_READINESS.md) and [testing](TESTING.md) for the current release checks. Older entries below describe their original revisions.
+
+## API structure and cloud storage
+
+- [x] Separated request routing, named controllers, access checks, error handling, email code issuance and file processing. The frontend and public API paths are unchanged.
+- [x] Removed database-backed uploads, development database provisioning, bucket creation and account seeding commands from the application. Test fixtures use the production S3 client with a disposable endpoint.
+- [ ] Validate the hosted preview against authorised test services before merging. Retain the existing Atlas connection, private bucket and hosting configuration.
+
+## Student operations and report display
+
+- [x] Removed the optional report image switch and the hook that read browser preferences. Real photos and labelled fallback art continue to load lazily in Browse.
+- [x] Aligned API and readiness responses during initial connection and database reconnects. Added startup timings and owner-only aggregate report checks to diagnose missing reports.
+- [x] Added an optional student review pilot on top of the managed staff workspace. The API enforces account eligibility, time limits, session revocation, one appeal and independent review. Migration `004-student-review` is additive.
+- [x] Exercised the two-session appeal and restore workflow in Chromium using an isolated database and mocked mail. Tested account protections, stale decisions and independent review through the API.
+- [ ] Before rollout, review the moderation policy, test the authorised hosted API and verify actual report counts with the owner. Keep both workspace switches off pending approval. No production data was moved.
 
 ## PR #3 verification on 13 December 2026
 
@@ -12,7 +26,7 @@ The supplied PR bundle verified against the cached base. The imported head was `
 | Unit and integration | 47 unit checks passed. Four integration entries skip in the default run. The separate enabled run passed 31 checks against isolated MongoDB, with private media, email test doubles, Community, claims, pickup and confirmed recovery. |
 | Startup | Both migrations applied once on a fresh disposable database. A second run applied zero. Verification returned no pending versions, no missing indexes and a valid campus binding. The report visibility check ran without exposing records. No migration was added. |
 | Next.js delivery | The HTTP proxy contract passed, including cookies, multipart forwarding, query, signed redirect, no-store and cancellation. Production builds for direct API, proxy preview and sample preview each passed both rendered-page checks. |
-| Chromium | Guest recovery after readiness returned 503, dark theme, data saver and a found draft across reload passed. Direct localhost and proxy sessions passed end to end with third-party cookies restricted. Each signed in, restored an expired access cookie without a local hint, posted a status, discussion, reply and found report with image, signed out and verified public media and private detail separation. Browse and Community were checked at 320, 360, 375, 390, 414, 768, 1024, 1280 and 1440px. |
+| Chromium | Guest recovery after readiness returned 503, dark theme, and a found draft across reload passed. Direct localhost and proxy sessions passed end to end with third-party cookies restricted. Each signed in, restored an expired access cookie without a local hint, posted a status, discussion, reply and found report with image, signed out and verified public media and private detail separation. Browse and Community were checked at 320, 360, 375, 390, 414, 768, 1024, 1280 and 1440px. |
 | Configuration | Local templates matched the supplied public origins and provider settings. The server parser accepted the Render template with synthetic credentials and the Render URL fallback. This does not verify hosted values. |
 | Open release gates | Network access blocked a clean npm install, remote branch comparison, GitHub Actions and hosted preview checks. Validate Node 22 CI, hosted browser cookies, Atlas visibility, real Brevo delivery to an authorised test inbox, and private Supabase uploads in staging. Firefox, WebKit and physical devices still need testing. |
 

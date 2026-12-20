@@ -1,5 +1,5 @@
-export type ProbeResult = "ready" | "database" | "unavailable";
-type Phase = "starting" | "connected" | "offline" | "database" | "unavailable" | "restored";
+export type ProbeResult = "ready" | "starting" | "database" | "unavailable" | "configuration" | "access";
+type Phase = Exclude<ProbeResult, "ready"> | "checking" | "connecting" | "connected" | "offline" | "restored";
 
 export interface Readiness {
   phase: Phase;
@@ -8,7 +8,7 @@ export interface Readiness {
   revision: number;
 }
 
-const initial: Readiness = { phase: "starting", waiting: true, retrying: true, revision: 0 };
+const initial: Readiness = { phase: "checking", waiting: true, retrying: true, revision: 0 };
 
 function pause(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve) => {
@@ -44,6 +44,7 @@ export function createBackendReadiness(options: {
   let snapshot = initial;
   let active: { controller: AbortController; result: Promise<Readiness> } | undefined;
   let restoredTimer: ReturnType<typeof setTimeout> | undefined;
+  let nextResume = 0;
 
   function set(phase: Phase, retrying: boolean, revision = snapshot.revision) {
     if (snapshot.phase === phase && snapshot.retrying === retrying && snapshot.revision === revision) return;
@@ -81,11 +82,19 @@ export function createBackendReadiness(options: {
         if (recovering) restoredTimer = setTimeout(() => set("connected", false), 3_000);
         return snapshot;
       }
-      set(status === "database" ? "database" : "starting", true);
+      if (status === "configuration" || status === "access") {
+        set(status, false);
+        return snapshot;
+      }
+      if (status !== "unavailable") set(status, true);
+      else if (snapshot.phase !== "checking") set("connecting", true);
       await pause(Math.min(Math.max(0, deadline - Date.now()), delay * (0.8 + Math.random() * 0.4)), signal);
       delay = Math.min(delay * 2, 8_000);
     }
-    if (!signal.aborted) set(status === "database" ? "database" : "unavailable", false);
+    if (!signal.aborted) {
+      nextResume = Date.now() + 10_000;
+      set(status === "database" ? "database" : "unavailable", false);
+    }
     return snapshot;
   }
 
@@ -95,22 +104,32 @@ export function createBackendReadiness(options: {
       return Promise.resolve(snapshot);
     }
     if (active) return active.result;
-    if (!force && snapshot.phase !== "starting") return Promise.resolve(snapshot);
+    if (!force && snapshot.phase !== "checking") return Promise.resolve(snapshot);
     clearTimeout(restoredTimer);
-    const recovering = snapshot.phase !== "starting";
+    const recovering = snapshot.phase !== "checking";
     const revalidate = recovering && snapshot.waiting;
     const controller = new AbortController();
     // Publish the shared promise before the probe or its listeners can schedule another.
+    const notice = setTimeout(() => {
+      if (!controller.signal.aborted && snapshot.phase === "checking") set("connecting", true);
+    }, 1_200);
     const result = Promise.resolve().then(() => poll(controller.signal, recovering, revalidate)).finally(() => {
+      clearTimeout(notice);
       if (active?.controller === controller) active = undefined;
     });
     active = { controller, result };
-    set("starting", true);
+    set(recovering ? "connecting" : "checking", true);
     return result;
   }
 
   function recover() {
     return ensure(snapshot.phase === "connected" || snapshot.phase === "restored");
+  }
+
+  function resume() {
+    if (active) return active.result;
+    const retry = snapshot.phase === "database" || snapshot.phase === "unavailable" || snapshot.phase === "offline";
+    return retry && Date.now() >= nextResume ? ensure(true) : Promise.resolve(snapshot);
   }
 
   return {
@@ -122,6 +141,7 @@ export function createBackendReadiness(options: {
     initial,
     ensure,
     recover,
+    resume,
     offline,
   };
 }
@@ -129,10 +149,16 @@ export function createBackendReadiness(options: {
 export async function readinessProbe(url: string, signal: AbortSignal): Promise<ProbeResult> {
   // Protected previews require the browser's same-origin cookie even for /ready.
   const response = await fetch(url, { cache: "no-store", signal, credentials: "same-origin" });
+  if (response.status === 401 || response.status === 403) return "access";
+  if (response.status === 404 || response.status === 405) return "configuration";
   if (response.status !== 200 && response.status !== 503) return "unavailable";
-  const body = await response.json() as { service?: string; status?: string; reason?: string };
-  if (body.service !== "campusfind-api") return "unavailable";
+  const body = await response.json().catch(() => null) as { service?: string; status?: string; reason?: string } | null;
+  // A provider may serve a temporary HTML page while a sleeping instance wakes.
+  if (!body) return "unavailable";
+  if (body.service !== "campusfind-api") return response.ok ? "configuration" : "unavailable";
   if (response.ok && body.status === "ready") return "ready";
-  if (response.status === 503 && body.status === "not_ready" && body.reason !== "starting") return "database";
+  if (response.status === 503 && body.status === "not_ready") {
+    if (body.reason === "starting" || body.reason === "database") return body.reason;
+  }
   return "unavailable";
 }

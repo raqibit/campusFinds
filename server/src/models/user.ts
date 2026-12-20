@@ -1,4 +1,5 @@
 import { Schema, model, type InferSchemaType, Types } from "mongoose";
+import { appealReasons, restrictionReasons } from "../config/student-review.js";
 import { avatarStyles, profileAccents, profileThemes, profileVisibilities } from "../config/profile-options.js";
 
 const userSchema = new Schema(
@@ -24,6 +25,19 @@ const userSchema = new Schema(
       email: { type: String, trim: true, lowercase: true },
     }],
     suspendedAt: { type: Date, default: null },
+    // Time-limited decisions are independent of permanent and deletion-related suspensions.
+    restriction: {
+      type: new Schema({
+        reviewId: { type: Types.ObjectId, required: true },
+        by: { type: Types.ObjectId, ref: "User", required: true },
+        until: { type: Date, required: true },
+        reason: { type: String, enum: Object.keys(restrictionReasons), required: true },
+        appeal: { type: String, enum: Object.keys(appealReasons) },
+        upheldAt: Date,
+      }, { _id: false }),
+      default: undefined,
+      select: false,
+    },
     deletionRequest: {
       type: new Schema({
         status: { type: String, enum: ["pending", "declined", "approved"] },
@@ -60,6 +74,7 @@ userSchema.index({ email: 1 }, { unique: true });
 userSchema.index({ university: 1, matricNumber: 1 }, { unique: true });
 userSchema.index({ university: 1, studentType: 1, matricVerified: 1 });
 userSchema.index({ university: 1, "deletionRequest.status": 1, "deletionRequest.requestedAt": 1 });
+userSchema.index({ university: 1, "restriction.until": 1, _id: 1 }, { partialFilterExpression: { "restriction.until": { $exists: true } } });
 userSchema.index({ "identities.provider": 1, "identities.subject": 1 }, { unique: true, sparse: true });
 userSchema.index({ university: 1, "profile.visibility": 1, verified: 1, suspendedAt: 1, fullName: 1, _id: 1 }, {
   collation: { locale: "en", strength: 2 },

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assertSeedAllowed } from "../src/services/seed-guard.js";
+import { assertTestDatabase } from "./support/test-database.js";
 
 const previousNodeEnv = process.env.NODE_ENV;
 const previousJwtSecret = process.env.JWT_SECRET;
@@ -19,6 +19,8 @@ const productionConfig: NodeJS.ProcessEnv = {
   CLIENT_ORIGIN: "https://campusfind.example.edu.ng",
   API_PUBLIC_URL: "https://api.campusfind.example.edu.ng",
   S3_BUCKET: "campusfind-private-prod",
+  S3_ENDPOINT: "https://fixture.storage.supabase.co/storage/v1/s3",
+  S3_ACCESS_KEY_ID: "fixture-access", S3_SECRET_ACCESS_KEY: "fixture-secret",
   SMTP_HOST: "smtp.example.edu.ng",
   EMAIL_FROM: "no-reply@campusfind.example.edu.ng",
 };
@@ -26,7 +28,7 @@ const productionConfig: NodeJS.ProcessEnv = {
 test("accepts explicit production database, storage and mail settings", () => {
   assert.equal(parseEnv(productionConfig).NODE_ENV, "production");
   assert.equal(parseEnv(productionConfig).UPLOAD_STORAGE, "s3");
-  assert.throws(() => parseEnv({ ...productionConfig, UPLOAD_STORAGE: "local-mongo" }));
+  assert.throws(() => parseEnv({ ...productionConfig, UPLOAD_STORAGE: "unsupported" }));
 });
 
 test("production rejects loopback and non-TLS MongoDB URIs", () => {
@@ -41,6 +43,8 @@ test("production rejects loopback and non-TLS MongoDB URIs", () => {
 });
 
 test("production rejects incomplete mail credentials and cleartext custom object-storage endpoints", () => {
+  assert.equal(parseEnv({ ...productionConfig, NODE_ENV: "development", SMTP_HOST: "", EMAIL_FROM: "" }).EMAIL_FROM, undefined);
+  assert.throws(() => parseEnv({ ...productionConfig, EMAIL_FROM: "" }), /EMAIL_FROM/);
   assert.throws(() => parseEnv({ ...productionConfig, SMTP_USER: "mailer" }));
   assert.throws(() => parseEnv({ ...productionConfig, S3_ENDPOINT: "http://storage.example.edu.ng" }));
 });
@@ -75,14 +79,26 @@ test("Render supplies the public origin when the explicit setting is absent", ()
   });
 });
 
-test("development retains the documented local MongoDB default", () => {
-  const config = parseEnv({ NODE_ENV: "development", JWT_SECRET: "local-development-secret-1234567890" });
-  assert.equal(config.MONGODB_URI, "mongodb://127.0.0.1:27017/campusfind");
+test("development and production require Atlas and private Supabase, without implicit local services", () => {
+  for (const NODE_ENV of ["development", "production"]) {
+    const configured = { ...productionConfig, NODE_ENV };
+    assert.equal(parseEnv(configured).MONGODB_URI, configured.MONGODB_URI);
+    for (const MONGODB_URI of [undefined, "mongodb://localhost:27017/demo", "mongodb+srv://example.mongodb.net/dev?tls=false", "mongodb+srv://example.invalid/dev"]) {
+      assert.throws(() => parseEnv({ ...configured, MONGODB_URI }), /MONGODB_URI/);
+    }
+    for (const S3_ENDPOINT of [undefined, "http://localhost:9000", "https://example.invalid/storage/v1/s3"]) {
+      assert.throws(() => parseEnv({ ...configured, S3_ENDPOINT }), /S3_ENDPOINT/);
+    }
+    assert.throws(() => parseEnv({ ...configured, UPLOAD_STORAGE: "unsupported" }), /UPLOAD_STORAGE/);
+    assert.throws(() => parseEnv({ ...configured, S3_SECRET_ACCESS_KEY: undefined }), /S3_ACCESS_KEY_ID/);
+  }
 });
 
-test("the seed command requires an explicit development or test mode", () => {
-  assert.doesNotThrow(() => assertSeedAllowed("development"));
-  assert.doesNotThrow(() => assertSeedAllowed("test"));
-  assert.throws(() => assertSeedAllowed("production"));
-  assert.throws(() => assertSeedAllowed(undefined));
+test("test processes cannot inherit an application database or load fixtures into it", () => {
+  assert.equal(parseEnv({ ...productionConfig, NODE_ENV: "test" }).MONGODB_URI, "");
+  const name = "campusfind_test_" + "e".repeat(32);
+  assert.doesNotThrow(() => assertTestDatabase("test", name));
+  for (const mode of ["development", "production", undefined]) assert.throws(() => assertTestDatabase(mode, name));
+  assert.throws(() => assertTestDatabase("test", "campusfind"));
+  assert.throws(() => assertTestDatabase("test", "campusfind_test_demo"));
 });

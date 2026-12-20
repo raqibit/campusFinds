@@ -29,8 +29,6 @@
     "matching:evaluate": "tsx server/src/evaluate-matching.ts",
     "pilot:scorecard": "node scripts/pilot-scorecard.mjs",
     "pilot:returns": "tsx server/src/pilot-returns.ts",
-    "server:seed": "tsx server/src/seed.ts",
-    "server:seed:reports": "tsx server/src/seed-reports.ts",
     "server:test": "node --import tsx --test server/tests/**/*.test.ts",
     "server:test:integration": "node --import tsx --test server/tests/*.integration.test.ts"
   },

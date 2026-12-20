@@ -221,6 +221,9 @@
   position: absolute; bottom: 7px; left: 7px; padding: 3px 6px; border-radius: 6px;
   background: #f7f8f5ee; color: #244335; font-size: .6875rem; font-weight: 650;
 }
+.map-preview-thumb .report-category-illustration > span {
+  left: 0; right: 0; bottom: 0; padding-inline: 1px; text-align: center;
+}
 .discover-intro .browse-search { background: var(--surface); }
 .mobile-page :is(.detail-content,.workflow-note,.create-step,.onboarding-message) p { line-height: 1.55; max-width: 65ch; }
 .theme-options { grid-template-columns: repeat(auto-fit,minmax(min(100%,90px),1fr)); }

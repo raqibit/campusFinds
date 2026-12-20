@@ -32,27 +32,30 @@ Use the Vercel environment scope for each frontend deployment. Every `NEXT_PUBLI
 | `CLIENT_ORIGIN` | Exact comma-separated origins for CORS and cookie mutations | `http://localhost:3000,http://127.0.0.1:3000` | `https://ui-campusfinds.vercel.app` | Configured. Restart if a trusted origin changes. |
 | `AUTH_COOKIE_SAME_SITE` | Cookie policy. Production cookies are Secure and HttpOnly. | `lax` | `none` for the current cross-site setup. Test `lax` if moving to same-origin. | Preserve direct mode. Restart if switching architecture. |
 | `TRUST_PROXY_HOPS` | Number of trusted ingress hops for Express IP limits | `0` | Validate the ingress chain for the selected deployment first. | Review before changing. Restart on change. |
-| `MONGODB_URI` | Required server-only database credential | Local MongoDB URI | Existing TLS Atlas URI with appropriate database permissions. | Preserve existing value. Restart after rotation. |
-| `JWT_SECRET` | Required server-only access, OTP and upload ticket signing key | Generated key of at least 32 characters | Existing key of at least 64 characters. | Preserve. Rotation affects active sessions and outstanding codes. |
+| `MONGODB_URI` | Required server-only database credential | Isolated named Atlas development database | Existing TLS Atlas URI with appropriate database permissions. | Preserve existing value. Restart after rotation. |
+| `JWT_SECRET` | Required server-only key for sessions and verification codes | Generated key of at least 32 characters | Existing key of at least 64 characters. | Preserve. Rotation affects active sessions and outstanding codes. |
 | `CAMPUS_STAFF_EMAILS` | Optional private list of approved institutional addresses | Empty | Use exact addresses for approved ordinary staff. Role provisioning is separate. | Optional. Restart on change. |
+| `FEATURE_STAFF_ACCESS` | Optional Render-only switch for the owner workspace and managed grants | `false` | Leave off until isolated staff acceptance testing passes. | New, optional. Restart the API when changing it. |
+| `FEATURE_STUDENT_REVIEW` | Optional Render-only switch for exact student lookup, temporary restrictions and appeals | `false` | Requires `FEATURE_STAFF_ACCESS=true` and its owner and MFA settings. Keep disabled until policy and pilot approval. | New, optional. Restart the API when changing it. Review active cases before disabling. |
+| `STAFF_OWNER_ID` | Render-only ID of one verified CampusFind user | Empty | Required when enabling the pilot. Check the campus, identity and support process before appointment. | New, operator selected. Restart the API. |
+| `STAFF_MFA_KEY` | Render-only encryption key for staff authenticators | Empty | Required when enabling the pilot. Use a separate random 32-byte base64url value per environment, distinct from JWT credentials. | New, generated once. Keep a protected backup. Restart the API. |
 | `CAMPUS_REPORTING_STATIONS` | Optional list of approved QR station landmark IDs | Empty | Set IDs only after each location approves its signage. An empty list hides station labels. | Optional. Restart on change. |
 | `FEATURE_BELONGINGS` | Server-controlled private belongings registry for verified students | `false` | Enable during a controlled pilot after applying the schema and testing private uploads. | Optional. Restart on change. |
 | `FEATURE_RECOVERY_TAGS` | Server-controlled QR tag creation and finder notices | `false` | Requires belongings and device tests of printed labels. | Optional. Restart on change. |
 | `CHAT_RETENTION_DAYS` | Optional TTL for case messages covered by retention at completion | Omit | Set only after policy approval. Setting range is 1–3650 days. | Optional. Restart on change. |
-| `SEED_ADMIN_PASSWORD` | Local-only seed credential | Private local value of 12 or more characters | Omit from hosting environments. | Local only. |
 | `RUN_API_INTEGRATION_TESTS` | Test runner opt-in | `1` in an isolated test shell | Omit. | CI and local tests only. |
 
 ## Render integrations
 
 | Variable | Purpose and visibility | Development value | Production requirement | Action and redeploy |
 | --- | --- | --- | --- | --- |
-| `UPLOAD_STORAGE` | Required private media backend | `local-mongo` or `s3` with MinIO | `s3` | Configured. |
-| `S3_BUCKET` | Private bucket name | `campusfind` | `campusfind-media` | Configured. |
-| `S3_REGION` | S3 signing region | `us-east-1` | `us-west-2` with the existing Supabase endpoint. | Configured. |
-| `S3_ENDPOINT` | S3-compatible API endpoint | `http://127.0.0.1:9000` for MinIO | Copy the HTTPS S3 endpoint ending in `/storage/v1/s3` from Supabase. Omit the bucket name and query. | Verify the endpoint and both S3 credentials in Render. Restart on change. |
+| `UPLOAD_STORAGE` | Private media backend, fixed to Supabase S3 | Private Supabase storage via S3 | `s3` | Configured. |
+| `S3_BUCKET` | Private bucket name | Separate private development bucket | `campusfind-media` | Configured. |
+| `S3_REGION` | S3 signing region | Supabase project region | `us-west-2` with the existing Supabase endpoint. | Configured. |
+| `S3_ENDPOINT` | S3-compatible API endpoint | Development Supabase S3 endpoint | Copy the HTTPS S3 endpoint ending in `/storage/v1/s3` from Supabase. Omit the bucket name and query. | Verify the endpoint and both S3 credentials in Render. Restart on change. |
 | `S3_PUBLIC_ENDPOINT` | Optional externally reachable endpoint used when signing links | Same URL as storage, or omit | Omit when the S3 endpoint already works for signed links. | Optional. Restart on change. |
-| `S3_ACCESS_KEY_ID` | Server-only S3 credential for custom endpoints | Local MinIO access key | Existing Supabase key ID. | Preserve. Restart after rotation. |
-| `S3_SECRET_ACCESS_KEY` | Server-only S3 secret | Local MinIO password | Existing Supabase secret. | Preserve. Restart after rotation. |
+| `S3_ACCESS_KEY_ID` | Server-only S3 credential for custom endpoints | Development Supabase S3 key ID | Existing Supabase key ID. | Preserve. Restart after rotation. |
+| `S3_SECRET_ACCESS_KEY` | Server-only S3 secret | Development Supabase S3 secret | Existing Supabase secret. | Preserve. Restart after rotation. |
 | `SMTP_HOST` | Required verification mail relay | Local Mailpit at `127.0.0.1`, or omit for development console delivery | `smtp-relay.brevo.com` | Configured. |
 | `SMTP_PORT` | Relay port | `1025` for Mailpit | `2525` for Render Free with Brevo. | Configured. |
 | `SMTP_SECURE` | Implicit TLS mode | `false` | `false` with port 2525. The API requires STARTTLS. | Configured. |
@@ -80,3 +83,13 @@ Use the Vercel environment scope for each frontend deployment. Every `NEXT_PUBLI
 The Next.js build derives the public campus-label variables and its same-origin API indicator from the selected configuration. Set the inputs above. Never put Atlas, SMTP, JWT, VAPID private or storage credentials in the frontend environment.
 
 See [deployment](DEPLOYMENT.md) for activation and [operations](OPERATIONS.md) for provider checks.
+
+## Database and media separation
+
+The API loads development values in this order, with the first value taking precedence. Shell variables come first, then `.env.development.local`, `.env.local`, `.env.development` and `.env`. Production and test processes ignore those files. A local frontend can still use an explicitly configured remote API.
+
+Use a [MongoDB Atlas connection string](https://www.mongodb.com/docs/atlas/driver-connection/) with TLS and an explicit development database name such as `campusfind_dev`. A development user must only have access to that database. Copy the [Supabase S3 endpoint and credentials](https://supabase.com/docs/guides/storage/s3/authentication) from an isolated development project. Never reuse the production service key in test infrastructure. The normal API accepts Atlas hosts under `mongodb.net` and HTTPS S3 endpoints under `supabase.co` ending in `/storage/v1/s3`. Verify provider hostnames before rollout if using a custom domain.
+
+Create the private bucket in Supabase before starting the API. CampusFind never creates a bucket, changes its visibility or transfers existing data automatically.
+
+Before switching an existing development dataset, inventory its reports and object keys, retain a backup and agree on a migration separately. Keep development data separate from the production campus.

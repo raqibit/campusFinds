@@ -1,7 +1,8 @@
 import { campusShortName, campusEmailDomain, campusName } from "@/lib/campus";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Apple, ArrowLeft, ArrowRight, BadgeCheck, Mail, ShieldCheck, X } from "lucide-react";
-import { apiConfigured, ApiRequestError, appleSignInEnabled, login, register, type ApiEmailRequestResult, type ApiSession } from "@/lib/api";
+import { apiConfigured, ApiRequestError, appleSignInEnabled, login, register, request, type ApiEmailRequestResult, type ApiSession } from "@/lib/api";
+import { appealReasons } from "@/server/src/config/student-review";
 import { CampusEmblem } from "@/components/campusfind-ui";
 import { ConnectionStatus, type useConnectionStatus } from "@/components/connection-status";
 
@@ -34,6 +35,8 @@ export function AuthSheet({ connection, reason, onClose, onAuthenticated, onAppl
   const [verificationEmail, setVerificationEmail] = useState("");
   const [pendingEmailRegistration, setPendingEmailRegistration] = useState<PendingEmailRegistration | null>(null);
   const [signupEmail, setSignupEmail] = useState("");
+  const [appealing, setAppealing] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [resetCodeSent, setResetCodeSent] = useState(false);
   const [resendAvailableAt, setResendAvailableAt] = useState(0);
   const [now, setNow] = useState(() => Date.now());
@@ -115,12 +118,22 @@ export function AuthSheet({ connection, reason, onClose, onAuthenticated, onAppl
     setLoading(true);
     setError("");
     setNotice("");
-    const form = new FormData(event.currentTarget);
+    const element = event.currentTarget;
+    const form = new FormData(element);
     try {
       if (!apiConfigured) {
         throw new Error("Account services are unavailable. Please try again after CampusFind finishes connecting.");
       }
-      if (mode === "signin") {
+      if (mode === "signin" && appealing) {
+        await request("/auth/appeal", {
+          method: "POST",
+          body: JSON.stringify({ email: form.get("email"), password: form.get("password"), basis: form.get("basis") }),
+        });
+        element.reset();
+        setAppealing(false);
+        setShowPassword(false);
+        setNotice("Your appeal is awaiting review. Sign in again later to check the decision.");
+      } else if (mode === "signin") {
         await onAuthenticated(await login({ email: String(form.get("email")), password: String(form.get("password")) }));
       } else {
         const matricNumber = String(form.get("matricNumber") || "").trim();
@@ -134,12 +147,17 @@ export function AuthSheet({ connection, reason, onClose, onAuthenticated, onAppl
         setLocalInbox(Boolean(result.localInbox));
         setPendingEmailRegistration(registration);
         setVerificationEmail(result.email);
+        setShowPassword(false);
         setMode("verify");
         startResendCooldown();
         if (result.delivery === "development_log") setNotice("Your local verification code is in the API terminal.");
         if (result.delivery === "cooldown") setNotice("A code was sent recently. Check your inbox before requesting another one.");
       }
     } catch (issue) {
+      if (issue instanceof ApiRequestError && issue.code === "ACCOUNT_RESTRICTED") {
+        setShowPassword(false);
+        setAppealing(true);
+      }
       handleFailure(issue, "We could not complete sign-in.");
     } finally {
       setLoading(false);
@@ -226,7 +244,7 @@ export function AuthSheet({ connection, reason, onClose, onAuthenticated, onAppl
   const title = mode === "options"
     ? "Your campus account"
     : mode === "signin"
-      ? "Sign in"
+      ? appealing ? "Request a review" : "Sign in"
       : mode === "signup"
         ? "Create your account"
         : mode === "verify"
@@ -283,12 +301,21 @@ export function AuthSheet({ connection, reason, onClose, onAuthenticated, onAppl
         <form className="auth-form" onSubmit={(event) => void submit(event)}>
           {mode === "signup" && <><label><span>Full name</span><input name="fullName" autoComplete="name" minLength={3} maxLength={80} required placeholder="Your full name" /></label><label><span>Matric or staff number</span><input name="matricNumber" autoCapitalize="characters" minLength={isDlcSignup ? undefined : 4} maxLength={30} required={!isDlcSignup} placeholder={isDlcSignup ? "Derived from your DLC email" : "Your campus identifier"} /><small>{isDlcSignup ? "Your DLC email will verify and lock this automatically." : "Use the student or staff number issued by your institution."}</small></label></>}
           <label><span>School email</span><input name="email" type="email" autoComplete="email" required placeholder={`you@${campusEmailDomain}`} value={mode === "signup" ? signupEmail : undefined} onChange={(event) => { if (mode === "signup") setSignupEmail(event.target.value); }} /></label>
-          <label><span>Password</span><input name="password" type="password" autoComplete={mode === "signin" ? "current-password" : "new-password"} minLength={8} maxLength={128} required placeholder="At least 8 characters" /></label>
-          {mode === "signin" && <button type="button" className="forgot-password" onClick={() => { setMode("reset"); setResetCodeSent(false); setError(""); }}>Forgot password?</button>}
+          <label><span>Password</span><input name="password" type={showPassword ? "text" : "password"} autoComplete={mode === "signin" ? "current-password" : "new-password"} minLength={mode === "signup" ? 8 : 1} maxLength={128} required placeholder={mode === "signup" ? "At least 8 characters" : "Your password"} /></label>
+          <div className="auth-password-tools">
+            <button type="button" aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>{showPassword ? "Hide password" : "Show password"}</button>
+            {mode === "signin" && !appealing && <button type="button" onClick={() => { setMode("reset"); setResetCodeSent(false); setShowPassword(false); setError(""); }}>Forgot password?</button>}
+          </div>
+          {mode === "signin" && appealing && <label><span id="appeal-label">Reason for appeal</span>
+            <select required name="basis" aria-labelledby="appeal-label" aria-describedby="appeal-hint" defaultValue=""><option disabled value="">Choose a reason</option>
+              {Object.entries(appealReasons).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+            <small id="appeal-hint">Your password confirms your identity. Reviewers cannot see it.</small>
+          </label>}
           {notice && <p className="auth-notice" role="status">{notice}</p>}
           {error && <p className="auth-error" role="alert">{error}</p>}
-          <button type="submit" className="primary-app-button" disabled={loading || connection.waiting}>{loading ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}<ArrowRight size={17} /></button>
-          <button type="button" className="back-to-options" onClick={() => { setMode("options"); setError(""); }}><ArrowLeft size={15} />Other sign-in options</button>
+          <button type="submit" className="primary-app-button" disabled={loading || connection.waiting}>{loading ? "Please wait…" : mode === "signin" ? appealing ? "Submit appeal" : "Sign in" : "Create account"}<ArrowRight size={17} /></button>
+          <button type="button" className="back-to-options" disabled={loading} onClick={() => { setMode("options"); setError(""); setAppealing(false); setShowPassword(false); setNotice(""); }}><ArrowLeft size={15} />Other sign-in options</button>
           {mode === "signup" && <p className="auth-terms">By continuing, you agree to the CampusFind safety and privacy rules.</p>}
         </form>
       </>}

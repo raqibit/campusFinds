@@ -46,6 +46,9 @@ async function checkReportLayout(page, web) {
   const art = card(charger.title).locator("img");
   assert.equal(await art.getAttribute("src"), "/report-categories/charger.svg");
   await art.evaluate(image => image.decode());
+  const photo = card(wallet.title).locator("img");
+  assert.equal(await photo.getAttribute("loading"), "lazy");
+  await photo.evaluate(image => image.decode());
   await card(wallet.title).click();
   await detail.getByRole("heading", { name: wallet.title }).waitFor();
   await detail.getByRole("button", { name: "View photo 2 of 2" }).click();
@@ -71,6 +74,7 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 3
   const engines = process.env.CAMPUSFIND_TEST_BROWSER ? [process.env.CAMPUSFIND_TEST_BROWSER] : profiles;
   assert.ok(engines.every(name => profiles.includes(name)), "Choose chromium, firefox or webkit.");
   let probes = 0;
+  let restricted = false;
   let reports = [];
   const backend = createServer((request, response) => {
     response.setHeader("Content-Type", "application/json");
@@ -79,6 +83,7 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 3
     response.setHeader("Access-Control-Allow-Credentials", "true");
     const path = new URL(request.url ?? "/", "http://fixture.invalid").pathname;
     if (path === "/ready") {
+      if (restricted) return response.writeHead(403).end();
       if (++probes === 1) {
         response.writeHead(503);
         return response.end(JSON.stringify({ status: "not_ready", reason: "starting", service: "campusfind-api" }));
@@ -118,26 +123,32 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 3
         await page.getByRole("heading", { name: "No matching campus reports" }).waitFor({ timeout: 60_000 });
         assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
 
-        const saver = page.getByRole("button", { name: "Data saver" });
-        await saver.click();
-        assert.equal(await saver.getAttribute("aria-pressed"), "true");
+        // An old profile setting must not suppress report images after an upgrade.
+        await page.evaluate(() => localStorage.setItem("campusfind.data-saver", "on"));
         await page.reload({ waitUntil: "domcontentloaded" });
-        await saver.waitFor();
-        assert.equal(await saver.getAttribute("aria-pressed"), "true");
+        await page.getByRole("button", { name: "Show map" }).waitFor();
+        assert.equal(await page.getByRole("button", { name: "Data saver" }).count(), 0);
+        assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
         for (const width of [320, 360, 375, 390, 414, 768, 1024, 1280, 1440]) {
           await page.setViewportSize({ width, height: 852 });
           const sizes = await page.evaluate(() => ({ viewport: window.innerWidth, page: document.documentElement.scrollWidth }));
           assert.ok(sizes.page <= sizes.viewport + 1, `Browse overflows at ${width}px`);
         }
 
-        await saver.click();
         await page.setViewportSize({ width: 390, height: 852 });
         const form = web + "/?post=found";
         const item = page.getByLabel("Item name", { exact: true });
         try {
+          restricted = true;
           await page.goto(form, { waitUntil: "domcontentloaded" });
           await page.getByRole("heading", { name: "Found report" }).waitFor({ timeout: 60_000 });
+          await page.getByText("Service access restricted", { exact: true }).waitFor();
+          assert.equal(await page.getByText("CampusFind is starting…", { exact: true }).count(), 0);
           await item.fill("Green pencil case");
+          restricted = false;
+          await page.getByRole("button", { name: "Check connection now" }).click();
+          await page.getByText("Connection restored", { exact: true }).waitFor();
+          assert.equal(await item.inputValue(), "Green pencil case");
           await page.goto(form, { waitUntil: "domcontentloaded" });
           assert.equal(await item.inputValue(), "Green pencil case");
           reports = [charger, wallet];
@@ -147,6 +158,7 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 3
           throw issue;
         }
       } finally {
+        restricted = false;
         await browser.close();
       }
     });

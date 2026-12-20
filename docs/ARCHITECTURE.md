@@ -3,8 +3,8 @@
 ```mermaid
 flowchart LR
   Browser[Next.js PWA client] -->|HTTPS, secure cookies| API[Express API]
-  API --> Mongo[(MongoDB)]
-  API --> Storage[(Private S3-compatible storage)]
+  API --> Mongo[(MongoDB Atlas)]
+  API --> Storage[(Private Supabase Storage)]
   API --> Sessions[Session and role guard]
   API --> Queue[Matching job queue]
   Queue --> Mongo
@@ -14,6 +14,19 @@ flowchart LR
   Browser -->|Optional sign-in| Apple[Apple]
   Apple -->|Authorization callback| API
 ```
+
+## API request flow
+
+CampusFind follows the separation of concerns in the [Natours backend example](https://github.com/jonasschmedtmann/complete-node-bootcamp/tree/master/4-natours/after-section-14). Next.js remains the presentation layer. The Express API keeps its TypeScript modules, cookie sessions, Zod validation and campus-specific recovery rules.
+
+1. `server/src/index.ts` starts the HTTP listener, connects to Atlas, checks campus binding and migrations, and manages worker startup and shutdown.
+2. `app.ts` composes Express middleware, readiness checks and resource routers. Each router maps HTTP methods and paths to named controllers, with its access and request limits applied in order.
+3. Controllers validate input and shape responses. Services handle operations such as email code issuance, media processing, private object access, matching and recovery. Mongoose models define stored data and indexes.
+4. The shared async handler forwards failures to `middleware/error-handler.ts`. Known errors use a stable status and code. Unexpected failures have a public request ID and sanitised server diagnostics.
+
+### Media lifecycle
+
+Upload requests pass through authentication and size limits. The media service checks file contents, normalises photos and stores bytes in the existing private Supabase bucket. Atlas holds report and attachment references. Public photo requests check report visibility before issuing a signed URL. Evidence always requires an authorised workflow. Removing a report or hiding a status stops new links. Previously issued links may work until expiry, up to five minutes for report images and one minute for status photos, unless the object is removed earlier.
 
 ## Trust boundaries
 

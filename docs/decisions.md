@@ -48,8 +48,7 @@ them. They created a competing deployment story and unnecessary development
 dependencies.
 
 They are removed in favour of the existing Next.js/Vercel frontend and Express
-API deployment path. The MinIO storage smoke-test helper remains because it is
-specific to CampusFind's supported storage contract.
+API deployment path. Storage tests use the application S3 client and a disposable HTTP fixture.
 
 ## ADR-004 — Upgrade audited runtime dependencies
 

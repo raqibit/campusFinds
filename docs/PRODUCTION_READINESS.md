@@ -1,5 +1,11 @@
 # CampusFind production readiness
 
+## Current release gates
+
+Report photos and category art load automatically. No client setting or data migration is required for this display change. The owner visibility check uses the same public filter as Browse. A successful local simulation cannot establish how many reports exist on the production database.
+
+The staff workspace and student review pilot are disabled by default. Complete [staff verification](OPERATIONS.md#staff-pilot) and [review procedures](OPERATIONS.md#student-review-pilot) in staging before any activation. Check the four migration versions, the approved owner, the email sender, the appeal process and the ability to restore access. Retain direct API mode until the hosted proxy has separately passed its acceptance checks.
+
 ## Repository audit
 
 CampusFind serves the University of Ibadan through one Next.js App Router page and a persistent Express 5 service. The client uses React, Tailwind and shared campus CSS. Navigation, onboarding and theme selection live in the client shell. Express scopes MongoDB records to the campus binding. Mongoose models hold session state, reports, claims, handovers, notifications, profiles and community data. Private files are managed through the API, with short-lived signed storage redirects. Workers for matching, report announcements, push and pickup finalisation run inside the API process.
@@ -31,7 +37,7 @@ See [implementation progress](IMPLEMENTATION_PROGRESS.md) for baseline results a
 | API readiness, migration and proxy | Implemented and locally tested | Read recovery and single-write behavior, versioned migrations and loopback proxy. Apply and verify the ledger on Render. Verify the optional proxy in Vercel Preview before activation. |
 | Accounts, reports, matching and recovery | API workflows locally tested | Verify live school email delivery, cookie behavior, signed Supabase media, claiming, pickup and completion with authorised test users. |
 | Email and Web Push | Requires external verification | Existing Brevo and push paths have isolated tests. Activation and delivery require sender, quota, VAPID and physical-device checks. Optional recovery and account email templates and preferences are deferred. |
-| Mobile experience, offline and image handling | Partially implemented | Public drafts, data saver, resized uploads and offline cache lifecycle are implemented. Browser matrix, offline submission queue, upload percentage, thumbnails and automatic redaction remain open. |
+| Mobile experience, offline and image handling | Partially implemented | Public drafts, resized uploads and offline cache lifecycle are implemented. Browser matrix, offline submission queue, upload percentage, thumbnails and automatic redaction remain open. |
 | Recovery discovery | Partially implemented | Duplicate warning, related-report checks, typo and location handling, consented matching and existing explanations. Freshness reminders and real-world matching calibration remain open. |
 | Staff and operations | Partially implemented | Existing roles, queues and moderation plus cohort analytics, CSV and reviewed cleanup. Expanded staff management, PDF, disputes, retention and provider health dashboards require more work. |
 | Belongings, QR tags and reporting stations | Implemented behind configuration | Verified student registry, private attachments, linked report history, revocable tags and station labels. Pilot each before enabling the flags or installing signs. |

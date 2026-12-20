@@ -1,6 +1,7 @@
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { mongo } from "mongoose";
+import { isAtlasDatabase } from "./config/service-locations.js";
 import { z } from "zod";
 
 export function pilotWindow(from: string | undefined, through: string | undefined) {
@@ -64,7 +65,9 @@ async function main() {
   const { values } = parseArgs({ options: { from: { type: "string" }, through: { type: "string" }, campus: { type: "string" } } });
   const { start, end } = pilotWindow(values.from, values.through);
   const campus = (values.campus || process.env.CAMPUS_SHORT_NAME || "UI").trim().toUpperCase();
-  const client = new mongo.MongoClient(process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/campusfind", { serverSelectionTimeoutMS: 5000 });
+  const uri = process.env.MONGODB_URI;
+  if (!uri || !isAtlasDatabase(uri)) throw new Error("Set MONGODB_URI to the Atlas database for this report.");
+  const client = new mongo.MongoClient(uri, { serverSelectionTimeoutMS: 5000 });
   try {
     await client.connect();
     console.log(JSON.stringify(await summarizeReturns(client.db(), campus, start, end), null, 2));

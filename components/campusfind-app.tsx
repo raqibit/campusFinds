@@ -45,6 +45,7 @@ import {
   releaseUpload,
   removeSession,
   restoreSession,
+  staffLockChannel,
   requestPasswordReset,
   resendEmailVerification,
   resetPassword,
@@ -220,12 +221,34 @@ export default function CampusFindApp() {
       }
       saveSession(next);
       setSession(next);
+      if (new URLSearchParams(window.location.search).get("view") === "review" &&
+          (next.user.role === "admin" || next.user.role === "security")) {
+        setScreen("admin");
+        window.history.replaceState({}, "", window.location.pathname);
+      }
       setEntry("app");
     }).catch(issue => {
       if (!controller.signal.aborted && issue instanceof ApiRequestError && issue.status === 401) removeSession();
     });
     return () => controller.abort();
   }, [session, connectionRevision, sessionChange]);
+
+  const staffRemaining = session?.user.staffRemainingMs;
+  useEffect(() => {
+    if (staffRemaining === undefined) return;
+    function leaveWorkspace() {
+      setSession(null);
+      setScreen(current => current === "admin" ? "profile" : current);
+      setSessionChange(value => value + 1);
+    }
+    const timer = window.setTimeout(leaveWorkspace, staffRemaining + 500);
+    const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(staffLockChannel) : null;
+    channel?.addEventListener("message", leaveWorkspace);
+    return () => {
+      window.clearTimeout(timer);
+      channel?.close();
+    };
+  }, [staffRemaining]);
 
   useEffect(() => {
     if (!apiConfigured) return;
@@ -295,6 +318,10 @@ export default function CampusFindApp() {
         return;
       }
       if (oauthResult.get("view") === "alerts") setScreen("notifications");
+      if (oauthResult.get("view") === "profile") {
+        setEntry("app");
+        setScreen("profile");
+      }
       const sharedProfile = oauthResult.get("profile");
       if (sharedProfile && /^[a-f\d]{24}$/i.test(sharedProfile) && !oauthResult.has("oauth")) {
         setForumProfileId(sharedProfile.toLowerCase());
@@ -369,6 +396,7 @@ export default function CampusFindApp() {
         setEntry(current => returning || current === "app" ? "app" : "welcome");
         if (oauthError) resumeLostReport();
         if (oauthError === "account_not_found") showToast("Create and verify your school email account before linking Apple.");
+        if (oauthError === "account_restricted") showToast("Sign in with your campus password to view the decision or appeal.");
         if (oauthError || oauthResult.get("view") === "alerts") window.history.replaceState({}, "", window.location.pathname);
       }
     }, quickReturn ? 180 : 750);

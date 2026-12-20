@@ -1,5 +1,4 @@
-import type { ErrorRequestHandler, NextFunction, Request, RequestHandler, Response } from "express";
-import { ZodError } from "zod";
+import type { NextFunction, Request, RequestHandler, Response } from "express";
 
 export class AppError extends Error {
   constructor(
@@ -18,63 +17,3 @@ export function asyncRoute(
     void Promise.resolve(handler(request, response, next)).catch(next);
   };
 }
-
-export const notFound: RequestHandler = (_request, _response, next) => {
-  next(new AppError(404, "This CampusFind endpoint was not found.", "NOT_FOUND"));
-};
-
-export const errorHandler: ErrorRequestHandler = (error, request, response, _next) => {
-  void _next;
-  if (error instanceof ZodError) {
-    response.status(422).json({
-      error: {
-        code: "VALIDATION_ERROR",
-        message: "Please check the submitted information.",
-        fields: error.flatten().fieldErrors,
-      },
-    });
-    return;
-  }
-
-  if (error?.code === 11000) {
-    response.status(409).json({
-      error: { code: "DUPLICATE_RECORD", message: "This record already exists." },
-    });
-    return;
-  }
-
-  if (error?.type === "entity.too.large" || error?.status === 413 || error?.code === "LIMIT_FILE_SIZE") {
-    response.status(413).json({ error: { code: "REQUEST_TOO_LARGE", message: "The uploaded information exceeds the allowed size." } });
-    return;
-  }
-
-  if (error?.type === "entity.parse.failed" || error?.name === "MulterError") {
-    response.status(400).json({ error: { code: "INVALID_REQUEST_BODY", message: "The submitted request could not be read." } });
-    return;
-  }
-
-  if (error?.name === "CastError") {
-    response.status(400).json({
-      error: { code: "INVALID_IDENTIFIER", message: "The supplied record identifier is invalid." },
-    });
-    return;
-  }
-
-  const statusCode = error instanceof AppError ? error.statusCode : 500;
-  if (statusCode >= 500) {
-    console.error("CampusFind API request failed", {
-      requestId: request.id,
-      errorName: error instanceof Error ? error.name : "UnknownError",
-      errorCode: typeof error?.code === "number" ? error.code : undefined,
-      method: request.method,
-      route: typeof request.route?.path === "string" ? request.route.path : undefined,
-    });
-  }
-  response.status(statusCode).json({
-    error: {
-      code: error instanceof AppError ? error.code : "INTERNAL_ERROR",
-      message: error instanceof AppError ? error.message : "An unexpected error occurred.",
-      ...(statusCode >= 500 && request.id ? { requestId: request.id } : {}),
-    },
-  });
-};

@@ -5,12 +5,15 @@ import test from "node:test";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import sharp from "sharp";
-import { configureTestDatabase } from "../server/tests/support/test-database.ts";
+import { startTestStorage } from "../server/tests/support/s3-fixture.ts";
+import { configureTestDatabase, connectTestDatabase } from "../server/tests/support/test-database.ts";
 import { startWebServer } from "./support/web-server.mjs";
 
 const direct = process.env.CAMPUSFIND_TEST_DIRECT === "true";
 test(`Community and report uploads using ${direct ? "direct localhost" : "the Next proxy"}, refresh and logout`, { timeout: 300_000 }, async t => {
   const dbName = configureTestDatabase();
+  const storage = await startTestStorage();
+  t.after(storage.close);
   const { chromium } = await import("playwright");
   const api = createServer();
   api.listen(0, "127.0.0.1");
@@ -27,10 +30,9 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   process.env.API_PUBLIC_URL = origin;
   process.env.AUTH_COOKIE_SAME_SITE = "lax";
   const { createApp } = await import("../server/src/app.ts");
-  const { connectDatabase } = await import("../server/src/config/database.ts");
   const { University } = await import("../server/src/models/university.ts");
   const { User } = await import("../server/src/models/user.ts");
-  const db = await connectDatabase();
+  const db = await connectTestDatabase();
   t.after(async () => {
     if (db.name === dbName) await db.dropDatabase();
     await mongoose.disconnect();

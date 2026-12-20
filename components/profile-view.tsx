@@ -345,6 +345,7 @@ export function ProfileView({ session, profile, profileError, onRetry, onSignIn,
           <button type="button" onClick={onMyReports}><span><PackageOpen size={19} aria-hidden="true" /> <b>My reports</b></span><ArrowUpRight size={16} aria-hidden="true" /></button>
           {onBelongings && <button type="button" onClick={onBelongings}><span><PackageOpen size={19} aria-hidden="true" /> <b>My belongings</b></span><ArrowUpRight size={16} aria-hidden="true" /></button>}
           <button type="button" onClick={onCases}><span><ClipboardList size={19} aria-hidden="true" /> <b>Recovery cases</b></span><ArrowUpRight size={16} aria-hidden="true" /></button>
+          {session.user.staffWorkspace && <button type="button" onClick={() => window.location.assign("/admin")}><span><LockKeyhole size={19} aria-hidden="true" /> <b>Staff access</b></span><ArrowUpRight size={16} aria-hidden="true" /></button>}
           {(session.user.role === "admin" || session.user.role === "security") && <button type="button" onClick={onAdmin}><span><BadgeCheck size={19} aria-hidden="true" /> <b>Review centre</b></span><ArrowUpRight size={16} aria-hidden="true" /></button>}
         </nav>
         {canManage && <nav className="profile-options student-links" aria-label="Your study activity">
