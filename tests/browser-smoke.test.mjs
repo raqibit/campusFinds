@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
 import { startWebServer } from "./support/web-server.mjs";
-import { useWalletCamera } from "./support/wallet-camera.mjs";
+import { installWalletCamera } from "./support/wallet-camera.mjs";
 
 const charger = {
   _id: "1".repeat(24), type: "lost", isSample: true, title: "USB-C laptop charger",
@@ -110,7 +110,7 @@ async function checkFoundCamera(page, web) {
 
 async function checkAssistedReport(page, web) {
   const button = name => page.getByRole("button", { name, exact: true });
-  await useWalletCamera(page);
+  await installWalletCamera(page);
   const check = page.waitForRequest(request => {
     const url = new URL(request.url());
     return url.pathname === "/api/reports" && url.searchParams.get("type") === "lost" && url.searchParams.get("category") === "Wallet";

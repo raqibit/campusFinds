@@ -8,7 +8,7 @@ import sharp from "sharp";
 import { startTestStorage } from "../server/tests/support/s3-fixture.ts";
 import { configureTestDatabase, connectTestDatabase } from "../server/tests/support/test-database.ts";
 import { startWebServer } from "./support/web-server.mjs";
-import { useWalletCamera } from "./support/wallet-camera.mjs";
+import { installWalletCamera } from "./support/wallet-camera.mjs";
 
 const direct = process.env.CAMPUSFIND_TEST_DIRECT === "true";
 
@@ -258,7 +258,7 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   const signedIn = status("auth/me");
   await page.goto(web, { waitUntil: "domcontentloaded" });
   assert.equal(await signedIn, 200);
-  await useWalletCamera(page);
+  await installWalletCamera(page);
   await button("Post an item").click();
   const start = performance.now();
   await page.getByRole("button", { name: /I found an item/ }).click();

@@ -1,6 +1,6 @@
 // Synthetic camera scene with a known object, screen ratio and foreground colour.
 // Keep the simulated webcam tests as separate checks on stream lifecycle.
-export async function useWalletCamera(page) {
+export async function installWalletCamera(page) {
   await page.evaluate(() => {
     navigator.mediaDevices.getUserMedia = async ({ audio, video }) => {
       if (audio !== false || video.facingMode.ideal !== "environment") throw new Error("Expected a rear camera");
