@@ -8,19 +8,20 @@ const itemCategories = new Set(["Identity card", "Wallet", "Electronics", "Bag",
 const timeWindows = ["morning", "afternoon", "evening", "night"] as const;
 export type TimeWindow = (typeof timeWindows)[number];
 
-export function newReportDraft(type: ReportType) {
+export function newReportDraft(type: ReportType, prefill?: CreatePrefill | null) {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const seed = prefill?.type === type ? prefill : undefined;
   return {
     submissionId: Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join(""),
     type,
-    title: "",
-    category: "" as ItemCategory | "",
-    description: "",
+    title: seed?.title || "",
+    category: (seed?.category || "") as ItemCategory | "",
+    description: seed?.description || "",
     detailsUnknown: false,
-    colour: "",
-    brand: "",
-    model: "",
-    location: "",
+    colour: seed?.attributes?.colour || "",
+    brand: seed?.attributes?.brand || "",
+    model: seed?.attributes?.model || "",
+    location: seed?.location || "",
     locationUnknown: false,
     noticedAt: "",
     date: "",
@@ -28,8 +29,8 @@ export function newReportDraft(type: ReportType) {
     timeWindow: "" as TimeWindow | "",
     photoChoice: "" as "" | "none" | "photos",
     step: 1,
-    belongingId: undefined as string | undefined,
-    stationId: undefined as string | undefined,
+    belongingId: seed?.belongingId,
+    stationId: seed?.stationId,
     privateDetails: "",
     latitude: undefined as number | undefined,
     longitude: undefined as number | undefined,
@@ -76,12 +77,12 @@ function writeDrafts(accountId: string, type: ReportType, drafts: Partial<Report
 }
 
 export function restoreReportDraft(accountId: string, initialType: ReportType, prefill?: CreatePrefill | null) {
-  const draft = newReportDraft(initialType);
   try {
     const available = savedDrafts(accountId, initialType);
     const saved = prefill?.belongingId ? available.find(value => value.belongingId === prefill.belongingId)
       : prefill?.stationId ? available.find(value => value.stationId === prefill.stationId) : available[0];
     if (saved && typeof saved.submissionId === "string") {
+      const draft = newReportDraft(initialType);
       draft.submissionId = saved.submissionId;
       if (typeof saved.belongingId === "string" && /^[a-f0-9]{24}$/i.test(saved.belongingId)) draft.belongingId = saved.belongingId;
       if (typeof saved.stationId === "string" && /^[a-z0-9-]{1,50}$/.test(saved.stationId)) draft.stationId = saved.stationId;
@@ -98,18 +99,7 @@ export function restoreReportDraft(accountId: string, initialType: ReportType, p
       return { draft, restored: true };
     }
   } catch { /* The form also works when storage is unavailable. */ }
-  if (prefill?.type === initialType) {
-    draft.belongingId = prefill.belongingId;
-    draft.stationId = prefill.stationId;
-    draft.title = prefill.title || "";
-    draft.category = prefill.category || "";
-    draft.location = prefill.location || "";
-    draft.description = prefill.description || "";
-    draft.colour = prefill.attributes?.colour || "";
-    draft.brand = prefill.attributes?.brand || "";
-    draft.model = prefill.attributes?.model || "";
-  }
-  return { draft, restored: false };
+  return { draft: newReportDraft(initialType, prefill), restored: false };
 }
 
 export function saveReportDraft(accountId: string, draft: ReportDraft) {

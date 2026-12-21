@@ -77,6 +77,12 @@
 .case-schedule { display: grid; gap: 6px; padding: 12px; border-radius: 12px; background: var(--paper); font-size: .875rem; }
 .case-schedule > span, .my-report-meta { display: flex; gap: 6px; align-items: baseline; }
 .case-schedule svg, .my-report-meta svg { flex: none; align-self: center; }
+.case-history summary { color: var(--green); cursor: pointer; padding-block: 12px; font-weight: 650; }
+.case-history ol { margin: 4px 0 10px 6px; border-left: 2px solid var(--line); list-style: none; padding-left: 16px; }
+.case-history li { position: relative; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 12px; font-size: .875rem; }
+.case-history li + li { margin-top: 14px; }
+.case-history li::before { content: ""; position: absolute; left: -21px; top: .45em; width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+.case-history time { color: var(--muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
 .recovery-case-card > button { margin-top: auto; }
 
 .my-report-list { gap: 16px; }

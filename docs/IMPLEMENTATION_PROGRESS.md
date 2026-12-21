@@ -2,6 +2,22 @@
 
 See [production readiness](PRODUCTION_READINESS.md) and [testing](TESTING.md) for the current release checks. Older entries below describe their original revisions.
 
+## Camera-assisted reporting and recovery
+
+- Regular students can use the exact `stu.ui.edu.ng` email domain with a matric number and email verification. Existing UI and DLC rules still apply.
+- The first photo is analysed in the browser at up to 96 pixels on the longest side. Colour and rectangular silhouettes can suggest a wallet, phone, book or ID card. Other scenes may produce only a colour or no suggestion. The finder confirms the details. There is no OCR, external inference service or model download.
+- When the category is available the app checks up to 24 recent public lost reports, filtering by type, state, colour and date on the device. These are leads. Existing server scoring, consent and claim rules still apply. No image or private information is sent for this check.
+- Nearby search is opt-in. It considers up to three directory landmarks within 400 m, with reported location accuracy of 150 m or better. Selecting a name discards the device coordinates. See [phone tests and sources](TESTING.md#phone-release-check).
+- Both reporting flows save public progress across interruptions and pause publishing until the reporter submits while connected. A tab close warning protects volatile fields where supported. The live form retains photos and confidential details in memory.
+- **Your activity → Recovery timeline** displays recorded events from discovery through collection. **Admin → Recovery overview** includes delivery counts and confirmed outcomes. See [monitoring](OPERATIONS.md#delivery-and-match-quality).
+- Physical phone testing and release approval remain outstanding. These changes require no new provider keys or paid services.
+
+## Found item photography
+
+- The found-item action opens a rear-facing camera when available. Report links and station QR codes start on the photo screen without requesting permission. A gallery picker and text-only path remain available.
+- The three steps are photo, details and public review. Images and private clues stay out of saved drafts. ID photos are excluded by default and photo matching requires separate consent. Sign-in is required for publication.
+- Local Chromium checks with a simulated camera covered retaking, redaction, permission denial and reachable controls from 320px to 1440px. The isolated session test checked publication, guest sign-in, public retrieval and exclusion of ID images. See [testing](TESTING.md) for physical phone checks.
+
 ## Database startup and reset checks
 
 - Development and production share pending migrations, the single-campus binding and a readiness check. Read-only operations cannot create the workspace.

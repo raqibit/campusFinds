@@ -3,6 +3,7 @@ import { ArrowRight, CalendarDays, Check, MapPin } from "lucide-react";
 import { CompactHeader, Pagination } from "@/components/campusfind-ui";
 import { apiConfigured, listRecoveryCases, type ApiSession, type RecoveryCase } from "@/lib/api";
 import { campusTimeZone } from "@/lib/campus";
+import { recoveryTimeline } from "@/lib/recovery-timeline";
 
 import { HandoverAgenda } from "./handover-agenda";
 
@@ -37,6 +38,7 @@ function caseGuidance(item: RecoveryCase) {
 
 function CaseCard({ item, onOpen }: { item: RecoveryCase; onOpen: (item: RecoveryCase) => void }) {
   const closed = item.stage === "closed";
+  const events = recoveryTimeline(item);
   const title = item.action === "handover" ? item.handover?.pickupHours ? "View pickup" : "View handover"
     : item.action === "claim" && item.stage === "more_evidence" ? "Add evidence"
     : item.action === "claim" ? "View claim" : "Review match";
@@ -62,6 +64,15 @@ function CaseCard({ item, onOpen }: { item: RecoveryCase; onOpen: (item: Recover
         </li>)}
       </ol>}
       <p>{caseGuidance(item)}</p>
+      {!!events.length && <details className="case-history">
+        <summary>Recovery timeline</summary>
+        <ol aria-label="Recovery events in campus time">
+          {item.discoveryDate && <li>Item found<time dateTime={item.discoveryDate}>{item.discoveryDate}</time></li>}
+          {events.map(event => <li key={event.label}>{event.label}
+            <time dateTime={event.at}>{campusDate.format(new Date(event.at))} WAT</time>
+          </li>)}
+        </ol>
+      </details>}
       {item.handover && !item.handover.completedAt && (
         <div className="case-schedule">
           <span><MapPin size={16} aria-hidden="true" />{item.handover.point}</span>

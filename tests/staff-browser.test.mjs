@@ -106,6 +106,11 @@ test(`Owner enrolment, student appeals and staff access using ${direct ? "direct
   assert.equal(codes.length, 6);
   await button("I’ve saved my codes").click();
   await heading("Recovery overview");
+  await heading("Delivery and match quality");
+  await page.getByText("Confirmed share of reviewed matches").waitFor();
+  await page.getByLabel("Reporting period").selectOption("30");
+  await button("Refresh metrics").click();
+  await page.getByText("Confirmed share of reviewed matches").waitFor();
   await page.getByText("Pending claims now").waitFor();
   await page.getByText("Failed matching jobs").waitFor();
   await button("Check report visibility").click();

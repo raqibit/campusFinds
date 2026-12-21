@@ -47,7 +47,30 @@ npx playwright install chromium firefox webkit
 npm run test:browser
 ```
 
-For the authenticated Community regression, keep Playwright installed and use the isolated test shell described above. Run this separately from the other Next.js tests.
+Chromium uses a simulated camera. The smoke test checks that only a direct camera action requests video, retakes and redaction work, capture releases the video track, and denial still allows a text report. Check an actual phone on an HTTPS preview too. Open **Post → I found an item**, allow camera access, check the rear lens, frame a harmless object, then cancel or take a picture. Check that the camera indicator turns off when leaving the app. Retry with permission blocked and try the phone camera and gallery options. Avoid publishing test data on a live campus.
+
+### Phone release check
+
+Keep the release in draft until a physical phone has passed the HTTPS preview check. Check which API and storage the preview uses before publishing. Use an isolated environment and a test account for test posts. If the preview uses the live API, stop at review unless the user has a genuine item to report.
+
+1. Start signed in on the phone. Open **Post → I found an item**. Check that the rear camera is preferred. Check focus, rotation, detail in daylight and shade, permission denial, native camera fallback, gallery, retake, redaction and closing the camera on app switch.
+2. Time a run from tapping **I found an item** through the success screen. Aim for under 30 seconds with a warm connection. Record the device, browser, build, lighting, timings and corrections separately for first permission prompts and cold starts. Automated timings exclude human interaction time.
+3. On a plain background, try a black wallet. Check that **Use suggested details** fills empty fields only. Verify that changing the category clears generated text and keeps manual edits. Check that a busy scene still permits manual entry.
+4. At KDL, tap **Use my location**. Check the ordering of the places and confirm the name. Verify that the published record has no coordinates unless you deliberately attach a pin. Deny location access and enter a place by hand.
+5. Turn off networking, add a confidential clue, then review. Reconnect and confirm that no automatic post occurs. The photo and clue stay available in the open tab. On reload, reattach the photo and re-enter the clue. Confirm that the report appears once after publishing and that the public view excludes the clue.
+
+### Nearby landmark references
+
+The app filters against the active UI campus directory. The following are approximate published map points for suggestions. Verify them on campus before relying on their ordering. Other places remain available through manual search. No map service receives the device position.
+
+- [Kenneth Dike Library](https://nigeria.worldplaces.me/view-place/38944184-kenneth-dike-library-university-of-ibadan.html) and [second KDL reference](https://atlasobscura.herokuapp.com/places/kenneth-dike-library)
+- [Students’ Union Building](https://nigeria.worldplaces.me/places-in-ibadan/52835474-students-union-building-ui.html) and [Sultan Bello Hall](https://nigeria.worldplaces.me/view-place/74050369-sultan-bello-hall-university-of-ibadan.html)
+- [Queen Elizabeth II Hall](https://nigeria.worldplaces.me/places-in-ibadan/56379009-queen-elizabeth-11-hall-university-of-ibadan.html) and [Queen Idia Hall](https://nigeria.worldplaces.me/view-place/79135101-university-of-ibadan-queen-idia-hall.html)
+- [Nnamdi Azikiwe Hall](https://nigeria.worldplaces.me/view-place/22383297-nnamdi-azikwe-hall-university-of-ibadan-ibadan.html) and [Independence Hall](https://nigeria.worldplaces.me/review/182358354-independence-hall-ui.html)
+
+### Authenticated browser checks
+
+For the authenticated Community and found-report regression, keep Playwright installed and use the isolated test shell described above. It checks that photos upload only at publication, that guest sign-in preserves a report, and that excluded ID photos never upload. Run this separately from the other Next.js tests.
 
 ```sh
 node --import tsx --test tests/session-browser.test.mjs

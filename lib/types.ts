@@ -47,6 +47,7 @@ export interface ReportAttributes {
 
 export interface CreatePrefill {
   type: ReportType;
+  openCamera?: boolean;
   title?: string;
   category?: ItemCategory;
   description?: string;

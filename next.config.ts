@@ -50,6 +50,8 @@ const nextConfig: NextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self)" },
         ],
       },
+      // Only the reporting app can request video. Keep audio and embedded origins blocked.
+      { source: "/", headers: [{ key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(self)" }] },
       { source: "/api/:path*", headers: privateHeaders },
       { source: "/ready", headers: privateHeaders },
       { source: "/health", headers: privateHeaders },

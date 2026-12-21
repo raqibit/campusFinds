@@ -5,6 +5,7 @@ import { getRecoveryOverview, type RecoveryOverview } from "@/lib/api";
 import { dateLabel, message, roles, staffRead, type Access, type StaffRole } from "./access";
 import { Appointments } from "./team";
 import { ReportHealth } from "./report-health";
+import { DeliveryAndMatches } from "./delivery-and-matches";
 import { Students } from "./students";
 
 type Snapshot = { checkedAt: string; deletions: number; flags: number; failedInvites: number; pending: number; failed: number };
@@ -81,6 +82,7 @@ function Overview() {
           <small>Reports from {period.from.slice(0, 10)} through {new Date(Date.parse(period.until) - 1).toISOString().slice(0, 10)} UTC. Recent reports need a full follow-up period.</small>
         </div>}
       </>}
+    <DeliveryAndMatches key={days} days={days} />
   </section>;
 }
 

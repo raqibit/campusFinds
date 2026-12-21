@@ -4,6 +4,16 @@
 
 Use `/health` for process liveness and `/ready` for readiness. Readiness includes database connection and startup work. A browser tab shares a bounded readiness probe and resumes safe reads. The API serves no-store responses. Record a request ID, feature, time and status when reporting a problem. Keep cookies, evidence, student identifiers and credentials out of issue descriptions.
 
+### Delivery and match quality
+
+Owners and administrators can open **Admin → Recovery overview** and select a period. Use **Refresh metrics** after a test in an isolated environment. This view uses the existing administrator-only `/api/admin/match-quality` route. No new keys, worker or deployment settings are required.
+
+- `deliverymetrics` starts with the first observed event. Atomic updates maintain one document per campus and UTC day using MongoDB’s built-in `_id` index. Each row contains the first event timestamp and counters only. Reads cover today and the preceding calendar days in the selected period. No backfill or collection reset is needed. Older application versions ignore the collection on rollback.
+- Upload counts include authenticated media requests that passed rate limiting, including rejected files and aborted requests. A spike warrants checking file validation, API request IDs and the storage provider. Requests lost before reaching the server cannot be counted.
+- Email counts cover verification, reset and invitation send attempts. Relay acceptance indicates an SMTP handoff. Check the provider’s transactional logs for bounces and final delivery. Local console codes and connectivity checks are excluded. Investigate `email_delivery_failed` events by failure code without recording addresses or credentials.
+- Measurements are best effort. A database outage may leave gaps. Look for `delivery_metric_unavailable` in API logs. The application never resends an email or an upload because a metrics write failed.
+- The reviewed match percentage divides confirmed returns by confirmed returns plus explicit owner mismatches in the rolling period. It omits samples, ambiguous dismissals and unknown outcomes. Selection bias prevents treating it as overall model accuracy. The separate recovery cohort measures unique eligible lost reports with a confirmed return during follow-up. Compare the two metrics before adjusting scoring.
+
 ### When reports do not load
 
 Check the URL used by the deployed browser first. A direct API build calls the Express origin's `/ready`. A same-origin build calls the website's `/ready`. Check the configured rewrite target and compare both responses. A failing check on another hosting provider does not establish which backend the browser uses.

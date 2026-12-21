@@ -728,8 +728,8 @@ export async function releaseUpload(token: string, key: string, purpose: UploadP
   }, token);
 }
 
-export async function listMyMatches(token: string) {
-  const response = await request<{ data: ApiMatch[] }>("/matches/my", {}, token);
+export async function listMyMatches(token: string, signal?: AbortSignal) {
+  const response = await request<{ data: ApiMatch[] }>("/matches/my", { signal }, token);
   return response.data;
 }
 
@@ -1142,6 +1142,8 @@ export function listNotifications(token: string, page = 1, kind = "all") {
 }
 
 export interface RecoveryCase {
+  discoveryDate?: string;
+  foundReportedAt?: string;
   id: string;
   title: string;
   role: "owner" | "finder";
@@ -1152,7 +1154,10 @@ export interface RecoveryCase {
   action: "match" | "claim" | "handover";
   needsAttention: boolean;
   claim?: { id?: string; status: "pending" | "more_evidence" | "approved" | "rejected"; submittedAt: string; reviewedAt?: string | null };
-  handover?: { id: string; scheduledFor: string; point: string; pickupHours?: string | null; confirmedAt?: string | null; completedAt?: string | null };
+  handover?: {
+    id: string; scheduledFor: string; point: string; pickupHours?: string | null;
+    arrangedAt?: string; receivedAt?: string | null; confirmedAt?: string | null; completedAt?: string | null;
+  };
 }
 
 export type NextRecoveryAction = { id: string; title: string; kind: "match" | "evidence" | "handover" };
@@ -1244,6 +1249,10 @@ export function getRecoveryOverview(token: string, days: number, signal: AbortSi
 }
 
 export interface MatchQualitySummary {
+  delivery?: {
+    from: string; firstAt: string; until: string;
+    uploadSucceeded: number; uploadFailed: number; mailAccepted: number; mailFailed: number;
+  } | null;
   days: number;
   confirmedReturns: number;
   dismissals: number;
@@ -1251,8 +1260,8 @@ export interface MatchQualitySummary {
   photoComparisons: { version: string; outcome: "returned" | "dismissed"; pairs: number; meanScore: number }[];
 }
 
-export function getMatchQuality(token: string, signal: AbortSignal) {
-  return request<{ data: MatchQualitySummary }>("/admin/match-quality?days=30", { signal }, token);
+export function getMatchQuality(token: string, signal: AbortSignal, days = 30) {
+  return request<{ data: MatchQualitySummary }>("/admin/match-quality?days=" + days, { signal }, token);
 }
 
 export type StaffAppointment = Pick<ApiHandover, "_id" | "handoverPoint" | "scheduledFor" | "completedAt"> & { title: string };

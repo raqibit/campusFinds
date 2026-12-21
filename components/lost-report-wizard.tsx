@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, PackageOpen } from "lucide-react";
 import { appendReportPhotos } from "@/lib/report-photo-validation";
 import { clearReportDraft, newReportDraft, restoreReportDraft, saveReportDraft, type ReportDraft } from "@/lib/report-draft";
+import { DraftConnectionNote } from "./draft-connection-note";
 import type { ItemCategory, ItemReport } from "@/lib/types";
 import { CampusLocationField } from "./campus-location-field";
 import { CompactHeader } from "./campusfind-ui";
@@ -167,7 +168,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
   }
 
   async function publish(confirmed = false) {
-    if (posting.current || waiting) return;
+    if (posting.current || waiting || navigator.onLine === false) return;
     for (const stage of [1, 2, 3, 4]) {
       const message = stepError(stage, draft, photos, includeIdPhotos);
       if (message) { setEditing(true); go(stage); setError(message); return; }
@@ -217,6 +218,8 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
       {initial.draft.photoChoice === "photos" && " Reselect your photos to include them."}</p>
       <button type="button" disabled={busy} onClick={startFresh}>Start fresh</button></div>}
     {storageError && <p className="workflow-note" role="status">Your browser could not save this draft. Keep this tab open.</p>}
+    <DraftConnectionNote waiting={waiting} saved={!storageError && !!draft.photoChoice}
+      volatile={storageError || !!photos.length || draft.latitude !== undefined} />
     {editPhoto !== null && photos[editPhoto]
       ? <LostReportPhotoEditor file={photos[editPhoto].file} onCancel={() => setEditPhoto(null)} onRemove={() => removePhoto(editPhoto)}
           onApply={file => {

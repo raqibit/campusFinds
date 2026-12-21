@@ -1,4 +1,5 @@
 import { campusShortName } from "@/lib/campus";
+import { nearbyLandmarks } from "@/lib/nearby-landmarks";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { LocateFixed, MapPin, X } from "lucide-react";
 import { apiConfigured, listCampusLandmarks } from "@/lib/api";
@@ -27,6 +28,8 @@ export function CampusLocationField({
   const [directory, setDirectory] = useState<readonly CampusLandmark[]>(campusShortName === "UI" ? campusLandmarks : []);
   const [showPlaces, setShowPlaces] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [position, setPosition] = useState<GeolocationCoordinates>();
+  const nearby = position && campusShortName === "UI" ? nearbyLandmarks(directory, position) : [];
   const [locationError, setLocationError] = useState("");
   const request = useRef(0);
   const pinned = value.latitude !== undefined && value.longitude !== undefined;
@@ -54,6 +57,7 @@ export function CampusLocationField({
 
   function changePlace(next: string) {
     request.current += 1;
+    setPosition(undefined);
     setLocating(false);
     setLocationError("");
     onChange({ label: next });
@@ -65,17 +69,15 @@ export function CampusLocationField({
       return;
     }
     const version = ++request.current;
+    setPosition(undefined);
     setLocating(true);
     setLocationError("");
     navigator.geolocation.getCurrentPosition(
-      (position) => {
+      (result) => {
         if (version !== request.current) return;
         setLocating(false);
-        onChange({
-          label: value.label || "Current location",
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-        });
+        setPosition(result.coords);
+        setShowPlaces(false);
       },
       () => {
         if (version !== request.current) return;
@@ -118,6 +120,20 @@ export function CampusLocationField({
         <p className="location-recognized">We’ll save this under {recognized.name}.</p>
       )}
       {locationError && <p className="workflow-error" role="alert">{locationError}</p>}
+      {position && <div className="landmark-presets">
+        <p className="location-recognized" role="status">{nearby.length
+          ? "Nearby UI landmarks, closest first. Choose one to share only its name."
+          : "No reliable nearby suggestion. Enter a landmark or browse the list."}</p>
+        <div className="landmark-chips">
+          {nearby.map(({ place }) => <button type="button" className="landmark-chip"
+            key={place.id} onClick={() => changePlace(place.name)}>{place.name}</button>)}
+        </div>
+        <button type="button" className="landmark-toggle" onClick={() => {
+          onChange({ label: value.label || "Current location", latitude: position.latitude, longitude: position.longitude });
+          setPosition(undefined);
+        }}>Attach my exact map pin instead</button>
+        <button type="button" className="landmark-toggle" onClick={() => setPosition(undefined)}>Dismiss</button>
+      </div>}
       <div className="landmark-presets">
         <button
           type="button"
