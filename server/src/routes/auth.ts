@@ -3,6 +3,7 @@ import * as limits from "../middleware/auth-limits.js";
 import { requireAuth } from "../middleware/auth.js";
 import { assertClientOrigin, isCookieAuthenticated } from "../services/auth-session.js";
 import * as actions from "../controllers/auth.js";
+import * as oauth from "../controllers/oauth.js";
 
 const router = Router();
 
@@ -22,10 +23,10 @@ router.post("/password/change", requireAuth, limits.passwordChangeLimiter, actio
 router.post("/refresh", actions.refreshSession);
 router.post("/logout", actions.logout);
 router.post("/logout-all", requireAuth, actions.logoutAll);
-router.post("/oauth/:provider/start", limits.oauthLimiter, actions.startOAuth);
-router.post("/oauth/:provider/link", requireAuth, limits.oauthLimiter, actions.linkOAuth);
-router.get("/oauth/:provider/callback", actions.oauthCallback);
-router.post("/oauth/:provider/callback", actions.oauthCallback);
+router.post("/oauth/:provider/start", limits.oauthLimiter, oauth.startOAuth);
+router.post("/oauth/:provider/link", requireAuth, limits.oauthLimiter, oauth.linkOAuth);
+router.get("/oauth/:provider/callback", oauth.oauthCallback);
+router.post("/oauth/:provider/callback", oauth.oauthCallback);
 router.get(
   "/me",
   (request, response, next) => {

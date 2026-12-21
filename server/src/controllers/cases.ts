@@ -6,7 +6,7 @@ import { Handover } from "../models/handover.js";
 import { Match } from "../models/match.js";
 import { Report } from "../models/report.js";
 
-type CaseReport = { _id: Types.ObjectId; title: string; reporter: Types.ObjectId; status: string };
+type CaseReport = { _id: Types.ObjectId; title: string; reporter: Types.ObjectId; status: string; createdAt?: Date; happenedAt?: Date | null };
 
 function actionForCase(context: {
   status: string;
@@ -89,7 +89,7 @@ export const listCases = asyncRoute(async (request, response) => {
     Match.find(filter).select("lostReport foundReport status score createdAt updatedAt")
       .populate<{ lostReport: CaseReport | null; foundReport: CaseReport | null }>([
         { path: "lostReport", select: "title reporter status", match: { university: universityId } },
-        { path: "foundReport", select: "title reporter status", match: { university: universityId } },
+        { path: "foundReport", select: "title reporter status createdAt happenedAt", match: { university: universityId } },
       ])
       .sort({ updatedAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean(),
     Match.countDocuments(filter),
@@ -98,7 +98,7 @@ export const listCases = asyncRoute(async (request, response) => {
     .select("match claimant status createdAt reviewedAt").lean();
   const claimsByPair = new Map(claims.map((claim) => [claim.match.toString() + ":" + claim.claimant.toString(), claim]));
   const handovers = await Handover.find({ claim: { $in: claims.filter((claim) => claim.status === "approved").map((claim) => claim._id) } })
-    .select("claim scheduledFor handoverPoint ownerConfirmedAt finderConfirmedAt completedAt pickupHours").lean();
+    .select("claim scheduledFor handoverPoint ownerConfirmedAt finderConfirmedAt completedAt pickupHours createdAt pickupReceivedAt").lean();
   const handoversByClaim = new Map(handovers.map((handover) => [handover.claim.toString(), handover]));
 
   const data = matches.flatMap((match) => {
@@ -116,6 +116,8 @@ export const listCases = asyncRoute(async (request, response) => {
       role,
       score: match.score,
       matchStatus: match.status,
+      discoveryDate: found.happenedAt?.toISOString().slice(0, 10),
+      foundReportedAt: found.createdAt,
       matchedAt: match.createdAt,
       claim: claim ? {
         ...(role === "owner" ? { id: claim._id } : {}),
@@ -125,6 +127,8 @@ export const listCases = asyncRoute(async (request, response) => {
       } : undefined,
       handover: handover ? {
         id: handover._id,
+        arrangedAt: handover.createdAt,
+        receivedAt: handover.pickupReceivedAt,
         scheduledFor: handover.scheduledFor,
         point: handover.handoverPoint,
         pickupHours: handover.pickupHours,
@@ -137,5 +141,6 @@ export const listCases = asyncRoute(async (request, response) => {
       }),
     }];
   });
+  response.set("Cache-Control", "private, no-store");
   response.json({ data, meta: { page, limit, total } });
 });

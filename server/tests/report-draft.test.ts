@@ -33,3 +33,29 @@ test("restores legacy drafts across tabs without copying private fields", () => 
   clearReportDraft("fixture-account");
   assert.equal(restoreReportDraft("fixture-account", "lost").restored, false);
 });
+
+test("starting a new found report keeps the station and leaves unrelated drafts alone", () => {
+  const local = storage();
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: local });
+  Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: storage() });
+  const station = { type: "found" as const, stationId: "library", location: "Kenneth Dike Library" };
+  const old = { ...newReportDraft("found"), title: "Bag", privateDetails: "Private test clue" };
+  saveReportDraft("guest", old);
+  const { restored, draft } = restoreReportDraft("guest", "found", station);
+  assert.equal(restored, false);
+  assert.equal(draft.location, station.location);
+  saveReportDraft("guest", { ...draft, title: "Keys", photoChoice: "photos" });
+  const current = restoreReportDraft("guest", "found", station).draft;
+  assert.equal(current.submissionId, draft.submissionId);
+  assert.equal(current.photoChoice, "photos");
+  assert.equal(current.step, 1);
+  clearReportDraft("guest", "found", current.submissionId);
+  const fresh = newReportDraft("found", station);
+  assert.notEqual(fresh.submissionId, current.submissionId);
+  assert.equal(fresh.stationId, station.stationId);
+  assert.equal(fresh.location, station.location);
+  assert.equal(fresh.title, "");
+  assert.equal(restoreReportDraft("guest", "found").draft.submissionId, old.submissionId);
+  assert.doesNotMatch(local.getItem(draftStorageKey("guest") + ".found") ?? "", /Private test clue/);
+  assert.equal(newReportDraft("lost", station).location, "");
+});

@@ -3,6 +3,7 @@ import { rateLimit } from "express-rate-limit";
 import multer from "multer";
 import { requireAuth } from "../middleware/auth.js";
 import { maxUploadBytes } from "../services/storage-keys.js";
+import { recordDelivery } from "../services/delivery-metrics.js";
 import * as actions from "../controllers/uploads.js";
 
 const router = Router();
@@ -29,6 +30,13 @@ router.use(requireAuth);
 router.post(
   "/",
   uploadLimiter,
+  (_request, response, next) => {
+    response.once("close", () => {
+      const success = response.writableFinished && response.statusCode >= 200 && response.statusCode < 300;
+      void recordDelivery(success ? "uploadSucceeded" : "uploadFailed");
+    });
+    next();
+  },
   multer({ storage: multer.memoryStorage(), limits: { fileSize: maxUploadBytes, files: 1, fields: 1, fieldSize: 8192, parts: 2 } }).single("file"),
   actions.uploadFile,
 );

@@ -1,6 +1,7 @@
 export const MAX_REPORT_PHOTOS = 3;
 export const MAX_REPORT_PHOTO_BYTES = 8 * 1024 * 1024;
 export const REPORT_PHOTO_ACCEPT = "image/jpeg,image/png,image/webp";
+export const GALLERY_ACCEPT = REPORT_PHOTO_ACCEPT + ",image/heic,image/heif,image/avif";
 
 const supportedPhotoTypes = new Set(REPORT_PHOTO_ACCEPT.split(","));
 
@@ -20,7 +21,13 @@ function photoIdentity(photo: ReportPhotoInput) {
 }
 
 export function appendReportPhotos<T extends ReportPhotoInput>(current: T[], selected: Iterable<T>): ReportPhotoSelection<T> {
-  const photos = [...new Map([...current, ...selected].map((photo) => [photoIdentity(photo), photo])).values()];
+  // Preserve the original File object and its attached actual/reference choice.
+  const unique = new Map<string, T>();
+  for (const photo of [...current, ...selected]) {
+    const id = photoIdentity(photo);
+    if (!unique.has(id)) unique.set(id, photo);
+  }
+  const photos = [...unique.values()];
   if (photos.length > MAX_REPORT_PHOTOS) {
     return { photos: current, error: `Choose up to ${MAX_REPORT_PHOTOS} photos for one report.` };
   }

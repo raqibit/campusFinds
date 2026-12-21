@@ -3,14 +3,14 @@ import type { StatusReaction, StatusTone } from "@/server/src/config/campus-stat
 import type { StudyActivity } from "@/server/src/config/study-tracker";
 import type { CampusRoomId, ChatPreferences } from "@/server/src/config/chat";
 import type { MatchFeedbackReason } from "@/server/src/config/match-feedback";
-import { abortable, type Readiness } from "./backend-readiness";
+import { accountChanged, ApiRequestError, request, waitForRotation } from "./api-transport";
 import { browserApiBase, demoEnabled, webConfig } from "./client-config";
-import { backend } from "./connection";
 import { prepareImageForUpload } from "./image-preparation";
+import type { CampusMemberScope, ProfileDetails } from "@/server/src/config/profile-options";
+
+export { ApiRequestError, request, sessionExpiredEvent } from "./api-transport";
 export const sessionStorageKey = "campusfind_session";
 export const staffLockChannel = "campusfind_staff_lock";
-
-import type { CampusMemberScope, ProfileDetails } from "@/server/src/config/profile-options";
 
 export interface ApiSession {
   token: string;
@@ -194,168 +194,9 @@ export interface ApiUploadedFile {
 export const apiConfigured = webConfig.mode === "app";
 export const appleSignInEnabled = process.env.NEXT_PUBLIC_APPLE_SIGN_IN_ENABLED === "true";
 
-export class ApiRequestError extends Error {
-  constructor(
-    message: string,
-    public readonly status: number,
-    public readonly code?: string,
-    public readonly requestId?: string,
-  ) {
-    super(message);
-    this.name = "ApiRequestError";
-  }
-}
-
-function availabilityError(phase: Readiness["phase"]) {
-  if (phase === "access") return new ApiRequestError("Access to the CampusFind service is restricted.", 403, "API_ACCESS_RESTRICTED");
-  if (phase === "configuration") return new ApiRequestError("The CampusFind service address needs checking.", 503, "API_CONFIGURATION");
-  if (phase === "offline") return new ApiRequestError("You’re offline. Check your internet connection.", 0, "OFFLINE");
-  if (phase === "database") return new ApiRequestError("CampusFind is waiting for its database connection.", 503, "DATABASE_UNAVAILABLE");
-  return new ApiRequestError("CampusFind cannot be reached right now. Try reconnecting.", 503, "API_UNAVAILABLE");
-}
-
-const mailRequests = new Set(["/auth/register", "/auth/resend-verification", "/auth/password-reset/request", "/staff/invitations", "/staff/owner-invite"]);
-
-async function fetchJson(url: string, options: RequestInit, timeoutMs = 15_000) {
-  const controller = new AbortController();
-  const cancel = () => controller.abort();
-  if (options.signal?.aborted) cancel();
-  options.signal?.addEventListener("abort", cancel, { once: true });
-  const timer = setTimeout(cancel, options.body instanceof FormData ? 90_000 : timeoutMs);
-  try {
-    const response = await fetch(url, { ...options, cache: "no-store", signal: controller.signal });
-    const body = response.status === 204 ? "" : await response.text();
-    let payload;
-    try { payload = body ? JSON.parse(body) : null; } catch { payload = null; }
-    if (response.status === 503 && payload?.error?.code === "DATABASE_UNAVAILABLE") throw availabilityError("database");
-    if ([502, 504].includes(response.status) || (response.status === 503 && (!payload?.error?.code || payload.error.code === "BACKEND_STARTING"))) {
-      throw availabilityError("unavailable");
-    }
-    if (response.ok && response.status !== 204 && payload == null) {
-      throw new ApiRequestError("CampusFind returned an unreadable response. Please try again.", response.status, "INVALID_RESPONSE");
-    }
-    return { response, payload };
-  } catch (issue) {
-    if (options.signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
-    if (issue instanceof ApiRequestError) throw issue;
-    if (typeof navigator !== "undefined" && navigator.onLine === false) throw availabilityError("offline");
-    if (controller.signal.aborted) throw new ApiRequestError("The request took too long. Please try again.", 408, "REQUEST_TIMEOUT");
-    throw availabilityError("unavailable");
-  } finally {
-    clearTimeout(timer);
-    options.signal?.removeEventListener("abort", cancel);
-  }
-}
-
-const availabilityCodes = new Set(["API_UNAVAILABLE", "REQUEST_TIMEOUT", "OFFLINE", "DATABASE_UNAVAILABLE"]);
-const noRefreshPaths = new Set(["/auth/login", "/auth/appeal", ...mailRequests, "/auth/verify-email", "/auth/password-reset/confirm", "/auth/refresh", "/auth/logout"]);
-const sessionErrors = new Set(["AUTH_REQUIRED", "INVALID_TOKEN", "SESSION_REVOKED", "SESSION_SCOPE_INVALID", "ACCOUNT_UNAVAILABLE"]);
-export const sessionExpiredEvent = "campusfind:session-expired";
-let sessionRevision = 0;
-let refreshInFlight: Promise<boolean> | undefined;
-
-async function rotateAccess(base: string, revision: number) {
-  if (revision !== sessionRevision) return true;
-  const { response, payload } = await fetchJson(base + "/auth/refresh", {
-    method: "POST",
-    credentials: "include",
-    headers: { "X-CampusFind-Client": "1" },
-  });
-  if (sessionRevision !== revision) return true;
-  if (response.ok) {
-    sessionRevision += 1;
-    return true;
-  }
-  if (response.status !== 401) {
-    throw new ApiRequestError(payload?.error?.message || "Your session could not be checked. Try again shortly.", response.status, payload?.error?.code);
-  }
-  // A different tab may already have replaced these single-use cookies.
-  const current = await fetchJson(base + "/auth/me", { credentials: "include" });
-  if (current.response.ok) return true;
-  if (current.response.status === 401 && sessionRevision === revision && typeof window !== "undefined") {
-    window.dispatchEvent(new Event(sessionExpiredEvent));
-  }
-  return false;
-}
-
-async function refreshAcrossTabs(base: string, revision: number): Promise<boolean> {
-  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
-  if (!locks) return rotateAccess(base, revision);
-  return await locks.request("campusfind-session", async () => {
-    // Check the shared cookie again after waiting for another tab's rotation.
-    const current = await fetchJson(base + "/auth/me", { credentials: "include" });
-    if (current.response.ok) return true;
-    if (current.response.status !== 401) throw new ApiRequestError("Unable to confirm your session. Try again.", current.response.status);
-    return rotateAccess(base, revision);
-  });
-}
-
-function refreshAccess(base: string, revision: number) {
-  if (revision !== sessionRevision) return Promise.resolve(true);
-  if (refreshInFlight) return refreshInFlight;
-  refreshInFlight = refreshAcrossTabs(base, revision).finally(() => { refreshInFlight = undefined; });
-  return refreshInFlight;
-}
-
-export async function request<T>(path: string, options: RequestInit = {}, token?: string, allowRefresh = true) {
-  const base = browserApiBase();
-  if (!base) throw new ApiRequestError("CampusFind account and report services are unavailable.", 503, "API_CONFIGURATION");
-  const browser = typeof window !== "undefined";
-  const read = ["GET", "HEAD"].includes((options.method || "GET").toUpperCase());
-  if (browser && backend.getSnapshot().waiting) {
-    const state = await abortable(backend.ensure(), options.signal);
-    if (state.waiting) throw availabilityError(state.phase);
-  }
-  const headers = new Headers(options.headers);
-  if (options.body && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
-  if (!read) headers.set("X-CampusFind-Client", "1");
-  const send = (includeBearer: boolean) => {
-    const requestHeaders = new Headers(headers);
-    if (includeBearer && token) requestHeaders.set("Authorization", `Bearer ${token}`);
-    return fetchJson(`${base}${path}`, { ...options, credentials: "include", headers: requestHeaders }, mailRequests.has(path) ? 45_000 : undefined);
-  };
-  const revision = sessionRevision;
-  let result;
-  try {
-    result = await send(true);
-  } catch (issue) {
-    if (!browser || !(issue instanceof ApiRequestError) || !availabilityCodes.has(issue.code ?? "")) throw issue;
-    const recovery = backend.recover();
-    if (!read) throw issue;
-    const state = await abortable(recovery, options.signal);
-    if (state.waiting) throw state.phase === "unavailable" ? issue : availabilityError(state.phase);
-    result = await send(true);
-  }
-  if (allowRefresh && result.response.status === 401 && !noRefreshPaths.has(path) && sessionErrors.has(result.payload?.error?.code)) {
-    const refreshed = await abortable(refreshAccess(base, revision), options.signal);
-    if (refreshed) {
-      if (!read) throw new ApiRequestError("Your session has been restored. Submit this action again.", 401, "SESSION_REFRESHED");
-      const retriedRevision = sessionRevision;
-      result = await send(false);
-      if (browser && sessionRevision === retriedRevision && result.response.status === 401 && sessionErrors.has(result.payload?.error?.code)) {
-        // The refresh response may have arrived without the browser retaining its cookie.
-        window.dispatchEvent(new Event(sessionExpiredEvent));
-      }
-    }
-  }
-  const { response, payload } = result;
-  if (!response.ok) {
-    const fallback = response.status === 429 ? "Too many requests. Wait a moment and try again."
-      : response.status >= 500 ? "CampusFind could not finish this request. Please try again shortly."
-      : "CampusFind could not complete the request.";
-    throw new ApiRequestError(
-      payload?.error?.message || fallback,
-      response.status,
-      payload?.error?.code,
-      response.headers.get("x-request-id") ?? undefined,
-    );
-  }
-  return payload as T;
-}
-
 // A successful POST does not prove that this browser accepted the HttpOnly cookie.
 async function confirmBrowserSession(expectedId: string) {
-  sessionRevision += 1;
+  accountChanged();
   try {
     // Never use an older refresh cookie to confirm a newly issued session.
     const current = await getCurrentSession(undefined, false);
@@ -376,7 +217,7 @@ async function confirmBrowserSession(expectedId: string) {
 }
 
 export async function login(credentials: { email: string; password: string }) {
-  await refreshInFlight?.catch(() => false);
+  await waitForRotation();
   const response = await request<{ data: { user: ApiSession["user"] } }>("/auth/login", {
     method: "POST",
     body: JSON.stringify(credentials),
@@ -414,7 +255,7 @@ export async function verifyEmail(input: {
   code: string;
   registration?: { fullName: string; matricNumber?: string; password: string };
 }) {
-  await refreshInFlight?.catch(() => false);
+  await waitForRotation();
   const response = await request<{ data: { user: ApiSession["user"] } }>("/auth/verify-email", {
     method: "POST",
     body: JSON.stringify(input),
@@ -553,9 +394,9 @@ export function changePassword(token: string, input: { currentPassword: string; 
 }
 
 export async function logout(token?: string, allDevices = false) {
-  await refreshInFlight?.catch(() => false);
+  await waitForRotation();
   await request<void>(allDevices ? "/auth/logout-all" : "/auth/logout", { method: "POST", body: "{}" }, token);
-  sessionRevision += 1;
+  accountChanged();
 }
 
 export function saveSession(session: ApiSession) {
@@ -716,7 +557,13 @@ export async function uploadFile(token: string, file: File, purpose: UploadPurpo
   const image = purpose === "claim-evidence" || purpose === "belonging-proof" ? file : await prepareImageForUpload(file, purpose === "status-media" ? 1200 : 1800);
   form.append("file", image);
   form.append("purpose", purpose);
-  const payload = await request<{ data: ApiUploadedFile }>("/uploads", { method: "POST", body: form }, token);
+  const payload = await request<{ data: ApiUploadedFile }>("/uploads", { method: "POST", body: form }, token).catch(issue => {
+    if (issue instanceof ApiRequestError && issue.code === "UPLOAD_STORAGE_UNAVAILABLE") {
+      throw new ApiRequestError("Upload storage is temporarily unavailable. Keep this page open and try again shortly.",
+        issue.status, issue.code, issue.requestId);
+    }
+    throw issue;
+  });
   if (!payload?.data?.key) throw new Error("The file upload did not return a valid result.");
   return payload.data as ApiUploadedFile;
 }
@@ -728,8 +575,8 @@ export async function releaseUpload(token: string, key: string, purpose: UploadP
   }, token);
 }
 
-export async function listMyMatches(token: string) {
-  const response = await request<{ data: ApiMatch[] }>("/matches/my", {}, token);
+export async function listMyMatches(token: string, signal?: AbortSignal) {
+  const response = await request<{ data: ApiMatch[] }>("/matches/my", { signal }, token);
   return response.data;
 }
 
@@ -1142,6 +989,8 @@ export function listNotifications(token: string, page = 1, kind = "all") {
 }
 
 export interface RecoveryCase {
+  discoveryDate?: string;
+  foundReportedAt?: string;
   id: string;
   title: string;
   role: "owner" | "finder";
@@ -1152,7 +1001,10 @@ export interface RecoveryCase {
   action: "match" | "claim" | "handover";
   needsAttention: boolean;
   claim?: { id?: string; status: "pending" | "more_evidence" | "approved" | "rejected"; submittedAt: string; reviewedAt?: string | null };
-  handover?: { id: string; scheduledFor: string; point: string; pickupHours?: string | null; confirmedAt?: string | null; completedAt?: string | null };
+  handover?: {
+    id: string; scheduledFor: string; point: string; pickupHours?: string | null;
+    arrangedAt?: string; receivedAt?: string | null; confirmedAt?: string | null; completedAt?: string | null;
+  };
 }
 
 export type NextRecoveryAction = { id: string; title: string; kind: "match" | "evidence" | "handover" };
@@ -1244,6 +1096,10 @@ export function getRecoveryOverview(token: string, days: number, signal: AbortSi
 }
 
 export interface MatchQualitySummary {
+  delivery?: {
+    from: string; firstAt: string; until: string;
+    uploadSucceeded: number; uploadFailed: number; mailAccepted: number; mailFailed: number;
+  } | null;
   days: number;
   confirmedReturns: number;
   dismissals: number;
@@ -1251,8 +1107,8 @@ export interface MatchQualitySummary {
   photoComparisons: { version: string; outcome: "returned" | "dismissed"; pairs: number; meanScore: number }[];
 }
 
-export function getMatchQuality(token: string, signal: AbortSignal) {
-  return request<{ data: MatchQualitySummary }>("/admin/match-quality?days=30", { signal }, token);
+export function getMatchQuality(token: string, signal: AbortSignal, days = 30) {
+  return request<{ data: MatchQualitySummary }>("/admin/match-quality?days=" + days, { signal }, token);
 }
 
 export type StaffAppointment = Pick<ApiHandover, "_id" | "handoverPoint" | "scheduledFor" | "completedAt"> & { title: string };

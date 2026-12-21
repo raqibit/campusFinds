@@ -161,7 +161,6 @@
 .phone-stage .app-bottom-nav > button:not(.post-fab), .phone-stage .app-bottom-nav > .post-fab {
   min-height: 48px; height: auto; padding: 5px; border-radius: 18px;
 }
-.phone-stage .app-bottom-nav > .post-fab[aria-current="page"] { background: #e9f3e9; color: #173525; }
 .campus-masthead ~ .app-scroll { padding-bottom: calc(84px + env(safe-area-inset-bottom)); scroll-padding-bottom: 84px; }
 .campus-masthead ~ .app-scroll[data-browse-detail] {
   margin-bottom: calc(84px + env(safe-area-inset-bottom));

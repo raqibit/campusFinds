@@ -17,6 +17,7 @@ import { notifyChat } from "../services/chat-state.js";
 import { createDownloadUrl, getObjectMetadata } from "../services/object-storage.js";
 import { isSafeUploadKey, maxUploadBytes } from "../services/storage-keys.js";
 import { readMatchQuality } from "../services/match-quality.js";
+import { readDelivery } from "../services/delivery-metrics.js";
 import { campusReturnStats } from "../pilot-returns.js";
 import { recoveryCohort } from "../services/recovery-cohort.js";
 import { reportingStations } from "../services/reporting-stations.js";
@@ -25,8 +26,11 @@ export const getMatchQuality = asyncRoute(async (request, response) => {
   const { days } = z.object({ days: z.coerce.number().int().min(1).max(90).default(30) }).parse(request.query);
   response.set("Cache-Control", "private, no-store");
   const since = new Date(Date.now() - days * 86_400_000);
-  const summary = await readMatchQuality(new Types.ObjectId(request.auth!.universityId), since);
-  response.json({ data: { days, ...summary } });
+  const [summary, delivery] = await Promise.all([
+    readMatchQuality(new Types.ObjectId(request.auth!.universityId), since),
+    readDelivery(days).catch(() => null),
+  ]);
+  response.json({ data: { days, ...summary, delivery } });
 });
 
 export const getOverview = asyncRoute(async (request, response) => {

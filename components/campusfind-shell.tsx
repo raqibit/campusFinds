@@ -181,13 +181,13 @@ export function CampusHeader({
           <span><strong>CampusFind</strong><small>{campusName}</small></span>
         </button>
 
-        <nav className="app-bottom-nav" aria-label="Primary navigation">
+        {screen !== "create" && <nav className="app-bottom-nav" aria-label="Primary navigation">
           {navigation.slice(0, 1).map(tab)}
-          <button type="button" className="post-fab" aria-current={screen === "create" ? "page" : undefined} onClick={onPost} aria-label="Post an item">
+          <button type="button" className="post-fab" onClick={onPost} aria-label="Post an item">
             <PlusIcon aria-hidden="true" /><span>Post</span>
           </button>
           {navigation.slice(1).map(tab)}
-        </nav>
+        </nav>}
 
         <div className="masthead-actions">
           <button type="button" className="round-icon" aria-label="Your profile" onClick={() => onNavigate("profile")}><UserCircleIcon width={22} /></button>

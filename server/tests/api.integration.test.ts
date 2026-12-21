@@ -541,7 +541,13 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     assert.equal(finderActivity.response.status, 200);
     assert.deepEqual(finderActivity.body?.data, { reports: 1, claims: 0, returns: 1 });
     const completedCases = await request("/api/cases/mine", { headers: auth(fixture.owner) });
-    const finishedCase = (completedCases.body?.data as Array<{ stage: string; handover: { completedAt: string } }>)[0];
+    const finishedCase = (completedCases.body?.data as Array<{ stage: string; foundReportedAt: string; matchedAt: string;
+      claim: { submittedAt: string }; handover: { arrangedAt: string; completedAt: string } }>)[0];
+    assert.match(completedCases.response.headers.get("cache-control") ?? "", /no-store/);
+    assert.ok(Date.parse(finishedCase.foundReportedAt) <= Date.parse(finishedCase.matchedAt));
+    assert.ok(Date.parse(finishedCase.claim.submittedAt) <= Date.parse(finishedCase.handover.arrangedAt));
+    assert.ok(Date.parse(finishedCase.handover.arrangedAt) <= Date.parse(finishedCase.handover.completedAt));
+    assert.equal("pickupCodeHash" in finishedCase.handover, false);
     assert.equal(finishedCase.stage, "returned");
     assert.ok(finishedCase.handover.completedAt);
     assert.ok(await Notification.exists({ user: fixture.owner.userId, kind: "handover", pushAvailableAt: { $exists: true } }));
@@ -1566,6 +1572,117 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     assert.equal(countReturnPhotos(await summary()), countReturnPhotos(previousQuality));
     await Report.updateOne({ _id: pair.lostReport }, { matchingConsentAt: new Date() });
     assert.equal(countReturnPhotos(await summary()), countReturnPhotos(previousQuality) + 1);
+  });
+
+  test("early parser failures are bounded, private and correlated", async () => {
+    for (const [body, mime, status, code] of [
+      ['{"password":"private-marker"', "application/json", 400, "INVALID_REQUEST_BODY"],
+      [JSON.stringify({ note: "private-marker".repeat(4000) }), "application/json", 413, "REQUEST_TOO_LARGE"],
+      ["{}", "application/json; charset=iso-8859-1", 415, "UNSUPPORTED_ENCODING"],
+    ] as const) {
+      const result = await request("/api/auth/login", { method: "POST", headers: { "content-type": mime }, body });
+      assert.equal(result.response.status, status);
+      assert.equal(result.body?.error?.code, code);
+      assert.match(result.response.headers.get("cache-control") ?? "", /no-store/);
+      assert.ok(result.response.headers.get("x-request-id"));
+      assert.doesNotMatch(JSON.stringify(result.body), /private-marker/);
+    }
+  });
+
+  test("match browse and detail agree on visibility and return only participant-safe fields", async () => {
+    const fixture = await createFixture();
+    const match = await Match.findById(fixture.matchId).orFail();
+    const location = { label: "Main library", latitude: 7.446361, longitude: 3.896681 };
+    await Report.updateOne({ _id: match.foundReport }, { $set: { location } });
+    const list = () => request("/api/matches/my", { headers: auth(fixture.owner) });
+    const detail = () => request("/api/matches/" + fixture.matchId, { headers: auth(fixture.finder) });
+    const first = await list();
+    assert.equal(first.response.status, 200);
+    assert.equal(first.body?.meta?.total, 1);
+    const row = (first.body?.data as Array<{ foundReport: { location: typeof location } }>)[0];
+    assert.deepEqual(row, (await detail()).body?.data);
+    assert.equal(row.foundReport.location.latitude, 7.446);
+    assert.equal(row.foundReport.location.longitude, 3.897);
+    assert.doesNotMatch(JSON.stringify(row), /privateDetails|feedback|descriptionAssessment|scratch beside|7\.446361/);
+    assert.equal((await request("/api/matches/" + fixture.matchId, { headers: auth(fixture.outsider) })).response.status, 403);
+    await Report.updateOne({ _id: match.foundReport }, { $set: { trashedAt: new Date() } });
+    assert.equal((await list()).body?.meta?.total, 0);
+    assert.equal((await detail()).response.status, 404);
+    await Report.updateOne({ _id: match.foundReport }, {
+      $unset: { trashedAt: 1 }, $set: { university: new mongoose.Types.ObjectId() },
+    });
+    assert.deepEqual((await list()).body?.data, []);
+    assert.equal((await detail()).response.status, 404);
+    await Report.updateOne({ _id: match.foundReport }, { $set: { university: match.university } });
+  });
+
+  test("report edits revoke photo processing and reject partial location pins", async () => {
+    const fixture = await createFixture();
+    const { foundReport } = await Match.findById(fixture.matchId).orFail();
+    const path = "/api/reports/" + foundReport;
+    const change = (fields: object) => request(path, { method: "PATCH", headers: auth(fixture.finder), body: JSON.stringify(fields) });
+    assert.equal((await change({ location: { label: "KDL", latitude: 7.4 } })).response.status, 422);
+    await Report.updateOne({ _id: foundReport }, { $set: { matchingConsentAt: new Date(), imageEmbedding: [1, 2], imageEmbeddingModel: "fixture" } });
+    const response = await change({ consentImageAnalysis: false });
+    assert.equal(response.response.status, 202);
+    const record = await Report.findById(foundReport).select("+matchingConsentAt +imageEmbedding +imageEmbeddingModel").lean().orFail();
+    assert.equal(record.matchingConsentAt, null);
+    assert.equal(record.imageEmbedding, undefined);
+    assert.equal(record.imageEmbeddingModel, undefined);
+    const publicItem = await request(path);
+    assert.equal(publicItem.response.status, 200);
+    assert.doesNotMatch(JSON.stringify(publicItem.body), /imageEmbedding|privateDetails|matchingConsentAt|editRevision|moderationHistory/);
+  });
+
+  test("delivery metrics count real request outcomes without exposing addresses or media keys", async t => {
+    const fixture = await createFixture();
+    const path = "/api/admin/match-quality?days=7";
+    const counts = async () => {
+      const result = await request(path, { headers: auth(fixture.admin) });
+      assert.equal(result.response.status, 200);
+      assert.match(result.response.headers.get("cache-control") ?? "", /no-store/);
+      const data = result.body!.data as { delivery?: { mailAccepted: number; mailFailed: number; uploadFailed: number; uploadSucceeded: number } };
+      assert.doesNotMatch(JSON.stringify(data), /@|report-media|claim-evidence|test-secret/);
+      return data.delivery;
+    };
+    assert.equal((await request(path, { headers: auth(fixture.security) })).response.status, 403);
+    assert.equal((await request(path, { headers: auth(fixture.owner) })).response.status, 403);
+    const before = await counts();
+    const { default: nodemailer } = await import("nodemailer");
+    const { sendVerificationCode } = await import("../src/services/email.js");
+    const settings = { SMTP_HOST: env.SMTP_HOST, EMAIL_FROM: env.EMAIL_FROM };
+    const mocked = t.mock.method(nodemailer, "createTransport", () => ({
+      async sendMail({ to }: { to: string }) {
+        if (to.startsWith("fail")) throw Object.assign(new Error("test-secret"), { code: "ETIMEDOUT" });
+      },
+      close() {},
+    }));
+    try {
+      Object.assign(env, { SMTP_HOST: "smtp.fixture.invalid", EMAIL_FROM: "sender@fixture.invalid" });
+      await sendVerificationCode("accepted@fixture.invalid", "120945", "email_verification");
+      await assert.rejects(sendVerificationCode("fail@fixture.invalid", "145023", "password_reset"), { code: "EMAIL_DELIVERY_UNAVAILABLE" });
+    } finally {
+      mocked.mock.restore();
+      Object.assign(env, settings);
+    }
+    const form = new FormData();
+    form.append("purpose", "report-media");
+    form.append("file", new Blob(["broken"], { type: "image/png" }), "test-secret.png");
+    const failed = await fetch(baseUrl + "/api/uploads", { method: "POST", headers: auth(fixture.owner), body: form });
+    assert.ok(failed.status >= 400);
+    const { default: sharp } = await import("sharp");
+    const png = await sharp({ create: { width: 48, height: 32, channels: 3, background: "#414389" } }).png().toBuffer();
+    form.set("file", new Blob([new Uint8Array(png)], { type: "image/png" }), "test-secret.png");
+    const upload = await fetch(baseUrl + "/api/uploads", { method: "POST", headers: auth(fixture.owner), body: form });
+    assert.equal(upload.status, 201);
+    const metrics = ["uploadFailed", "uploadSucceeded", "mailFailed", "mailAccepted"] as const;
+    let after = await counts();
+    // Completion telemetry runs after the response, so let pending writes settle.
+    for (let i = 0; i < 20 && metrics.some(key => (after?.[key] ?? 0) <= (before?.[key] ?? 0)); i++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      after = await counts();
+    }
+    for (const key of metrics) assert.equal(after?.[key], (before?.[key] ?? 0) + 1, key);
   });
 
   test("only the owner supplies a match dismissal reason and only admins see aggregate feedback", async () => {

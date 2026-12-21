@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import { AppError } from "../lib/errors.js";
 import { env } from "../config/env.js";
+import { recordDelivery } from "./delivery-metrics.js";
 
 export type VerificationDelivery = "email" | "development_log";
 type CodePurpose = "email_verification" | "password_reset";
@@ -69,6 +70,7 @@ export async function sendVerificationCode(email: string, code: string, purpose:
       console.info(`[CampusFind local ${purpose} code] ${email}: ${code}`);
       return "development_log";
     }
+    void recordDelivery("mailFailed");
     throw new AppError(503, "Email delivery is temporarily unavailable. Please try again shortly.", "EMAIL_DELIVERY_UNAVAILABLE");
   }
 
@@ -94,12 +96,15 @@ export async function sendStaffInvitation(email: string, code: string, role: "ow
 
 async function deliver(email: string, purpose: CodePurpose | "staff_invitation", message: ReturnType<typeof accountCodeMessage>) {
   if (!env.SMTP_HOST || !env.EMAIL_FROM) {
+    void recordDelivery("mailFailed");
     throw new AppError(503, "Email delivery is temporarily unavailable.", "EMAIL_DELIVERY_UNAVAILABLE");
   }
   const transport = emailTransport(env.SMTP_HOST);
   try {
     await transport.sendMail({ from: env.EMAIL_FROM, to: email, ...message });
+    void recordDelivery("mailAccepted");
   } catch (issue) {
+    void recordDelivery("mailFailed");
     const candidate = issue && typeof issue === "object" && "code" in issue ? issue.code : undefined;
     const failure = typeof candidate === "string" && smtpFailureCodes.has(candidate) ? candidate : "SMTP_FAILED";
     console.warn(JSON.stringify({ event: "email_delivery_failed", purpose, failure }));
