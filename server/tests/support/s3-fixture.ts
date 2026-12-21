@@ -14,6 +14,7 @@ export async function startTestStorage() {
     if (request.headers["x-amz-sdk-checksum-algorithm"] || request.headers["x-amz-checksum-mode"]) return fail(400);
     if (!url.pathname.startsWith(prefix) || url.pathname === prefix) return fail(404);
     const key = decodeURIComponent(url.pathname.slice(prefix.length));
+    if (key.startsWith("denied/")) return fail(403);
     if (!request.headers.authorization) {
       const date = url.searchParams.get("X-Amz-Date") ?? "";
       const sent = Date.parse(date.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, "$1-$2-$3T$4:$5:$6Z"));

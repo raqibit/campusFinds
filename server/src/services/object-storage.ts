@@ -43,6 +43,24 @@ export async function putPrivateObject(input: { key: string; body: Buffer; conte
   });
 }
 
+// Report only known failure categories. SDK messages can contain signed URLs or keys.
+const storageCodes = new Set([
+  "ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENETUNREACH",
+  "ERR_TLS_CERT_ALTNAME_INVALID", "CERT_HAS_EXPIRED", "TimeoutError", "AccessDenied",
+  "InvalidAccessKeyId", "SignatureDoesNotMatch", "NoSuchBucket", "InvalidBucketName",
+  "InvalidRequest", "AuthorizationHeaderMalformed", "RequestTimeTooSkewed", "ServiceUnavailable",
+]);
+
+function reportStorageFailure(issue: unknown) {
+  const error = issue as { name?: string; code?: string; Code?: string; $metadata?: { httpStatusCode?: number } } | null;
+  const status = error?.$metadata?.httpStatusCode;
+  const reason = [error?.code, error?.Code, error?.name].find(code => code && storageCodes.has(code));
+  console.error(JSON.stringify({
+    event: "storage_request_failed", reason: reason ?? "UNKNOWN",
+    status: Number.isInteger(status) ? status : undefined,
+  }));
+}
+
 async function storageRequest<T>(operation: () => Promise<T>) {
   // Never let the SDK fall back to ambient credentials or an unrelated service.
   if (!credentials || (env.NODE_ENV === "test" &&
@@ -55,7 +73,7 @@ async function storageRequest<T>(operation: () => Promise<T>) {
     if (issue instanceof AppError) throw issue;
     const name = issue instanceof Error ? issue.name : "UnknownError";
     if (name === "NoSuchKey" || name === "NotFound") throw new AppError(404, "This upload could not be found.", "UPLOAD_NOT_FOUND");
-    console.error(JSON.stringify({ event: "storage_request_failed", errorName: name }));
+    reportStorageFailure(issue);
     throw new AppError(503, "Upload storage is temporarily unavailable. Please try again shortly.", "UPLOAD_STORAGE_UNAVAILABLE");
   }
 }

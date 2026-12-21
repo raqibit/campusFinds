@@ -29,6 +29,13 @@ test("private S3 media uses path-style addressing and short-lived signed downloa
   assert.deepEqual(await storage.getPrivateObjectBuffer(key), bytes);
   fixture.setClockOffset(121);
   assert.equal((await fetch(url)).status, 403);
+  const diagnostics = t.mock.method(console, "error", () => {});
+  await assert.rejects(storage.getPrivateObjectBuffer("denied/private-fixture.jpg"), { code: "UPLOAD_STORAGE_UNAVAILABLE" });
+  const diagnostic = JSON.parse(String(diagnostics.mock.calls[0]?.arguments[0]));
+  assert.equal(diagnostic.status, 403);
+  assert.deepEqual(Object.keys(diagnostic).sort(), ["event", "reason", "status"]);
+  assert.equal(JSON.stringify(diagnostic).includes("private-fixture"), false);
+  diagnostics.mock.restore();
   fixture.setClockOffset(0);
   await storage.deletePrivateObject(key);
   assert.equal((await fetch(url)).status, 404);
