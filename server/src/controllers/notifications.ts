@@ -10,7 +10,7 @@ import { pushPublicKey } from "../services/push-delivery.js";
 export const getPreferences = asyncRoute(async (request, response) => {
   const { userId, sessionId } = request.auth!;
   const [user, device] = await Promise.all([
-    User.findById(userId).select("+pushPreferences").lean(),
+    User.findById(userId).select("_id +pushPreferences").lean(),
     PushDevice.exists({ user: userId, session: sessionId }),
   ]);
   response.set("Cache-Control", "private, no-store");
@@ -25,7 +25,7 @@ export const updatePreferences = asyncRoute(async (request, response) => {
   const input = z.partialRecord(z.enum(pushKinds), z.boolean()).parse(request.body);
   const changes = Object.fromEntries(Object.entries(input).map(([kind, enabled]) => ["pushPreferences." + kind, enabled]));
   const user = await User.findByIdAndUpdate(request.auth!.userId, { $set: changes }, { returnDocument: "after" })
-    .select("+pushPreferences").lean();
+    .select("_id +pushPreferences").lean();
   response.json({ data: { ...defaultPushPreferences, ...user?.pushPreferences } });
 });
 
@@ -61,10 +61,12 @@ export const listNotifications = asyncRoute(async (request, response) => {
   const user = request.auth!.userId;
   const filter = { user, ...(query.kind === "watched" ? { watched: true } : query.kind !== "all" ? { kind: query.kind } : {}),
     ...(query.unreadOnly === "true" ? { readAt: null } : {}) };
+  const unreadTotal = Notification.countDocuments({ user, readAt: null }).exec();
+  const totalCount = query.kind === "all" && query.unreadOnly === "true"
+    ? unreadTotal : Notification.countDocuments(filter).exec();
   const [notifications, total, unread, personal, reports] = await Promise.all([
-    Notification.find(filter).sort({ ...(query.kind === "all" && { watchPriority: -1 }), createdAt: -1, _id: -1 }).skip((query.page - 1) * query.limit).limit(query.limit).lean(),
-    Notification.countDocuments(filter),
-    Notification.countDocuments({ user, readAt: null }),
+    Notification.find(filter).select("kind title message actionPath watched readAt createdAt updatedAt").sort({ ...(query.kind === "all" && { watchPriority: -1 }), createdAt: -1, _id: -1 }).skip((query.page - 1) * query.limit).limit(query.limit).lean(),
+    totalCount, unreadTotal,
     Notification.findOne({ user, readAt: null, kind: { $in: ["match", "claim", "handover"] } }).sort({ createdAt: -1, _id: -1 }).select("createdAt").lean(),
     Notification.findOne({ user, readAt: null, kind: { $in: ["lost", "found"] } }).sort({ createdAt: -1, _id: -1 }).select("createdAt").lean(),
   ]);
@@ -79,7 +81,7 @@ export const markAllRead = asyncRoute(async (request, response) => {
 });
 
 export const markRead = asyncRoute(async (request, response) => {
-  await Notification.findOneAndUpdate(
+  await Notification.updateOne(
     { _id: request.params.notificationId, user: request.auth!.userId, readAt: null },
     { $set: { readAt: new Date() }, $unset: { watchPriority: 1 } },
   );

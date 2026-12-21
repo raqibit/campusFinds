@@ -2,6 +2,16 @@
 
 See [production readiness](PRODUCTION_READINESS.md) and [testing](TESTING.md) for the current release checks. Older entries below describe their original revisions.
 
+## Engineering review after the camera release candidate
+
+The review started at `68214f9` with 343 tracked files. The inventory and automated checks covered repository structure, source imports, type safety, unused declarations, response handling, logs and database access patterns. Manual review concentrated on account lifecycle, published reports, matching, notifications, request handling and service shutdown. This was a code review and isolated regression exercise. It cannot establish production latency or guarantee the absence of defects.
+
+- The service now checks unused declarations, unused parameters, missing return paths and accidental overrides at compile time. Failed server builds cannot emit partial output. Web strict checks retain the Next.js generated route validators. Extra unused checks on generated development validators reported framework-owned declarations.
+- Authentication validates credentials centrally and isolates OAuth. Report creation and editing share input and media checks. Private report data stays behind an explicit response boundary.
+- Match lists no longer read and populate a second set of documents after aggregation. The unread-only notification list shares one count operation. Public report queries reuse a parsed schema. These are reductions in database work by inspection. Measure response times and memory on representative data before adding indexes.
+- No new environment variables, dependencies, collection changes or migration commands are required. Restore the previous application revision to roll back. Previously discarded matching features can be recalculated only when the current consent permits it.
+- Future review should split the large application state component by workflow, reduce overlapping global styles with visual comparisons, and measure matching performance on high-volume accounts. Keep phone verification and approval as release gates.
+
 ## Camera-assisted reporting and recovery
 
 - Regular students can use the exact `stu.ui.edu.ng` email domain with a matric number and email verification. Existing UI and DLC rules still apply.

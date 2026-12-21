@@ -44,14 +44,36 @@ async function start() {
 
   if (Date.parse(process.env.CHECK_PROVIDERS_UNTIL ?? "") > Date.now()) void checkProviders();
 
+  // Stop accepting work immediately, then drain in-flight requests and workers.
+  // A second signal must not start another disconnect or extend the deadline.
+  let stopping = false;
   const shutdown = (signal: string) => {
+    if (stopping) return;
+    stopping = true;
     started = false;
-    console.log(`${signal} received; closing CampusFind API.`);
-    void Promise.allSettled([stopMatchingWorker(), stopCampusNotices(), stopPushDelivery(), stopPickupFinalization()]).finally(() => {
-      server.close(() => {
-        void mongoose.disconnect().finally(() => process.exit(0));
-      });
+    console.info(JSON.stringify({ event: "api_stopping", signal }));
+    const deadline = setTimeout(() => {
+      console.error(JSON.stringify({ event: "api_shutdown_timeout" }));
+      process.exit(1);
+    }, 25_000);
+    deadline.unref();
+
+    const drained = new Promise<void>((resolve, reject) => {
+      server.close(error => error ? reject(error) : resolve());
     });
+    const tasks = [stopMatchingWorker, stopCampusNotices, stopPushDelivery, stopPickupFinalization];
+    void Promise.allSettled([drained, ...tasks.map(stop => Promise.resolve().then(() => stop()))])
+      .then(async results => {
+        await mongoose.disconnect();
+        clearTimeout(deadline);
+        const failures = results.filter(result => result.status === "rejected").length;
+        console.info(JSON.stringify({ event: "api_stopped", failures }));
+        process.exit(failures ? 1 : 0);
+      })
+      .catch(() => {
+        console.error(JSON.stringify({ event: "api_disconnect_failed" }));
+        process.exit(1);
+      });
   };
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));

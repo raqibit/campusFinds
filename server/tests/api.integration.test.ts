@@ -1574,6 +1574,66 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     assert.equal(countReturnPhotos(await summary()), countReturnPhotos(previousQuality) + 1);
   });
 
+  test("early parser failures are bounded, private and correlated", async () => {
+    for (const [body, mime, status, code] of [
+      ['{"password":"private-marker"', "application/json", 400, "INVALID_REQUEST_BODY"],
+      [JSON.stringify({ note: "private-marker".repeat(4000) }), "application/json", 413, "REQUEST_TOO_LARGE"],
+      ["{}", "application/json; charset=iso-8859-1", 415, "UNSUPPORTED_ENCODING"],
+    ] as const) {
+      const result = await request("/api/auth/login", { method: "POST", headers: { "content-type": mime }, body });
+      assert.equal(result.response.status, status);
+      assert.equal(result.body?.error?.code, code);
+      assert.match(result.response.headers.get("cache-control") ?? "", /no-store/);
+      assert.ok(result.response.headers.get("x-request-id"));
+      assert.doesNotMatch(JSON.stringify(result.body), /private-marker/);
+    }
+  });
+
+  test("match browse and detail agree on visibility and return only participant-safe fields", async () => {
+    const fixture = await createFixture();
+    const match = await Match.findById(fixture.matchId).orFail();
+    const location = { label: "Main library", latitude: 7.446361, longitude: 3.896681 };
+    await Report.updateOne({ _id: match.foundReport }, { $set: { location } });
+    const list = () => request("/api/matches/my", { headers: auth(fixture.owner) });
+    const detail = () => request("/api/matches/" + fixture.matchId, { headers: auth(fixture.finder) });
+    const first = await list();
+    assert.equal(first.response.status, 200);
+    assert.equal(first.body?.meta?.total, 1);
+    const row = (first.body?.data as Array<{ foundReport: { location: typeof location } }>)[0];
+    assert.deepEqual(row, (await detail()).body?.data);
+    assert.equal(row.foundReport.location.latitude, 7.446);
+    assert.equal(row.foundReport.location.longitude, 3.897);
+    assert.doesNotMatch(JSON.stringify(row), /privateDetails|feedback|descriptionAssessment|scratch beside|7\.446361/);
+    assert.equal((await request("/api/matches/" + fixture.matchId, { headers: auth(fixture.outsider) })).response.status, 403);
+    await Report.updateOne({ _id: match.foundReport }, { $set: { trashedAt: new Date() } });
+    assert.equal((await list()).body?.meta?.total, 0);
+    assert.equal((await detail()).response.status, 404);
+    await Report.updateOne({ _id: match.foundReport }, {
+      $unset: { trashedAt: 1 }, $set: { university: new mongoose.Types.ObjectId() },
+    });
+    assert.deepEqual((await list()).body?.data, []);
+    assert.equal((await detail()).response.status, 404);
+    await Report.updateOne({ _id: match.foundReport }, { $set: { university: match.university } });
+  });
+
+  test("report edits revoke photo processing and reject partial location pins", async () => {
+    const fixture = await createFixture();
+    const { foundReport } = await Match.findById(fixture.matchId).orFail();
+    const path = "/api/reports/" + foundReport;
+    const change = (fields: object) => request(path, { method: "PATCH", headers: auth(fixture.finder), body: JSON.stringify(fields) });
+    assert.equal((await change({ location: { label: "KDL", latitude: 7.4 } })).response.status, 422);
+    await Report.updateOne({ _id: foundReport }, { $set: { matchingConsentAt: new Date(), imageEmbedding: [1, 2], imageEmbeddingModel: "fixture" } });
+    const response = await change({ consentImageAnalysis: false });
+    assert.equal(response.response.status, 202);
+    const record = await Report.findById(foundReport).select("+matchingConsentAt +imageEmbedding +imageEmbeddingModel").lean().orFail();
+    assert.equal(record.matchingConsentAt, null);
+    assert.equal(record.imageEmbedding, undefined);
+    assert.equal(record.imageEmbeddingModel, undefined);
+    const publicItem = await request(path);
+    assert.equal(publicItem.response.status, 200);
+    assert.doesNotMatch(JSON.stringify(publicItem.body), /imageEmbedding|privateDetails|matchingConsentAt|editRevision|moderationHistory/);
+  });
+
   test("delivery metrics count real request outcomes without exposing addresses or media keys", async t => {
     const fixture = await createFixture();
     const path = "/api/admin/match-quality?days=7";

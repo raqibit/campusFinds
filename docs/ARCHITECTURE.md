@@ -21,9 +21,18 @@ flowchart LR
 CampusFind follows the separation of concerns in the [Natours backend example](https://github.com/jonasschmedtmann/complete-node-bootcamp/tree/master/4-natours/after-section-14). Next.js remains the presentation layer. The Express API keeps its TypeScript modules, cookie sessions, Zod validation and campus-specific recovery rules.
 
 1. `server/src/index.ts` starts the HTTP listener, connects to Atlas, checks campus binding and migrations, and manages worker startup and shutdown.
-2. `app.ts` composes Express middleware, readiness checks and resource routers. Each router maps HTTP methods and paths to named controllers, with its access and request limits applied in order.
-3. Controllers validate input and shape responses. Services handle operations such as email code issuance, media processing, private object access, matching and recovery. Mongoose models define stored data and indexes.
+2. `app.ts` composes `middleware/http.ts`, service readiness checks, body parsers, `routes/index.ts` and error handling. Resource routers map methods and paths to named controllers. Authentication limits run before parsing. JSON under `/api/auth` is capped at 32 KiB. Other API JSON retains its 2 MiB limit. Multipart data has separate limits on upload routes.
+3. Controllers parse input with Zod and coordinate the response. Shared account and report contracts live in `validation/`. The OAuth controller owns provider callbacks and state. Services handle media, storage, matching and recovery. Mongoose models define stored data and indexes. Presenters shape the data that may leave the API.
 4. The shared async handler forwards failures to `middleware/error-handler.ts`. Known errors use a stable status and code. Unexpected failures have a public request ID and sanitised server diagnostics.
+
+### Boundaries to preserve
+
+- Keep the [Natours application and route split](https://github.com/jonasschmedtmann/complete-node-bootcamp/blob/master/4-natours/after-section-14/app.js) and use [Express 5 error handling](https://expressjs.com/en/guide/error-handling.html) with CampusFind's existing typed errors. Use resource-specific access rules. Generic updates cannot safely cover claim ownership, pickup checks or staff grants.
+- Web callers use `lib/api.ts`. Its transport in `lib/api-transport.ts` owns timeouts, safe read recovery, cookies and a shared refresh operation. A new sign-in or logout invalidates pending calls in this tab. A write interrupted by a session refresh requires a fresh user action.
+- Scope database access to the authenticated campus. Public reports use both a database projection and an explicit response allowlist. Keep private evidence, storage keys, internal feedback and precise coordinates out of that representation. Upload validation checks every new key before storage access.
+- Match aggregation projects fields explicitly because aggregation does not apply Mongoose schema exclusions. Both reports must belong to the campus and remain visible for the pair to be counted. Participants receive the same location precision as the public report. A member without reports does not need a match aggregation.
+- Editing a report clears stale derived features in the same conditional database update as the edit. Revoking consent clears photo features, embeddings, analyses and model identifiers without fetching vectors. Preserve edit revision and active claim safeguards.
+- SIGINT and SIGTERM start one shutdown. HTTP requests and in-flight jobs drain concurrently before Atlas disconnects. A 25-second deadline bounds shutdown. A timeout or failed stop returns a nonzero exit code.
 
 ### Database ownership and recovery
 

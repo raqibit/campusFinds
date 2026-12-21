@@ -49,6 +49,12 @@ npm run test:browser
 
 Chromium uses a simulated camera. The smoke test checks that only a direct camera action requests video, retakes and redaction work, capture releases the video track, and denial still allows a text report. Check an actual phone on an HTTPS preview too. Open **Post → I found an item**, allow camera access, check the rear lens, frame a harmless object, then cancel or take a picture. Check that the camera indicator turns off when leaving the app. Retry with permission blocked and try the phone camera and gallery options. Avoid publishing test data on a live campus.
 
+### Architecture and account safety
+
+`npm test` includes static module checks and isolated transport tests. The checks cover accidental server credential imports from web modules, model imports from routes, session changes while requests are pending, simultaneous refreshes and write replay prevention.
+
+The isolated API suite checks request size and media type errors, exact error codes, cache and correlation headers, campus boundaries on both sides of a match, consistent list and detail output, partial map pins and removal of stored image features after consent withdrawal. Do not use a production database to run this suite.
+
 ### Phone release check
 
 Keep the release in draft until a physical phone has passed the HTTPS preview check. Check which API and storage the preview uses before publishing. Use an isolated environment and a test account for test posts. If the preview uses the live API, stop at review unless the user has a genuine item to report.
