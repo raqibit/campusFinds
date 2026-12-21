@@ -16,6 +16,97 @@ const wallet = {
   photoKinds: ["reference", "actual"], publicDescription: "Black wallet with a zip pocket. ".repeat(12),
 };
 
+async function checkFoundCamera(page, web) {
+  const button = name => page.getByRole("button", { name, exact: typeof name === "string" });
+  const form = page.locator("main.create-page");
+  await page.evaluate(() => {
+    const request = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    window.requests = [];
+    window.tracks = [];
+    navigator.mediaDevices.getUserMedia = async constraints => {
+      window.requests.push(constraints);
+      if (window.deny) throw new DOMException("Test only", "NotAllowedError");
+      const stream = await request(constraints);
+      window.tracks.push(...stream.getTracks());
+      return stream;
+    };
+  });
+  await button("Post an item").click();
+  await button(/I found an item/).waitFor();
+  assert.equal(await page.evaluate(() => window.requests.length), 0);
+  await button(/I lost an item/).click();
+  await page.getByRole("heading", { name: "Do you have a photo of your item?" }).waitFor();
+  await button("Go back").click();
+  await button(/I found an item/).click();
+  await page.waitForFunction(() => document.querySelector("video")?.videoWidth > 0);
+  const requests = await page.evaluate(() => window.requests);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].audio, false);
+  assert.equal(requests[0].video.facingMode.ideal, "environment");
+  assert.equal(await page.getByLabel("Item name", { exact: true }).count(), 0);
+  await button("Take photo").click();
+  const photo = page.getByAltText("Found item photo 1", { exact: true });
+  await photo.evaluate(img => img.decode());
+  await page.waitForFunction(() => window.tracks.every(track => track.readyState === "ended"));
+  const first = await photo.getAttribute("src");
+  await button("Retake").click();
+  await button("Cancel").click();
+  assert.equal(await photo.getAttribute("src"), first);
+  await button("Retake").click();
+  await button("Take photo").click();
+  await photo.evaluate(img => img.decode());
+  assert.notEqual(await photo.getAttribute("src"), first);
+  assert.equal(await page.getByAltText("Found item photo 2").count(), 0);
+  await button("Crop or cover details").click();
+  await button("Cover details").click();
+  await button("Cover selected area").click();
+  await button("Use edited photo").click();
+  await photo.evaluate(img => img.decode());
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 760 });
+    await page.evaluate(() => document.fonts.ready);
+    assert.ok(await form.evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1), "Found photo layout at " + width);
+    await button("Use photo").click({ trial: true });
+  }
+
+  await page.setViewportSize({ width: 390, height: 852 });
+  await button("Use photo").click();
+  await page.getByLabel("Found at", { exact: true }).fill("KDL");
+  await page.getByLabel("Item name", { exact: true }).fill("Card in a sleeve");
+  await page.getByRole("combobox", { name: "Category" }).selectOption("Identity card");
+  await page.getByLabel("Public description").fill("A brown leather sleeve.");
+  await page.getByLabel(/Private identifying detail/).fill("Private test clue");
+  await button("Review report").click();
+  const preview = page.getByLabel("Public preview");
+  await preview.waitFor();
+  assert.equal(await preview.locator("img").count(), 0);
+  assert.equal(await page.getByLabel(/Use these photos/).count(), 0);
+  await page.getByLabel(/I covered all/).check();
+  assert.equal(await preview.locator("img").count(), 1);
+  await page.getByLabel(/Use these photos/).check();
+  assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes("Private test clue")), false);
+  await button("Edit photos").click();
+  await button("Remove").click();
+  await page.evaluate(() => { window.deny = true; });
+  await button("Open camera").click();
+  await page.getByText(/Camera access is off/).waitFor();
+  assert.equal(await page.getByLabel("Use phone camera").getAttribute("capture"), "environment");
+  await page.getByLabel("Choose from gallery").setInputFiles({ name: "bad.txt", mimeType: "text/plain", buffer: Buffer.from("bad") });
+  await page.getByText(/Photos must be/).waitFor();
+  await button("Continue without a photo").click();
+  assert.equal(await page.getByLabel("Item name", { exact: true }).inputValue(), "Card in a sleeve");
+  await button("Review report").click();
+  assert.equal(await preview.locator("img").count(), 0);
+  await button("Sign in to publish").click();
+  await page.getByRole("dialog").waitFor();
+  await page.waitForFunction(() => window.tracks.every(track => track.readyState === "ended"));
+  await page.goto(web + "/?post=found", { waitUntil: "domcontentloaded" });
+  await page.getByText("Draft restored.", { exact: true }).waitFor();
+  assert.equal(await page.getByLabel(/Private identifying detail/).inputValue(), "");
+  await button("Start fresh").click();
+  await button("Open camera").waitFor();
+}
+
 async function checkReportLayout(page, web) {
   await page.goto(web + "/?report=" + charger._id, { waitUntil: "domcontentloaded" });
   const detail = page.locator(".detail-page");
@@ -111,6 +202,7 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 3
     await t.test(engine, async () => {
       const browser = await playwright[engine].launch({
         executablePath: engine === "chromium" ? process.env.CAMPUSFIND_CHROMIUM_PATH : undefined,
+        args: engine === "chromium" ? ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] : [],
       });
       try {
         reports = [];
@@ -120,6 +212,7 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 3
         page.setDefaultNavigationTimeout(90_000);
         const response = await page.goto(web + "/?report=012345678901234567890123", { waitUntil: "domcontentloaded" });
         assert.equal(response?.status(), 200);
+        assert.match(response.headers()["permissions-policy"], /camera=\(self\), microphone=\(\)/);
         await page.getByRole("heading", { name: "No matching campus reports" }).waitFor({ timeout: 60_000 });
         assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
 
@@ -139,11 +232,15 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 3
         const form = web + "/?post=found";
         const item = page.getByLabel("Item name", { exact: true });
         try {
+          if (engine === "chromium") await checkFoundCamera(page, web);
           restricted = true;
           await page.goto(form, { waitUntil: "domcontentloaded" });
           await page.getByRole("heading", { name: "Found report" }).waitFor({ timeout: 60_000 });
           await page.getByText("Service access restricted", { exact: true }).waitFor();
           assert.equal(await page.getByText("CampusFind is starting…", { exact: true }).count(), 0);
+          await page.getByRole("button", { name: "Open camera" }).waitFor();
+          assert.equal(await page.locator("video").count(), 0);
+          await page.getByRole("button", { name: "Continue without a photo" }).click();
           await item.fill("Green pencil case");
           restricted = false;
           await page.getByRole("button", { name: "Check connection now" }).click();

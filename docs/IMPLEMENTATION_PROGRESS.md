@@ -2,6 +2,12 @@
 
 See [production readiness](PRODUCTION_READINESS.md) and [testing](TESTING.md) for the current release checks. Older entries below describe their original revisions.
 
+## Found item photography
+
+- The found-item action opens a rear-facing camera when available. Report links and station QR codes start on the photo screen without requesting permission. A gallery picker and text-only path remain available.
+- The three steps are photo, details and public review. Images and private clues stay out of saved drafts. ID photos are excluded by default and photo matching requires separate consent. Sign-in is required for publication.
+- Local Chromium checks with a simulated camera covered retaking, redaction, permission denial and reachable controls from 320px to 1440px. The isolated session test checked publication, guest sign-in, public retrieval and exclusion of ID images. See [testing](TESTING.md) for physical phone checks.
+
 ## Database startup and reset checks
 
 - Development and production share pending migrations, the single-campus binding and a readiness check. Read-only operations cannot create the workspace.

@@ -43,7 +43,10 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   const user = await User.create({ university: campus._id, email: "session-test@ui.edu.ng", fullName: "Sample Student",
     matricNumber: "TEST1234", verified: true, passwordHash: await bcrypt.hash(password, 4) });
   api.on("request", createApp());
-  const browser = await chromium.launch({ executablePath: process.env.CAMPUSFIND_CHROMIUM_PATH });
+  const browser = await chromium.launch({
+    executablePath: process.env.CAMPUSFIND_CHROMIUM_PATH,
+    args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
+  });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 393, height: 852 }, reducedMotion: "reduce" });
   page.setDefaultTimeout(30000);
@@ -128,18 +131,31 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   assert.equal(await restored, 200);
   const item = "Blue library bag";
   const evidence = "A concealed interior label";
+  const requests = [];
+  page.on("request", request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/uploads") requests.push(request);
+  });
+  await button("Open camera").click();
+  await button("Take photo").click();
+  await button("Use photo").waitFor();
+  const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: "#4683cf" } }).png().toBuffer();
+  await page.getByLabel("Choose from gallery").setInputFiles({ name: "bag.png", mimeType: "image/png", buffer: png });
+  await button("Use photos").click();
   await page.getByLabel("Item name", { exact: true }).fill(item);
   await page.getByRole("combobox", { name: "Category", exact: true }).selectOption("Bag");
   await page.getByLabel("Found at", { exact: true }).fill("Kenneth Dike Library");
-  await page.getByLabel("Date", { exact: true }).fill(new Date().toISOString().slice(0, 10));
+  assert.equal(await page.getByLabel("Date", { exact: true }).inputValue(),
+    new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Lagos" }).format());
   await page.getByLabel("Public description").fill("Blue canvas bag with a long strap.");
   await page.getByLabel(/Private identifying detail/).fill(evidence);
-  const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: "#4683cf" } }).png().toBuffer();
-  await page.locator('.mobile-upload input[type="file"]').setInputFiles({ name: "bag.png", mimeType: "image/png", buffer: png });
-  await button("Continue").click();
+  await button("Review report").click();
+  await page.getByLabel("Public preview").waitFor();
+  assert.equal(await page.getByText(evidence).count(), 0);
+  assert.equal(requests.length, 0, "No media leaves the device before publishing");
   const submitted = Promise.all([status("uploads", "POST"), status("reports", "POST")]);
   await button("Publish report").click();
   assert.deepEqual(await submitted, [201, 201]);
+  assert.equal(requests.length, 2);
   await page.getByRole("heading", { name: item, exact: true }).first().waitFor();
   const results = await page.evaluate(async base => {
     const me = () => fetch(base + "/auth/me", { cache: "no-store", credentials: "include" });
@@ -148,14 +164,43 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
     return [before.data.user.id, out.ok, (await me()).status];
   }, apiBase);
   assert.deepEqual(results, [user.id, true, 401]);
-  const feed = page.waitForResponse(res => res.request().method() === "GET" && new URL(res.url()).pathname === "/api/reports");
-  await page.goto(web, { waitUntil: "domcontentloaded" });
+  const [feed] = await Promise.all([
+    page.waitForResponse(res => res.request().method() === "GET" && new URL(res.url()).pathname === "/api/reports", { timeout: 90_000 }),
+    page.goto(web, { waitUntil: "domcontentloaded" }),
+  ]);
   const card = page.locator(".browse-card").filter({ hasText: item });
   await card.waitFor();
-  const publicFeed = await (await feed).json();
+  const publicFeed = await feed.json();
   assert.equal(publicFeed.meta.total, 1);
+  assert.deepEqual(publicFeed.data[0].photoKinds, ["actual", "actual"]);
   assert.equal(JSON.stringify(publicFeed).includes(evidence), false);
   const image = card.locator('img[src*="/uploads/public"]');
   await image.scrollIntoViewIfNeeded();
-  assert.equal(await image.evaluate(async element => { await element.decode(); return element.naturalWidth; }), 32);
+  assert.ok(await image.evaluate(async element => { await element.decode(); return element.naturalWidth; }) > 32);
+
+  // A guest can capture before signing in. A private ID image stays out of storage.
+  await button("Post an item").click();
+  await page.getByRole("button", { name: /I found an item/ }).click();
+  await button("Take photo").click();
+  await button("Use photo").click();
+  await page.getByLabel("Found at", { exact: true }).fill("Kenneth Dike Library");
+  await page.getByLabel("Item name", { exact: true }).fill("Blue card sleeve");
+  await page.getByRole("combobox", { name: "Category", exact: true }).selectOption("Identity card");
+  await page.getByLabel("Public description").fill("A blue sleeve with a clear front.");
+  await page.getByLabel(/Private identifying detail/).fill("A concealed mark on the inside.");
+  await button("Review report").click();
+  await button("Sign in to publish").click();
+  await button("Log in with school email").click();
+  await page.getByLabel("School email", { exact: true }).fill(user.email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await button("Sign in").click();
+  await button("Publish report").waitFor();
+  assert.equal(await page.getByLabel(/I covered all/).isChecked(), false);
+  assert.equal(await page.getByLabel("Public preview").locator("img").count(), 0);
+  const publishedId = status("reports", "POST");
+  await button("Publish report").click();
+  assert.equal(await publishedId, 201);
+  await page.getByRole("heading", { name: "Blue card sleeve" }).first().waitFor();
+  assert.equal(requests.length, 2, "Excluded photos must never be uploaded");
+  assert.equal(await page.evaluate(() => localStorage.getItem("campusfind.report-draft.v1.guest.found")), null);
 });

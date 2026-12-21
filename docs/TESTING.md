@@ -47,7 +47,9 @@ npx playwright install chromium firefox webkit
 npm run test:browser
 ```
 
-For the authenticated Community regression, keep Playwright installed and use the isolated test shell described above. Run this separately from the other Next.js tests.
+Chromium uses a simulated camera. The smoke test checks that only a direct camera action requests video, retakes and redaction work, capture releases the video track, and denial still allows a text report. Check an actual phone on an HTTPS preview too. Open **Post → I found an item**, allow camera access, check the rear lens, frame a harmless object, then cancel or take a picture. Check that the camera indicator turns off when leaving the app. Retry with permission blocked and try the phone camera and gallery options. Avoid publishing test data on a live campus.
+
+For the authenticated Community and found-report regression, keep Playwright installed and use the isolated test shell described above. It checks that photos upload only at publication, that guest sign-in preserves a report, and that excluded ID photos never upload. Run this separately from the other Next.js tests.
 
 ```sh
 node --import tsx --test tests/session-browser.test.mjs

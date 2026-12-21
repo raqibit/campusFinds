@@ -3,7 +3,7 @@ import { ImagePlus, RefreshCw, X } from "lucide-react";
 import { CompactHeader } from "@/components/campusfind-ui";
 import { CampusLocationField, type ReportLocation } from "@/components/campus-location-field";
 import { categories } from "@/components/report-ui";
-import { usePhotoPreviews } from "@/components/report-create-view";
+import { usePhotoPreviews } from "@/components/use-photo-previews";
 import { LostReportPhotoEditor } from "@/components/lost-report-photo-editor";
 import type { PhotoKind, TimeWindow } from "@/lib/types";
 import { getManagedReport, releaseUpload, updateReport, uploadFile, type ApiReport, type ApiSession, type ManagedReport } from "@/lib/api";

@@ -5,6 +5,7 @@ import {
   ArrowRight,
   BadgeCheck,
   Bookmark,
+  Camera,
   Clock3,
   LockKeyhole,
   MapPin,
@@ -637,7 +638,7 @@ export function DetailView({
           {!mine && !report.isSample && report.status !== "returned" && report.status !== "archived" && (
             <div className="detail-action">
               <button type="button" className="primary-app-button" onClick={onClaim}>
-                <LockKeyhole size={18} />
+                {report.type === "lost" ? <Camera size={18} aria-hidden /> : <LockKeyhole size={18} aria-hidden />}
                 {actionLabel}
               </button>
             </div>

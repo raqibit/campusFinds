@@ -152,7 +152,6 @@ export default function CampusFindApp() {
   const [caseReportId, setCaseReportId] = useState<string>();
   const [recoveryFromCases, setRecoveryFromCases] = useState(false);
   const [alertSettingsOrigin, setAlertSettingsOrigin] = useState<"notifications" | "settings">("notifications");
-  const [reportType, setReportType] = useState<ReportType>("lost");
   const [authReason, setAuthReason] = useState<AuthReason | null>(null);
   const [protectedDestination, setProtectedDestination] = useState<Screen>("reports");
   const [toast, setToast] = useState<{ message: string } | null>(null);
@@ -301,7 +300,6 @@ export default function CampusFindApp() {
         void getReportingStation(station, controller.signal).then(place => {
           if (controller.signal.aborted) return;
           setCreatePrefill({ type: "found", skipTypeStep: true, location: place.name, stationId: place.id });
-          setReportType("found");
           setScreen("create");
           window.history.replaceState({}, "", window.location.pathname);
         }).catch(issue => {
@@ -311,7 +309,6 @@ export default function CampusFindApp() {
       }
       if (oauthResult.get("post") === "found" && !oauthResult.has("oauth")) {
         setCreatePrefill({ type: "found", skipTypeStep: true });
-        setReportType("found");
         setScreen("create");
         setEntry("app");
         window.history.replaceState({}, "", window.location.pathname);
@@ -497,9 +494,7 @@ export default function CampusFindApp() {
   function startCreateReport(prefill: CreatePrefill | null = null, forClaim = false) {
     setPostingForClaim(forClaim);
     setCreatePrefill(prefill);
-    if (prefill) setReportType(prefill.type);
-    if (prefill?.type === "found") requireAccount("create", "post");
-    else navigate("create");
+    navigate("create");
   }
 
   const checkOwnReports = useCallback(async (category: ItemCategory, title: string) => {
@@ -677,7 +672,8 @@ export default function CampusFindApp() {
     startCreateReport({
       type: counterType,
       category: report.category,
-      location: report.location,
+      location: counterType === "lost" ? report.location : undefined,
+      openCamera: counterType === "found",
       attributes: report.attributes,
       skipTypeStep: true,
     });
@@ -949,7 +945,7 @@ export default function CampusFindApp() {
             casesNeedAttention={caseAttention?.accountId === accountId && Boolean(caseAttention?.needed)}
             isStaff={isStaff}
             onNavigate={(target) => { if (target === "cases") { setCasesOrigin("home"); setCaseReportId(undefined); } navigate(target); }}
-            onPost={() => { if (screen !== "create") startCreateReport(null); }}
+            onPost={() => startCreateReport(null)}
             onAlerts={() => {
               setAlertsOrigin(screen);
               notifications.setPage(1);
@@ -1019,7 +1015,6 @@ export default function CampusFindApp() {
               onEditExisting={editReport}
               waiting={connection.waiting && !demoMode}
               onBrowseSimilar={type => openBrowse("", "All", type)}
-              initialType={createPrefill?.type ?? reportType}
               prefill={createPrefill}
               onBack={() => {
                 if (postingForClaim) { setPostingForClaim(false); navigate("claim-start"); }
