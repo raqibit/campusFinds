@@ -171,7 +171,8 @@ export async function request<T>(path: string, options: RequestInit = {}, token?
   }
   const { response, payload } = result;
   if (!response.ok) {
-    const fallback = response.status === 429 ? "Too many requests. Wait a moment and try again."
+    const fallback = response.status === 413 && options.body instanceof FormData ? "The upload was too large. Crop the photo or choose a smaller file."
+      : response.status === 429 ? "Too many requests. Wait a moment and try again."
       : response.status >= 500 ? "CampusFind could not finish this request. Please try again shortly."
       : "CampusFind could not complete the request.";
     throw new ApiRequestError(

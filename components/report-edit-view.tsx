@@ -7,7 +7,8 @@ import { usePhotoPreviews } from "@/components/use-photo-previews";
 import { LostReportPhotoEditor } from "@/components/lost-report-photo-editor";
 import type { PhotoKind, TimeWindow } from "@/lib/types";
 import { getManagedReport, releaseUpload, updateReport, uploadFile, type ApiReport, type ApiSession, type ManagedReport } from "@/lib/api";
-import { appendReportPhotos, MAX_REPORT_PHOTOS, REPORT_PHOTO_ACCEPT } from "@/lib/report-photo-validation";
+import { PhotoSources } from "./photo-picker";
+import { appendReportPhotos, MAX_REPORT_PHOTOS } from "@/lib/report-photo-validation";
 
 export function ReportEditView({
   id,
@@ -115,6 +116,7 @@ function ReportEditor({
   const photoUrls = usePhotoPreviews(photos);
   const [consent, setConsent] = useState(report.consentImageAnalysis);
   const [error, setError] = useState("");
+  const [preparing, setPreparing] = useState(false);
   const [photoError, setPhotoError] = useState("");
   const photoCount = kept.length + photos.length;
   const photosChanged = photos.length > 0 || kept.length !== report.photos.length ||
@@ -140,8 +142,8 @@ function ReportEditor({
     location.latitude !== report.location.latitude ||
     location.longitude !== report.location.longitude;
 
-  function addPhotos(files: FileList | null) {
-    const result = appendReportPhotos(photos, Array.from(files ?? []));
+  function addPhotos(files: File[]) {
+    const result = appendReportPhotos(photos, files);
     if (result.error || result.photos.length + kept.length > MAX_REPORT_PHOTOS) {
       setPhotoError(result.error || "Keep up to three photos. Remove an existing photo to add another.");
       return;
@@ -152,7 +154,7 @@ function ReportEditor({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || !dirty) return;
+    if (saving || preparing || editingPhoto || !dirty) return;
     if (report.type === "lost" && photos.some(file => !kinds.has(file))) {
       setError("Choose what each new photo shows.");
       return;
@@ -304,7 +306,7 @@ function ReportEditor({
                     type="button"
                     className="upload-preview-remove"
                     aria-label={"Remove saved photo " + (index + 1)}
-                    disabled={saving}
+                    disabled={saving || preparing}
                     onClick={() => {
                       setKept((current) => current.filter((item) => item !== photo));
                       setPhotoError("");
@@ -313,7 +315,7 @@ function ReportEditor({
                     <X size={14} aria-hidden="true" />
                   </button>
                 </div>
-                {report.type === "lost" && <select disabled={saving} aria-label={"Kind of saved photo " + (index + 1)} value={photo.kind ?? "actual"}
+                {report.type === "lost" && <select disabled={saving || preparing} aria-label={"Kind of saved photo " + (index + 1)} value={photo.kind ?? "actual"}
                   onChange={event => setKept(items => items.map(item => item.url === photo.url ? { ...item, kind: event.target.value as PhotoKind } : item))}>
                   <option value="actual">My actual item</option><option value="reference">Reference image</option>
                 </select>}
@@ -329,7 +331,7 @@ function ReportEditor({
                     type="button"
                     className="upload-preview-remove"
                     aria-label={"Remove " + photo.name}
-                    disabled={saving}
+                    disabled={saving || preparing}
                     onClick={() => {
                       setPhotos((current) => current.filter((item) => item !== photo));
                       setPhotoError("");
@@ -339,11 +341,11 @@ function ReportEditor({
                   </button>
                 </div>
                 {report.type === "lost" && <>
-                  <select required disabled={saving} aria-label={"Kind of new photo " + (index + 1)} value={kinds.get(photo) ?? ""}
+                  <select required disabled={saving || preparing} aria-label={"Kind of new photo " + (index + 1)} value={kinds.get(photo) ?? ""}
                     onChange={event => setKinds(new Map(kinds).set(photo, event.target.value as PhotoKind))}>
                     <option value="" disabled>What does it show?</option><option value="actual">My actual item</option><option value="reference">Reference image</option>
                   </select>
-                  <button type="button" disabled={saving} onClick={() => setEditingPhoto(photo)}>Crop or cover details</button>
+                  <button type="button" disabled={saving || preparing} onClick={() => setEditingPhoto(photo)}>Crop or cover details</button>
                 </>}
               </div>
             ))}
@@ -358,30 +360,15 @@ function ReportEditor({
             setEditingPhoto(null);
           }} />}
         {draft.category === "Identity card" && <p>Remove or cover names, matric numbers, faces and barcodes before sharing an ID photo.</p>}
-        {photoCount < MAX_REPORT_PHOTOS && (
-          <label className="mobile-upload">
-            <input
-              type="file"
-              aria-label="Add replacement photos"
-              accept={REPORT_PHOTO_ACCEPT}
-              multiple
-              disabled={saving}
-              onChange={(event) => {
-                addPhotos(event.currentTarget.files);
-                event.currentTarget.value = "";
-              }}
-            />
-            <span><ImagePlus size={24} aria-hidden="true" /></span>
-            <b>Add a photo</b>
-            <small>JPG, PNG or WEBP · up to 8 MB each</small>
-          </label>
-        )}
+        {photoCount < MAX_REPORT_PHOTOS && !editingPhoto && <PhotoSources label="Add replacement photos"
+          slots={MAX_REPORT_PHOTOS - photoCount} busy={preparing} disabled={saving} onBusy={setPreparing}
+          onSelect={addPhotos} onError={setPhotoError} />}
         {hasActual && (
           <label className="claim-check image-analysis-consent">
             <input
               type="checkbox"
               checked={consent}
-              disabled={saving}
+              disabled={saving || preparing}
               onChange={(event) => setConsent(event.target.checked)}
             />
             <span>Use actual item photos to look for similar items.</span>
@@ -392,7 +379,7 @@ function ReportEditor({
 
       {error && <p className="workflow-error" role="alert">{error}</p>}
       <div className="create-footer">
-        <button type="submit" className="primary-app-button" disabled={saving || !dirty || Boolean(editingPhoto)}>
+        <button type="submit" className="primary-app-button" disabled={saving || preparing || !dirty || Boolean(editingPhoto)}>
           {saving ? "Saving changes…" : "Save changes"}
           <RefreshCw size={16} aria-hidden="true" />
         </button>

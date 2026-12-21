@@ -27,17 +27,11 @@
 .lost-categories { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .lost-choice { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 12px; min-height: 48px; padding: 10px 14px; display: flex; align-items: center; gap: 10px; justify-content: center; text-align: center; }
 .lost-choice[aria-pressed="true"] { background: var(--lost-tint); color: var(--lost-accent); border: 2px solid var(--lost-accent); font-weight: 650; }
-.lost-choice.lost-camera { display: none; position: relative; cursor: pointer; }
-@media (any-pointer: coarse) { .lost-choice.lost-camera { display: flex; } }
-.lost-camera input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
-.lost-camera:focus-within, .lost-wizard .mobile-upload:focus-within { outline: 2px solid var(--lost-accent); outline-offset: 3px; }
 .lost-wizard label.lost-check { display: flex; align-items: flex-start; flex-direction: row; gap: 10px; line-height: 1.5; padding-block: 6px; }
 .lost-wizard .lost-check input[type="checkbox"] { width: 19px; height: 19px; min-height: 19px; flex: none; margin: 2px 0 0; accent-color: var(--lost-accent); }
-.lost-photo { min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 10px; }
-.lost-photo legend { color: var(--muted); padding: 0 5px; }
-.lost-photo img { max-width: 100%; max-height: 180px; border-radius: 8px; object-fit: contain; }
-.lost-photo label { display: grid; gap: 5px; }
-.lost-photo select { min-height: 44px; width: 100%; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 8px; }
+.lost-photo { min-width: 0; padding: 0; margin: 0; border: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.lost-photo legend { color: var(--muted); padding-bottom: 6px; font-size: .875rem; }
+.lost-photo .lost-choice { padding: 7px; font-size: var(--text-small); }
 .lost-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .lost-actions button, .lost-duplicates button { min-height: 44px; color: var(--lost-accent); background: transparent; text-decoration: underline; text-underline-offset: .15em; border: 0; padding: 4px 2px; }
 .lost-preview-label { font-weight: 600; font-size: .95rem; color: var(--muted); }

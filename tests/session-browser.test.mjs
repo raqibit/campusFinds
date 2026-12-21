@@ -160,6 +160,22 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
     assert.deepEqual(overflow, [], `Community overflows at ${width}px`);
   }
   await page.setViewportSize({ width: 393, height: 852 });
+  const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: "#4683cf" } }).png().toBuffer();
+  await button("Add status").click();
+  const statusPhoto = page.getByAltText("Selected status photo");
+  await page.getByLabel("Add a photo", { exact: true }).setInputFiles({ name: "blue.png", mimeType: "image/png", buffer: png });
+  await statusPhoto.evaluate(img => img.decode());
+  await page.route("**/api/uploads", route => route.fulfill({ status: 413, body: "Payload too large",
+    headers: { "Access-Control-Allow-Origin": new URL(web).origin, "Access-Control-Allow-Credentials": "true" } }), { times: 1 });
+  await button("Post status").click();
+  await page.getByText(/upload was too large/).waitFor();
+  await statusPhoto.evaluate(img => img.decode());
+  const post = status("statuses", "POST");
+  await button("Post status").click();
+  assert.equal(await post, 201);
+  const statusImage = page.locator(".status-card img").first();
+  await statusImage.scrollIntoViewIfNeeded();
+  await statusImage.evaluate(img => img.decode());
   await button("New discussion").click();
   await page.locator("#forum-compose-topic").selectOption("fun-and-interests");
   const title = "Library collection desk";
@@ -188,8 +204,17 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   await button("Open camera").click();
   await button("Take photo").click();
   await button("Use photo").waitFor();
-  const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: "#4683cf" } }).png().toBuffer();
-  await page.getByLabel("Choose from gallery").setInputFiles({ name: "bag.png", mimeType: "image/png", buffer: png });
+  const large = Buffer.concat([png, Buffer.alloc(8 * 1024 * 1024)]);
+  await page.getByLabel("Choose from gallery").setInputFiles({ name: "bag.png", mimeType: "image/png", buffer: large });
+  const galleryPreview = page.getByAltText("Found item photo 2", { exact: true });
+  assert.equal(await galleryPreview.evaluate(async img => { await img.decode(); return img.naturalWidth; }), 32);
+  await button("Make cover").click();
+  await page.getByAltText("Found item photo 1", { exact: true }).evaluate(img => img.decode());
+  await button("Show photo 2").click();
+  await button("Make cover").click();
+  if (process.env.CAMPUSFIND_TEST_SCREENSHOTS) {
+    await page.screenshot({ path: process.env.CAMPUSFIND_TEST_SCREENSHOTS + "/photos.png" });
+  }
   await button("Use photos").click();
   await page.getByLabel("Item name", { exact: true }).fill(item);
   await page.getByRole("combobox", { name: "Category", exact: true }).selectOption("Bag");
@@ -288,4 +313,42 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   assert.equal(requests.length, 3);
   await page.getByRole("heading", { name: "Black wallet", exact: true }).first().waitFor();
   t.diagnostic("Simulated wallet capture through publish on loopback took " + Math.round(performance.now() - start) + " ms");
+
+  // The gallery-only flow must keep reference labels attached to their files after reordering.
+  const restoredAgain = status("auth/me");
+  await page.goto(web, { waitUntil: "domcontentloaded" });
+  assert.equal(await restoredAgain, 200);
+  await button("Post an item").click();
+  await page.getByRole("button", { name: /I lost an item/ }).click();
+  const side = await sharp(png).resize(60, 60).jpeg().toBuffer();
+  await page.getByLabel("Add item photos").setInputFiles([
+    { name: "front.png", mimeType: "image/png", buffer: png },
+    { name: "side.jpg", mimeType: "image/jpeg", buffer: side },
+  ]);
+  await button("A similar item").click();
+  await button("Show photo 2").click();
+  await button("My actual item").click();
+  await button("Make cover").click();
+  await button("Continue").click();
+  await button("Electronics").click();
+  await button("Continue").click();
+  const lostTitle = "Blue laptop charger";
+  await page.getByLabel("Item name", { exact: true }).fill(lostTitle);
+  await page.getByLabel(/Visible details/).fill("Blue charger with a short cable.");
+  await button("Continue").click();
+  await page.getByLabel("Last seen at", { exact: true }).fill("Independence Hall");
+  await page.getByLabel("Last-seen date").fill("2026-01-01");
+  await button("Review lost report").click();
+  const cover = page.getByAltText("Photo 1 of " + lostTitle);
+  assert.equal(await cover.evaluate(async img => { await img.decode(); return img.naturalWidth; }), 60);
+  const lostPost = page.waitForResponse(res => res.request().method() === "POST" && new URL(res.url()).pathname === "/api/reports");
+  await button("Publish lost report").click();
+  const lostResult = await lostPost;
+  assert.equal(lostResult.status(), 201);
+  assert.deepEqual(lostResult.request().postDataJSON().photoKinds, ["actual", "reference"]);
+  await page.getByRole("heading", { name: "Lost report published" }).waitFor();
+  await button("View my report").click();
+  await page.getByRole("heading", { name: lostTitle, exact: true }).first().waitFor();
+  const publicCover = page.locator('.detail-page img[src*="/uploads/public"]').first();
+  assert.equal(await publicCover.evaluate(async img => { await img.decode(); return img.naturalWidth; }), 60);
 });

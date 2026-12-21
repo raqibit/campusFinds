@@ -1,12 +1,17 @@
-import type { ChangeEvent } from "react";
-import { Camera, ImagePlus } from "lucide-react";
-import { REPORT_PHOTO_ACCEPT } from "@/lib/report-photo-validation";
+import { MAX_REPORT_PHOTOS } from "@/lib/report-photo-validation";
+import { PhotoSources, PhotoTray } from "./photo-picker";
 
 export type LostPhoto = { file: File; kind: "actual" | "reference" | "" };
 
 interface MediaProps {
   photos: LostPhoto[];
-  urls: string[];
+  urls: (string | undefined)[];
+  active: number;
+  preparing: boolean;
+  onActive: (index: number) => void;
+  onCover: () => void;
+  onBusy: (busy: boolean) => void;
+  onError: (message: string) => void;
   noPhoto: boolean;
   identityCard: boolean;
   includeIdPhotos: boolean;
@@ -22,45 +27,26 @@ interface MediaProps {
 
 export function LostReportMedia(props: MediaProps) {
   const { photos, urls, identityCard, includeIdPhotos } = props;
-  function selectFiles(event: ChangeEvent<HTMLInputElement>) {
-    props.onSelect(Array.from(event.currentTarget.files || []));
-    event.currentTarget.value = "";
-  }
+  const { active, preparing } = props;
   return (
     <div className="lost-fields">
-      <p>Use a photo of your item or a similar one. You can also describe it without a photo.</p>
-      <label className="mobile-upload">
-        <input type="file" accept={REPORT_PHOTO_ACCEPT} multiple aria-label="Add item photos"
-          onChange={selectFiles} />
-        <span><ImagePlus aria-hidden="true" /></span>
-        <b>{photos.length ? "Add another photo" : "Add a photo"}</b>
-        <small>Up to 3 JPG, PNG or WebP photos · 8 MB each</small>
-      </label>
-      <label className="lost-choice lost-camera">
-        <input type="file" accept={REPORT_PHOTO_ACCEPT} capture="environment" aria-label="Take a photo" onChange={selectFiles} />
-        <Camera size={19} aria-hidden="true" /> Take a photo
-      </label>
-      {!photos.length && <button className="lost-choice" type="button" aria-pressed={props.noPhoto} onClick={props.onNone}>
+      {!photos.length && <p>Choose up to three photos of your item or a similar one.</p>}
+      {photos.length > 0 && <PhotoTray urls={urls} active={active} alt="Selected photo" disabled={preparing}
+        onActive={props.onActive} onCover={props.onCover} onEdit={() => props.onEdit(active)} onRemove={() => props.onRemove(active)}>
+        <fieldset className="lost-photo" disabled={preparing}>
+          <legend>Photo {active + 1} shows</legend>
+          {(["actual", "reference"] as const).map(kind => <button key={kind} type="button" className="lost-choice"
+            aria-pressed={photos[active].kind === kind} onClick={() => props.onKind(active, kind)}>
+            {kind === "actual" ? "My actual item" : "A similar item"}
+          </button>)}
+        </fieldset>
+      </PhotoTray>}
+      {photos.length < MAX_REPORT_PHOTOS && <PhotoSources label="Add item photos" nativeLabel="Take a photo"
+        slots={MAX_REPORT_PHOTOS - photos.length} busy={preparing} onBusy={props.onBusy}
+        onSelect={props.onSelect} onError={props.onError} />}
+      {!photos.length && <button className="lost-choice" type="button" disabled={preparing} aria-pressed={props.noPhoto} onClick={props.onNone}>
         I don’t have a photo
       </button>}
-      {photos.map(({ file, kind }, index) => (
-        <fieldset className="lost-photo" key={index}>
-          <legend>Photo {index + 1}</legend>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={urls[index]} alt={`Selected photo ${index + 1}`} />
-          <label><span>What does this photo show?</span>
-            <select value={kind} onChange={event => props.onKind(index, event.target.value as LostPhoto["kind"])}>
-              <option value="">Choose photo type</option>
-              <option value="actual">My actual item</option>
-              <option value="reference">A similar item (reference image)</option>
-            </select>
-          </label>
-          <div className="lost-actions">
-            <button type="button" onClick={() => props.onEdit(index)}>Crop or cover details</button>
-            <button type="button" aria-label={`Remove ${file.name}`} onClick={() => props.onRemove(index)}>Remove photo</button>
-          </div>
-        </fieldset>
-      ))}
       {photos.length > 0 && <p>Published photos are public. Cover names, numbers, barcodes and faces before sharing.</p>}
       {identityCard && photos.length > 0 && <label className="lost-check">
         <input type="checkbox" checked={includeIdPhotos} onChange={e => props.onIncludeIdPhotos(e.target.checked)} />

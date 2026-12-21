@@ -557,7 +557,13 @@ export async function uploadFile(token: string, file: File, purpose: UploadPurpo
   const image = purpose === "claim-evidence" || purpose === "belonging-proof" ? file : await prepareImageForUpload(file, purpose === "status-media" ? 1200 : 1800);
   form.append("file", image);
   form.append("purpose", purpose);
-  const payload = await request<{ data: ApiUploadedFile }>("/uploads", { method: "POST", body: form }, token);
+  const payload = await request<{ data: ApiUploadedFile }>("/uploads", { method: "POST", body: form }, token).catch(issue => {
+    if (issue instanceof ApiRequestError && issue.code === "UPLOAD_STORAGE_UNAVAILABLE") {
+      throw new ApiRequestError("Upload storage is temporarily unavailable. Keep this page open and try again shortly.",
+        issue.status, issue.code, issue.requestId);
+    }
+    throw issue;
+  });
   if (!payload?.data?.key) throw new Error("The file upload did not return a valid result.");
   return payload.data as ApiUploadedFile;
 }

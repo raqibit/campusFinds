@@ -1,8 +1,9 @@
-import { useState, type ChangeEvent, type ReactNode } from "react";
-import { ArrowRight, Camera, ImagePlus, Scan, Trash2 } from "lucide-react";
-import { appendReportPhotos, MAX_REPORT_PHOTOS, REPORT_PHOTO_ACCEPT } from "@/lib/report-photo-validation";
+import { useState, type ReactNode } from "react";
+import { ArrowRight, Camera } from "lucide-react";
+import { appendReportPhotos, MAX_REPORT_PHOTOS } from "@/lib/report-photo-validation";
 import { FoundCamera } from "./found-camera";
 import { LostReportPhotoEditor } from "./lost-report-photo-editor";
+import { PhotoSources, PhotoTray } from "./photo-picker";
 import styles from "./found-report.module.css";
 
 export type PhotoTool = "camera" | "editor" | null;
@@ -10,7 +11,7 @@ export type PhotoTool = "camera" | "editor" | null;
 interface PhotoProps {
   children?: ReactNode;
   photos: File[];
-  previews: string[];
+  previews: (string | undefined)[];
   tool: PhotoTool;
   onTool: (tool: PhotoTool) => void;
   onPhotos: (photos: File[]) => void;
@@ -21,6 +22,7 @@ export function FoundReportPhotos({ photos, previews, tool, onTool, onPhotos, on
   const [active, setActive] = useState(0);
   const [error, setError] = useState("");
   const [replace, setReplace] = useState(false);
+  const [preparing, setPreparing] = useState(false);
   const photo = photos[active];
   const canAdd = photos.length < MAX_REPORT_PHOTOS;
 
@@ -36,16 +38,16 @@ export function FoundReportPhotos({ photos, previews, tool, onTool, onPhotos, on
     const candidates = retake ? photos.map((file, i) => i === active ? files[0] : file) : [...photos, ...files];
     const result = appendReportPhotos([], candidates);
     if (result.error) return setError(result.error);
-    if (result.photos.length !== candidates.length) return setError("That photo is already in this report.");
-    setError("");
+    const duplicate = result.photos.length !== candidates.length;
+    if (duplicate && (retake || result.photos.length === photos.length)) return setError("That photo is already in this report.");
+    setError(duplicate ? "Skipped a photo already in this report." : "");
     onPhotos(result.photos);
     if (!retake) setActive(photos.length);
   }
 
-  function choose(event: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(event.currentTarget.files || []);
-    event.currentTarget.value = "";
-    select(files);
+  function makeCover() {
+    onPhotos([photo, ...photos.filter((_, i) => i !== active)]);
+    setActive(0);
   }
 
   function remove() {
@@ -59,51 +61,30 @@ export function FoundReportPhotos({ photos, previews, tool, onTool, onPhotos, on
     onApply={edited => select([edited], true)} onRemove={remove} />;
 
   return <section className={styles.photos} aria-label="Found item photos">
-    <p className={styles.hint}>Keep names, ID numbers and faces out of the frame. Photos stay on this device until you publish.</p>
+    <p className={styles.hint}>{photo ? "Cover names, numbers and faces before sharing." :
+      "Keep names, ID numbers and faces out of the frame. Photos stay on this device until you publish."}</p>
     {tool === "camera" ? <FoundCamera onCancel={() => onTool(null)}
       onCapture={file => select([file], replace)}
       onError={message => { onTool(null); setError(message); }} />
-      : photo ? <>
-        <div className={styles.preview}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={previews[active]} alt={"Found item photo " + (active + 1)} />
-          {photos.length > 1 && <span>{active + 1} / {photos.length}</span>}
-        </div>
-        {photos.length > 1 && <div className={styles.thumbnails} role="group" aria-label="Select a photo">
-          {previews.map((url, index) => <button type="button" key={index} aria-pressed={index === active}
-            aria-label={"Show photo " + (index + 1)} onClick={() => setActive(index)}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={url} alt="" />
-          </button>)}
-        </div>}
-        <div className={styles.tools}>
-          <button type="button" onClick={() => openCamera(true)}><Camera size={18} aria-hidden />Retake</button>
-          <button type="button" onClick={() => { setError(""); onTool("editor"); }}><Scan size={18} aria-hidden />Crop or cover details</button>
-          <button type="button" onClick={remove}><Trash2 size={18} aria-hidden />Remove</button>
-        </div>
-      </> : <button type="button" className={styles.open} onClick={() => openCamera(false)}>
+      : photo ? <PhotoTray urls={previews} active={active} alt="Found item photo" onActive={setActive}
+        onCover={makeCover} onRetake={() => openCamera(true)} disabled={preparing}
+        onEdit={() => { setError(""); onTool("editor"); }} onRemove={remove} />
+        : <button type="button" disabled={preparing} className={styles.open} onClick={() => openCamera(false)}>
         <span><Camera aria-hidden size={32} /></span>Open camera
       </button>}
+    {canAdd && <PhotoSources label="Choose from gallery" slots={MAX_REPORT_PHOTOS - photos.length}
+      nativeLabel={tool === "camera" || photo ? undefined : "Use phone camera"}
+      busy={preparing} onBusy={busy => { if (busy) onTool(null); setPreparing(busy); }} onSelect={select} onError={setError}>
+      {photo && tool !== "camera" && <button type="button" disabled={preparing} onClick={() => openCamera(false)}>
+        <Camera size={20} aria-hidden />Add photo
+      </button>}
+    </PhotoSources>}
     {error && <p className="workflow-error" role="alert">{error}</p>}
-    {!tool && photo && children}
-    {tool !== "camera" && photo && <button type="button" className="primary-app-button" onClick={onNext}>
+    {tool !== "camera" && photo && <button type="button" disabled={preparing} className="primary-app-button" onClick={onNext}>
       {photos.length === 1 ? "Use photo" : "Use photos"} <ArrowRight size={18} aria-hidden />
     </button>}
-    {canAdd && <div className={styles.sources}>
-      {photo && tool !== "camera" && <button type="button" onClick={() => openCamera(false)}>
-        <Camera size={18} aria-hidden />Add photo
-      </button>}
-      <label>
-        <ImagePlus size={18} aria-hidden />Choose from gallery
-        <input type="file" aria-label="Choose from gallery" accept={REPORT_PHOTO_ACCEPT} multiple
-          onClick={() => onTool(null)} onChange={choose} />
-      </label>
-      {tool !== "camera" && <label className={styles.native}>
-        <Camera size={18} aria-hidden />Use phone camera
-        <input type="file" aria-label="Use phone camera" accept="image/*" capture="environment" onChange={choose} />
-      </label>}
-    </div>}
-    {canAdd && <small>Up to {MAX_REPORT_PHOTOS} photos · JPG, PNG or WebP · 8 MB each</small>}
-    {!photo && <button type="button" className={styles.skip} onClick={onNext}>Continue without a photo</button>}
+    {!tool && photo && !preparing && children}
+    {!photo && <small>Choose up to three photos. Large photos are resized on this device.</small>}
+    {!photo && <button type="button" disabled={preparing} className={styles.skip} onClick={onNext}>Continue without a photo</button>}
   </section>;
 }

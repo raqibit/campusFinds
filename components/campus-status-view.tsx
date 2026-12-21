@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, Flag, ImagePlus, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Flag, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { CampusMemberFilter } from "@/components/campus-people-view";
 import { Pagination } from "@/components/campusfind-ui";
 import { usePhotoPreviews } from "@/components/use-photo-previews";
@@ -8,7 +8,7 @@ import {
   reactToCampusStatus, releaseUpload, statusPhotoUrl, uploadFile,
   type ApiCampusStatus, type ApiStatusDetail, type StatusMember,
 } from "@/lib/api";
-import { appendReportPhotos, REPORT_PHOTO_ACCEPT } from "@/lib/report-photo-validation";
+import { PhotoSources } from "./photo-picker";
 import { statusReactions, statusTextLimit, statusTones, type StatusReaction, type StatusTone } from "@/server/src/config/campus-status";
 import type { CampusMemberScope } from "@/server/src/config/profile-options";
 
@@ -46,7 +46,9 @@ function StatusComposer({ token, onClose, onPublished }: { token: string; onClos
   const [tone, setTone] = useState<StatusTone>("sage");
   const [photo, setPhoto] = useState<File>();
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [posting, setPosting] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const busy = posting || preparing;
   const [pendingLabel, setPendingLabel] = useState("Post status");
   const [submissionId] = useState(() => crypto.randomUUID());
   const upload = useRef<string | null>(null);
@@ -58,18 +60,6 @@ function StatusComposer({ token, onClose, onPublished }: { token: string; onClos
     upload.current = null;
   }
 
-  function selectPhoto(file?: File) {
-    if (!file) return;
-    const selection = appendReportPhotos([], [file]);
-    if (selection.error) {
-      setError(selection.error);
-      return;
-    }
-    releasePhoto();
-    setPhoto(file);
-    setError("");
-  }
-
   function closeComposer() {
     releasePhoto();
     onClose();
@@ -78,7 +68,7 @@ function StatusComposer({ token, onClose, onPublished }: { token: string; onClos
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || (!body.trim() && !photo)) return;
-    setBusy(true);
+    setPosting(true);
     setError("");
     try {
       if (photo && !upload.current) {
@@ -92,7 +82,7 @@ function StatusComposer({ token, onClose, onPublished }: { token: string; onClos
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : "Your status could not be posted.");
     } finally {
-      setBusy(false);
+      setPosting(false);
       setPendingLabel("Post status");
     }
   }
@@ -107,18 +97,13 @@ function StatusComposer({ token, onClose, onPublished }: { token: string; onClos
       <textarea id="status-body" data-tone={tone} maxLength={statusTextLimit} rows={4} value={body}
         placeholder="Share a campus moment or invite people to study…" disabled={busy} onChange={event => setBody(event.target.value)} />
       <small className="status-counter">{body.length} / {statusTextLimit}</small>
-      {preview ? <div className="status-photo-preview">
+      {photo ? <div className="status-photo-preview">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={preview} alt="Selected status photo" />
-        <button type="button" className="secondary-app-button" disabled={busy} onClick={() => { releasePhoto(); setPhoto(undefined); }}>Remove photo</button>
-      </div> : <label className="status-attach">
-        <input className="sr-only" type="file" accept={REPORT_PHOTO_ACCEPT} disabled={busy} onChange={event => {
-          selectPhoto(event.currentTarget.files?.[0]);
-          event.currentTarget.value = "";
-        }} />
-        <ImagePlus size={20} aria-hidden="true" /> Add a photo
-      </label>}
-      {!preview && <div className="status-tones" role="group" aria-label="Status background">
+        <button type="button" className="secondary-app-button" disabled={busy} onClick={() => { releasePhoto(); setPhoto(undefined); setError(""); }}>Remove photo</button>
+      </div> : <PhotoSources label="Add a photo" nativeLabel="Take a photo" slots={1} status busy={preparing} disabled={posting}
+        onBusy={setPreparing} onSelect={files => setPhoto(files[0])} onError={setError} />}
+      {!photo && <div className="status-tones" role="group" aria-label="Status background">
         {statusTones.map(value => <button type="button" key={value} data-tone={value} aria-pressed={tone === value} disabled={busy}
           onClick={() => setTone(value)}>{tones[value]}</button>)}
       </div>}

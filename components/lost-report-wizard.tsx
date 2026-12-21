@@ -75,6 +75,8 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
   const latestDraft = useRef(initial.draft);
   const [restored, setRestored] = useState(initial.restored);
   const [photos, setPhotos] = useState<LostPhoto[]>([]);
+  const [activePhoto, setActivePhoto] = useState(0);
+  const [preparing, setPreparing] = useState(false);
   const [editPhoto, setEditPhoto] = useState<number | null>(null);
   const [includeIdPhotos, setIncludeIdPhotos] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -126,6 +128,9 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
   }
 
   function advance() {
+    if (preparing) return;
+    const missing = photos.findIndex(photo => !photo.kind);
+    if (step === 1 && missing >= 0 && sharingPhotos) setActivePhoto(missing);
     const message = stepError(step, draft, photos, includeIdPhotos);
     if (message) { setError(message); return; }
     go(editing ? 5 : step + 1);
@@ -136,6 +141,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
     retrySubmission.current = false;
     clearReportDraft(accountId, "lost", draft.submissionId);
     setRestored(false);
+    setActivePhoto(0);
     setPhotos([]);
     setConsent(false);
     setIncludeIdPhotos(false);
@@ -147,6 +153,8 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
     if (!selected.length) return;
     const result = appendReportPhotos(files, selected);
     if (result.error) { setError(result.error); return; }
+    if (result.photos.length === photos.length) { setError("That photo is already in this report."); return; }
+    setActivePhoto(photos.length);
     setPhotos(result.photos.map(file => photos.find(photo => photo.file === file) || { file, kind: "" }));
     setIncludeIdPhotos(false);
     change({ photoChoice: "photos" });
@@ -154,6 +162,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
 
   function removePhoto(index: number) {
     const remaining = photos.filter((_, position) => index !== position);
+    setActivePhoto(Math.max(0, index - 1));
     setPhotos(remaining);
     if (!remaining.length) { setConsent(false); setIncludeIdPhotos(false); }
     change({ photoChoice: remaining.length ? "photos" : "" });
@@ -205,7 +214,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
   };
 
   return <main className="mobile-page create-page lost-wizard">
-    <CompactHeader title="Lost report" onBack={back} backDisabled={busy} />
+    <CompactHeader title="Lost report" onBack={back} backDisabled={busy || preparing} />
     <aside className="lost-stage-indicator" aria-label="Report progress">
       <span className="lost-count">Step {step} of 5 · {stages[step - 1]}</span>
       <div className="lost-progress-bars" aria-hidden="true">{stages.map((stage, index) => <i key={stage} data-complete={index < step} />)}</div>
@@ -216,7 +225,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
     </aside>
     {restored && <div className="draft-note"><p><strong>Draft restored.</strong> Your public report details have been recovered.
       {initial.draft.photoChoice === "photos" && " Reselect your photos to include them."}</p>
-      <button type="button" disabled={busy} onClick={startFresh}>Start fresh</button></div>}
+      <button type="button" disabled={busy || preparing} onClick={startFresh}>Start fresh</button></div>}
     {storageError && <p className="workflow-note" role="status">Your browser could not save this draft. Keep this tab open.</p>}
     <DraftConnectionNote waiting={waiting} saved={!storageError && !!draft.photoChoice}
       volatile={storageError || !!photos.length || draft.latitude !== undefined} />
@@ -232,6 +241,11 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
           <h2 ref={heading} tabIndex={-1}>{headings[step - 1]}</h2>
           {step === 1 && <LostReportMedia photos={photos} urls={urls} noPhoto={draft.photoChoice === "none"}
             identityCard={draft.category === "Identity card"} includeIdPhotos={includeIdPhotos} consent={consent}
+            active={activePhoto} onActive={setActivePhoto} preparing={preparing} onBusy={setPreparing} onError={setError}
+            onCover={() => {
+              setPhotos([photos[activePhoto], ...photos.filter((_, index) => index !== activePhoto)]);
+              setActivePhoto(0);
+            }}
             onSelect={selectPhotos} onNone={() => change({ photoChoice: "none" })}
             onKind={(index, kind) => { setPhotos(photos.map((photo, i) => index === i ? { ...photo, kind } : photo)); setError(""); }}
             onEdit={setEditPhoto} onRemove={removePhoto} onIncludeIdPhotos={v => { setIncludeIdPhotos(v); setError(""); }} onConsent={setConsent} />}
@@ -307,7 +321,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
           </p>}
         </section>
         <div className="create-footer">
-          {step < 5 ? <button key="continue" type="submit" className="primary-app-button">
+          {step < 5 ? <button key="continue" disabled={preparing} type="submit" className="primary-app-button">
             {editing ? "Save and return to review" : step === 4 ? "Review lost report" : "Continue"} <ArrowRight size={18} /></button>
             : <button key="publish" type="button" className="primary-app-button" disabled={busy || waiting}
               onClick={() => void publish(duplicates.length > 0 || checkFailed)}>
