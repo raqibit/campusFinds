@@ -56,10 +56,9 @@ reward and engagement features, maintainability, CI, and project evidence.
 
 ## Constraints and blockers
 
-1. **Identity migration:** exact `ui.edu.ng` and `dlc.ui.edu.ng` eligibility is
-   now enforced. Any legacy student account on `stu.ui.edu.ng` needs a support
-   migration before sign-in; production rollout requires a communication and
-   data-migration plan.
+1. Regular students can sign in with `stu.ui.edu.ng` or `ui.edu.ng`. The exact
+   `dlc.ui.edu.ng` domain retains its matric-prefix rule. Existing student
+   accounts do not require a migration.
 2. **Email delivery:** Production verification and password recovery require SMTP credentials.
 3. **Git workflow:** this workspace has no `.git` directory or GitHub remote, so
    branches, issues, pull requests and CI cannot be created from it yet.

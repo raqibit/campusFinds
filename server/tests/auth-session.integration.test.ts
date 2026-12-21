@@ -32,7 +32,7 @@ test("email verification and cookie sessions remain consistent across retries", 
   t.after(() => new Promise(resolve => listener.close(resolve)));
   const url = `http://127.0.0.1:${address.port}/api/auth`;
   const origin = env.CLIENT_ORIGIN.split(",")[0]!;
-  const credentials = { email: "session-fixture@ui.edu.ng", password: "Fixture password only" };
+  const credentials = { email: "session.fixture@stu.ui.edu.ng", password: "Fixture password only" };
   const registration = { ...credentials, fullName: "Session Fixture", matricNumber: "219888" };
 
   function read(path: string, cookie: string) {
@@ -52,12 +52,12 @@ test("email verification and cookie sessions remain consistent across retries", 
   }
 
   let transportOptions: Record<string, unknown> | undefined;
-  const messages: { text: string; html: string }[] = [];
+  const messages: { to: string; text: string; html: string }[] = [];
   let deliveryFails = false;
   t.mock.method(nodemailer, "createTransport", (options: Record<string, unknown>) => {
     transportOptions = options;
     return {
-      sendMail: async (message: { text: string; html: string }) => {
+      sendMail: async (message: { to: string; text: string; html: string }) => {
         if (deliveryFails) throw Object.assign(new Error("Private relay response"), { code: "EAUTH" });
         messages.push(message);
       },
@@ -90,9 +90,17 @@ test("email verification and cookie sessions remain consistent across retries", 
   assert.equal(messages.length, 0);
   const invalid = await write("/register", { ...registration, email: "fixture@example.invalid" });
   assert.equal(invalid.status, 403);
-  const beginning = await Promise.all([write("/register", registration), write("/register", registration)]);
+  const missingMatric = await write("/register", { ...credentials, fullName: registration.fullName });
+  assert.equal(missingMatric.status, 422);
+  assert.equal((await missingMatric.json()).error.code, "MATRIC_NUMBER_REQUIRED");
+  assert.equal(messages.length, 0);
+  const beginning = await Promise.all([
+    write("/register", { ...registration, email: "  " + credentials.email.toUpperCase() + "  " }),
+    write("/register", registration),
+  ]);
   assert.deepEqual(beginning.map(response => response.status), [201, 201]);
   assert.equal(messages.length, 1);
+  assert.equal(messages[0]!.to, credentials.email);
   assert.equal(transportOptions?.requireTLS, true);
   assert.equal(transportOptions?.port, 2525);
   assert.match(messages[0]!.html, /<html lang="en"/);
@@ -110,6 +118,13 @@ test("email verification and cookie sessions remain consistent across retries", 
   });
   assert.equal(crossSite.status, 403);
   const account = (await verified.json()).data.user;
+  assert.equal(account.email, credentials.email);
+  assert.equal(account.studentType, "regular");
+  assert.equal(account.membership, "student");
+  assert.equal(account.role, "student");
+  assert.equal(account.matricNumber, registration.matricNumber);
+  assert.equal(account.matricVerified, false);
+  assert.equal(account.staffWorkspace, undefined);
   const deviceSession = await UserSession.findOne({ user: account.id }).orFail();
   await PushDevice.create({
     user: account.id, session: deviceSession._id, endpoint: "https://updates.push.services.mozilla.com/fixture",

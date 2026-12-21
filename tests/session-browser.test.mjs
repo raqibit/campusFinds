@@ -10,6 +10,53 @@ import { configureTestDatabase, connectTestDatabase } from "../server/tests/supp
 import { startWebServer } from "./support/web-server.mjs";
 
 const direct = process.env.CAMPUSFIND_TEST_DIRECT === "true";
+
+async function registerRegularStudent(t, browser, web) {
+  const { env } = await import("../server/src/config/env.ts");
+  const { default: nodemailer } = await import("nodemailer");
+  const original = { SMTP_HOST: env.SMTP_HOST, EMAIL_FROM: env.EMAIL_FROM };
+  t.after(() => Object.assign(env, original));
+  const address = "name.surname@stu.ui.edu.ng";
+  let code;
+  t.mock.method(nodemailer, "createTransport", () => ({
+    async sendMail(message) {
+      assert.equal(message.to, address);
+      code = message.text.match(/\b\d{6}\b/)?.[0];
+    },
+    close() {},
+  }));
+  Object.assign(env, { SMTP_HOST: "smtp.fixture.invalid", EMAIL_FROM: "mail@fixture.invalid" });
+  const page = await browser.newPage({ viewport: { width: 360, height: 740 }, reducedMotion: "reduce" });
+  t.after(() => page.close());
+  const button = name => page.getByRole("button", { name, exact: true });
+  await page.addInitScript(() => localStorage.setItem("campusfind_mobile_onboarding_v1", "seen"));
+  await page.goto(web, { waitUntil: "domcontentloaded" });
+  await button("Community").click();
+  await button("Sign in to join").click();
+  await button("Sign up for a campus account").click();
+  await page.getByLabel("Full name").fill("Regular Student");
+  const email = page.getByLabel("School email", { exact: true });
+  const matric = page.getByLabel("Matric or staff number");
+  assert.equal(await email.getAttribute("placeholder"), "name@stu.ui.edu.ng");
+  await email.fill("E123456.surname@dlc.ui.edu.ng");
+  await matric.waitFor({ state: "detached" });
+  await email.fill(address.toUpperCase());
+  assert.equal(await matric.evaluate(input => input.required), true);
+  await matric.fill("219888");
+  await page.getByLabel("Password", { exact: true }).fill("Registration test only");
+  await button("Create account").click();
+  await page.getByText(address, { exact: true }).waitFor();
+  assert.ok(code, "The mocked email transport received a verification code");
+  await page.getByLabel("Verification code").fill(code);
+  const session = page.waitForResponse(res => new URL(res.url()).pathname === "/api/auth/me" && res.status() === 200);
+  await button("Verify email").click();
+  const { user } = (await (await session).json()).data;
+  assert.equal(user.email, address);
+  assert.equal(user.studentType, "regular");
+  assert.equal(user.matricNumber, "219888");
+  await button("New discussion").waitFor();
+}
+
 test(`Community and report uploads using ${direct ? "direct localhost" : "the Next proxy"}, refresh and logout`, { timeout: 300_000 }, async t => {
   const dbName = configureTestDatabase();
   const storage = await startTestStorage();
@@ -59,6 +106,8 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   await page.addInitScript(() => localStorage.setItem("campusfind_mobile_onboarding_v1", "seen"));
   await page.goto(web, { waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { name: "No matching campus reports" }).waitFor({ timeout: 60_000 });
+  await t.test("a regular UI student can register and verify a stu.ui.edu.ng address", subtest =>
+    registerRegularStudent(subtest, browser, web));
   await button("Community").click({ timeout: 45000 });
   await button("Sign in to join").click();
   await button("Log in with school email").click();
