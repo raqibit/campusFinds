@@ -2,7 +2,7 @@
 
 Set local values in a git-ignored `.env` or `.env.local` using [.env.example](../.env.example) as the template. Shell variables take precedence over files. Development file precedence is listed below. Next.js uses its native per-environment precedence. Express test and production processes take their values from the environment. Preview and CI must use isolated services or controlled fixtures.
 
-Use the Vercel environment scope for each frontend deployment. Every `NEXT_PUBLIC_*` setting and the three campus labels are visible in the built site. Use Render's environment settings for API configuration and credentials. Save changes and redeploy or restart the owning service. Production settings below are based on the owner's configuration. Provider dashboards still need verification.
+Use the Vercel environment scope for each frontend deployment. Every `NEXT_PUBLIC_*` setting and the three campus labels are visible in the built site. Use Render's environment settings for API configuration and credentials. Save changes and redeploy or restart the owning service. After a change, check `/ready` through Vercel and directly on Render. Use the [provider checks](OPERATIONS.md#provider-checks) for storage and mail.
 
 ## Vercel and shared labels
 
@@ -27,7 +27,7 @@ Use the Vercel environment scope for each frontend deployment. Every `NEXT_PUBLI
 | --- | --- | --- | --- | --- |
 | `NODE_ENV` | Server mode | `development`; integration uses `test` | `production` | Configured. |
 | `PORT` | Express listener | `5000` | Use Render's injected port. | Provider-managed. |
-| `API_PUBLIC_URL` | Public origin used by links and media redirects | `http://localhost:5000` | HTTPS API origin. Render fallback below applies if empty. | Preserve the existing dynamic setting. |
+| `API_PUBLIC_URL` | Public origin used by links and media redirects | `http://localhost:5000` | HTTPS API origin. Render fallback below applies if empty. | Leave unset on Render to use the service URL. |
 | `RENDER_EXTERNAL_URL` | Provider-supplied public service origin | Omit | Render supplies it. The parser accepts it when `API_PUBLIC_URL` is absent. | Provider-managed. |
 | `CLIENT_ORIGIN` | Exact comma-separated origins for CORS and cookie mutations | `http://localhost:3000,http://127.0.0.1:3000` | `https://ui-campusfinds.vercel.app` | Configured. Restart if a trusted origin changes. |
 | `AUTH_COOKIE_SAME_SITE` | Session cookie policy | `lax` | `lax` for the same-origin frontend | Restart after a change. |
@@ -51,8 +51,8 @@ Use the Vercel environment scope for each frontend deployment. Every `NEXT_PUBLI
 | --- | --- | --- | --- | --- |
 | `UPLOAD_STORAGE` | Private media backend, fixed to Supabase S3 | Private Supabase storage via S3 | `s3` | Configured. |
 | `S3_BUCKET` | Private bucket name | Separate private bucket ending in `-dev` | `campusfind-media` | Configured. |
-| `S3_REGION` | S3 signing region | Supabase project region | `us-west-2` with the existing Supabase endpoint. | Configured. |
-| `S3_ENDPOINT` | S3-compatible API endpoint | Development Supabase S3 endpoint | Copy the HTTPS S3 endpoint ending in `/storage/v1/s3` from Supabase. Omit the bucket name and query. | Verify the endpoint and both S3 credentials in Render. Restart on change. |
+| `S3_REGION` | S3 signing region | Supabase project region | `eu-central-1` (Frankfurt). | Configured. |
+| `S3_ENDPOINT` | S3-compatible API endpoint | Development Supabase S3 endpoint | Use `https://<project-ref>.storage.supabase.co/storage/v1/s3` from the production project's S3 settings. Keep the bucket name separate. | Verify the endpoint and both S3 credentials in Render. Restart on change. |
 | `S3_PUBLIC_ENDPOINT` | Optional externally reachable endpoint used when signing links | Same URL as storage, or omit | Omit when the S3 endpoint already works for signed links. | Optional. Restart on change. |
 | `S3_ACCESS_KEY_ID` | Server-only S3 credential for custom endpoints | Development Supabase S3 key ID | Existing Supabase key ID. | Preserve. Restart after rotation. |
 | `S3_SECRET_ACCESS_KEY` | Server-only S3 secret | Development Supabase S3 secret | Existing Supabase secret. | Preserve. Restart after rotation. |
