@@ -1,4 +1,5 @@
-import { campusShortName, campusEmailDomain, campusName } from "@/lib/campus";
+import { campusEmailDomain, campusName, isIbadanCampus } from "@/lib/campus";
+import { dlcStudentDomain, regularStudentDomains, studentEmailGuidance } from "@/server/src/config/student-domains";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Apple, ArrowLeft, ArrowRight, BadgeCheck, Mail, ShieldCheck, X } from "lucide-react";
 import { apiConfigured, ApiRequestError, appleSignInEnabled, login, register, request, type ApiEmailRequestResult, type ApiSession } from "@/lib/api";
@@ -240,7 +241,8 @@ export function AuthSheet({ connection, reason, onClose, onAuthenticated, onAppl
 
   const resendSeconds = Math.max(0, Math.ceil((resendAvailableAt - now) / 1_000));
   const inboxLink = localInbox && <a className="auth-inbox-link" href="http://127.0.0.1:8025/" target="_blank" rel="noreferrer">Open local inbox <ArrowRight size={16} aria-hidden="true" /></a>;
-  const isDlcSignup = campusShortName === "UI" && mode === "signup" && signupEmail.trim().toLowerCase().endsWith("@dlc.ui.edu.ng");
+  const emailPlaceholder = "name@" + (isIbadanCampus ? regularStudentDomains[0] : campusEmailDomain);
+  const isDlcSignup = isIbadanCampus && mode === "signup" && signupEmail.trim().toLowerCase().endsWith("@" + dlcStudentDomain);
   const title = mode === "options"
     ? "Your campus account"
     : mode === "signin"
@@ -260,7 +262,7 @@ export function AuthSheet({ connection, reason, onClose, onAuthenticated, onAppl
       {mode === "signup" && (
         <div className="campus-email-callout">
           <ShieldCheck size={18} aria-hidden="true" />
-          <p>Use your school email. Staff can use an address registered by a campus administrator.</p>
+          <p>{isIbadanCampus ? studentEmailGuidance : "Use your school email."} Staff should use their approved address.</p>
         </div>
       )}
       {mode === "options" && <>
@@ -285,7 +287,7 @@ export function AuthSheet({ connection, reason, onClose, onAuthenticated, onAppl
         <button type="button" className="back-to-options" disabled={loading} onClick={() => { setPendingEmailRegistration(null); setMode("signup"); setError(""); setNotice(""); }}>Use a different email</button>
       </form>}
       {mode === "reset" && <form className="auth-form" onSubmit={(event) => void reset(event)}>
-        {!resetCodeSent ? <><p className="auth-reason">Use your verified school email to set or reset your CampusFind password.</p><label><span>School email</span><input name="email" type="email" autoComplete="email" required placeholder={`you@${campusEmailDomain}`} /></label></> : <>
+        {!resetCodeSent ? <><p className="auth-reason">Use your verified school email to set or reset your CampusFind password.</p><label><span>School email</span><input name="email" type="email" autoComplete="email" required placeholder={emailPlaceholder} /></label></> : <>
           <p className="auth-reason">If you have an account, enter the code for {verificationEmail} and choose a new password.</p>
           {inboxLink}
           <input type="hidden" name="email" value={verificationEmail} />
@@ -299,8 +301,14 @@ export function AuthSheet({ connection, reason, onClose, onAuthenticated, onAppl
       </form>}
       {(mode === "signin" || mode === "signup") && <>
         <form className="auth-form" onSubmit={(event) => void submit(event)}>
-          {mode === "signup" && <><label><span>Full name</span><input name="fullName" autoComplete="name" minLength={3} maxLength={80} required placeholder="Your full name" /></label><label><span>Matric or staff number</span><input name="matricNumber" autoCapitalize="characters" minLength={isDlcSignup ? undefined : 4} maxLength={30} required={!isDlcSignup} placeholder={isDlcSignup ? "Derived from your DLC email" : "Your campus identifier"} /><small>{isDlcSignup ? "Your DLC email will verify and lock this automatically." : "Use the student or staff number issued by your institution."}</small></label></>}
-          <label><span>School email</span><input name="email" type="email" autoComplete="email" required placeholder={`you@${campusEmailDomain}`} value={mode === "signup" ? signupEmail : undefined} onChange={(event) => { if (mode === "signup") setSignupEmail(event.target.value); }} /></label>
+          {mode === "signup" && <label><span>Full name</span><input name="fullName" autoComplete="name" minLength={3} maxLength={80} required placeholder="Your full name" /></label>}
+          <label><span>School email</span><input name="email" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false}
+            required placeholder={emailPlaceholder} value={mode === "signup" ? signupEmail : undefined}
+            onChange={(event) => { if (mode === "signup") setSignupEmail(event.target.value); }} /></label>
+          {mode === "signup" && (isDlcSignup
+            ? <p className="auth-reason">Your matric number comes from your verified DLC email.</p>
+            : <label><span>Matric or staff number</span><input name="matricNumber" autoCapitalize="characters"
+                minLength={4} maxLength={30} required placeholder="Your matric or staff number" /></label>)}
           <label><span>Password</span><input name="password" type={showPassword ? "text" : "password"} autoComplete={mode === "signin" ? "current-password" : "new-password"} minLength={mode === "signup" ? 8 : 1} maxLength={128} required placeholder={mode === "signup" ? "At least 8 characters" : "Your password"} /></label>
           <div className="auth-password-tools">
             <button type="button" aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>{showPassword ? "Hide password" : "Show password"}</button>

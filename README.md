@@ -36,7 +36,7 @@ For a release, see [deployment](docs/DEPLOYMENT.md), the [environment reference]
 - Verify campus email addresses, rotate short-lived session-backed access tokens, and offer Apple sign-in for verified campus accounts when configured.
 - Store up to three report photos and claim evidence in private S3-compatible object storage. Images are normalized to remove camera metadata, abandoned uploads can be released, published report media is delivered through a short-lived signed redirect, and reviewer evidence is delivered as short-lived download links.
 - Keep registration student-only. Security and administrator roles are granted by a trusted operator; claim review is available to security staff and administrators, while audits and forum moderation remain administrator-only.
-- The default Ibadan workspace accepts exact `ui.edu.ng` and `dlc.ui.edu.ng` student domains. DLC matric numbers come from the verified email. Other deployments set their institution and email domain at build and API startup. Approved staff email addresses grant ordinary member access.
+- Regular UI students can register with `@stu.ui.edu.ng` or `@ui.edu.ng` and enter their matric number. DLC students use `@dlc.ui.edu.ng` and their matric number comes from the verified email. Only these exact domains are accepted. Staff access still requires separate approval.
 - [Recovery pilot plan](docs/PLAN.md) covers report drafts and safe retries, map filters, private claim checks, moderation, case chat, matching evaluation and the per-campus deployment model. [API reference](docs/API.md) lists the endpoints and access rules.
 - The [supervised pilot guide](docs/PILOT.md) includes participant prompts, the facilitator scorecard and commands for measuring confirmed returns.
 

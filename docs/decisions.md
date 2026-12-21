@@ -15,11 +15,11 @@ rewritten.
 
 ### Identity policy
 
-The confirmed policy accepts exact `ui.edu.ng` and `dlc.ui.edu.ng` domains. DLC
-accounts derive and lock their matric number from the email prefix. Regular
-accounts provide a matric number which is marked for private administrative
-review. Legacy `stu.ui.edu.ng` student accounts are no longer eligible after the
-migration and must be handled through the University support process.
+Regular students use `stu.ui.edu.ng` or `ui.edu.ng` and provide a matric number
+for private administrative review. DLC accounts use `dlc.ui.edu.ng` and derive
+their locked matric number from the email prefix. Matching is exact. All three
+domains require email verification. Existing accounts retain their addresses
+and identifiers, so no account migration is needed.
 
 ## ADR-002 — Keep private API-managed object storage for the current core flow
 

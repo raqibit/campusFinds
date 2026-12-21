@@ -19,7 +19,7 @@ Use the Vercel environment scope for each frontend deployment. Every `NEXT_PUBLI
 | `VERCEL_ENV`, `VERCEL_PROJECT_PRODUCTION_URL` | Provider-supplied mode and canonical fallback hostname | Omit | Vercel supplies these where exposed. Keep the explicit site URL. | Provider-managed. |
 | `CAMPUS_NAME` | Shared public campus name | `University of Ibadan` | Same value on Vercel and Render. | Configured. Redeploy both if changed. |
 | `CAMPUS_SHORT_NAME` | Shared public campus code and database binding | `UI` | Keep the existing `UI` binding. | Configured. |
-| `CAMPUS_EMAIL_DOMAIN` | Shared public institution domain | `ui.edu.ng` | Keep `ui.edu.ng`. DLC remains part of the UI account rules. | Configured. |
+| `CAMPUS_EMAIL_DOMAIN` | Shared public institution domain | `ui.edu.ng` | Keep `ui.edu.ng`. The UI rules also accept `stu.ui.edu.ng` for regular students and `dlc.ui.edu.ng` for DLC students. | Configured. |
 
 ## Render core configuration
 
