@@ -64,7 +64,30 @@ The authenticator uses the standard six-digit, 30-second [TOTP profile](https://
 
 **Rollback.** Revoke pilot grants before ending a pilot. Turning the flag off and restarting the API removes the managed routes and ignores managed session privileges. Leave the new collection, key backup and audit records intact. Existing permanent roles still apply. Disabling alone does not revoke saved appointments. Before re-enabling after an incident, inspect grants, invalidate affected sessions and obtain approval. No collection drop or reverse migration is needed.
 
+## Provider checks
+
+For a deployment check set `CHECK_PROVIDERS_UNTIL` to a UTC ISO timestamp a few minutes ahead on the API. Each startup before that time logs two `provider_check` results after readiness. SMTP verifies relay authentication only. Storage uploads a unique one-pixel PNG under `diagnostics/`, checks metadata, signed read and anonymous denial, then deletes it. Inspect that prefix if cleanup fails. Verify inbox delivery separately with a consenting UI user.
+
 ## Roles, backup and recovery
+
+Before database changes, pause writes and background jobs. Back up the private bucket alongside Atlas and retain a manifest with object keys and counts. Run MongoDB Database Tools on an encrypted volume. Use restricted configuration files outside the repository containing the source read-only URI and an isolated restore URI. Confirm the database name and use an empty restore destination.
+
+```sh
+umask 077
+archive="campusfind-$(date -u +%Y%m%dT%H%M%SZ).gz"
+mongodump --config="$SOURCE_CONFIG" --db=campusFinds --gzip --archive="$archive" &&
+sha256sum "$archive" > "$archive.sha256"
+```
+
+Resume service once the backup and manifest are complete. Store both with restricted access. For a restore drill use a separate cluster without outbound mail or workers.
+
+```sh
+sha256sum -c "$archive.sha256" &&
+mongorestore --config="$RESTORE_CONFIG" --gzip --archive="$archive" --stopOnError \
+  --nsInclude='campusFinds.*' --nsFrom='campusFinds.*' --nsTo='campusfind_restore_dev.*'
+```
+
+Restore media to an isolated private bucket. Compare collection counts, indexes and object keys. Point only the drill environment at these copies and run `npm run db:check`. Verify the UI workspace, migrations and private image reads before considering a cutover. Keep the original deployment intact for rollback. Never start the app against an unverified restore.
 
 Outside the pilot, keep the existing controlled provisioning process for permanent roles. An authorised operator must verify the person's campus, record the change and confirm the intended permissions. Keep ordinary approved staff in the standard member role. Avoid shared passwords and use the campus binding for every operator query.
 

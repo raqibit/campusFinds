@@ -52,6 +52,12 @@ export function createApp({ started = () => true, workspaceReady }: {
 
   app.disable("x-powered-by");
   app.set("trust proxy", env.TRUST_PROXY_HOPS);
+  // Express derives req.ip from the socket and trusted X-Forwarded-For hops.
+  // Never let a second, client-supplied RFC 7239 chain influence any limiter.
+  app.use((request, _response, next) => {
+    delete request.headers.forwarded;
+    next();
+  });
   app.use(helmet({
     crossOriginResourcePolicy: { policy: "cross-origin" },
     contentSecurityPolicy: { directives: { frameSrc: ["'self'", "https://www.openstreetmap.org"] } },

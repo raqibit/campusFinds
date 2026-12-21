@@ -56,6 +56,7 @@ export function createBackendReadiness(options: {
     clearTimeout(restoredTimer);
     active?.controller.abort();
     active = undefined;
+    nextResume = 0;
     set("offline", false);
   }
 
@@ -104,7 +105,9 @@ export function createBackendReadiness(options: {
       return Promise.resolve(snapshot);
     }
     if (active) return active.result;
-    if (!force && snapshot.phase !== "checking") return Promise.resolve(snapshot);
+    // A fresh request after the cooldown can wake the API even without a focus event.
+    const retryDue = (snapshot.phase === "database" || snapshot.phase === "unavailable") && Date.now() >= nextResume;
+    if (!force && !retryDue && snapshot.phase !== "checking") return Promise.resolve(snapshot);
     clearTimeout(restoredTimer);
     const recovering = snapshot.phase !== "checking";
     const revalidate = recovering && snapshot.waiting;

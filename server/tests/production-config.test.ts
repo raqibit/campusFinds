@@ -42,8 +42,24 @@ test("production rejects loopback and non-TLS MongoDB URIs", () => {
   }));
 });
 
+const developmentConfig = {
+  ...productionConfig, NODE_ENV: "development",
+  MONGODB_URI: "mongodb+srv://fixture.mongodb.net/campusfind_dev", S3_BUCKET: "campusfind-media-dev",
+};
+
+test("development refuses the production database or bucket independently", () => {
+  assert.throws(() => parseEnv({ ...developmentConfig, MONGODB_URI: productionConfig.MONGODB_URI }), /MONGODB_URI/);
+  assert.throws(() => parseEnv({ ...developmentConfig, S3_BUCKET: productionConfig.S3_BUCKET }), /S3_BUCKET/);
+});
+
+test("only Render defaults to one trusted ingress and respects explicit configuration", () => {
+  assert.equal(parseEnv(productionConfig).TRUST_PROXY_HOPS, 0);
+  assert.equal(parseEnv({ ...productionConfig, RENDER: "true" }).TRUST_PROXY_HOPS, 1);
+  assert.equal(parseEnv({ ...productionConfig, RENDER: "true", TRUST_PROXY_HOPS: "0" }).TRUST_PROXY_HOPS, 0);
+});
+
 test("production rejects incomplete mail credentials and cleartext custom object-storage endpoints", () => {
-  assert.equal(parseEnv({ ...productionConfig, NODE_ENV: "development", SMTP_HOST: "", EMAIL_FROM: "" }).EMAIL_FROM, undefined);
+  assert.equal(parseEnv({ ...developmentConfig, SMTP_HOST: "", EMAIL_FROM: "" }).EMAIL_FROM, undefined);
   assert.throws(() => parseEnv({ ...productionConfig, EMAIL_FROM: "" }), /EMAIL_FROM/);
   assert.throws(() => parseEnv({ ...productionConfig, SMTP_USER: "mailer" }));
   assert.throws(() => parseEnv({ ...productionConfig, S3_ENDPOINT: "http://storage.example.edu.ng" }));
@@ -81,7 +97,7 @@ test("Render supplies the public origin when the explicit setting is absent", ()
 
 test("development and production require Atlas and private Supabase, without implicit local services", () => {
   for (const NODE_ENV of ["development", "production"]) {
-    const configured = { ...productionConfig, NODE_ENV };
+    const configured = NODE_ENV === "development" ? developmentConfig : productionConfig;
     assert.equal(parseEnv(configured).MONGODB_URI, configured.MONGODB_URI);
     for (const MONGODB_URI of [undefined, "mongodb://localhost:27017/demo", "mongodb+srv://example.mongodb.net/dev?tls=false", "mongodb+srv://example.invalid/dev"]) {
       assert.throws(() => parseEnv({ ...configured, MONGODB_URI }), /MONGODB_URI/);

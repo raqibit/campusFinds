@@ -107,7 +107,10 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env) {
     }
     if (config.NODE_ENV !== "test") {
       if (!isAtlasDatabase(config.MONGODB_URI, config.NODE_ENV === "development")) {
-        context.addIssue({ code: "custom", path: ["MONGODB_URI"], message: "Use the TLS connection string for MongoDB Atlas. Include the isolated database name in development." });
+        context.addIssue({ code: "custom", path: ["MONGODB_URI"], message: "Use the TLS connection string for MongoDB Atlas. Development requires a database ending in _dev, for example campusfind_dev." });
+      }
+      if (config.NODE_ENV === "development" && !/(?:^|[-_])dev(?:elopment)?$/i.test(config.S3_BUCKET)) {
+        context.addIssue({ code: "custom", path: ["S3_BUCKET"], message: "Use a dedicated development bucket ending in -dev." });
       }
       if (!source.S3_BUCKET?.trim()) {
         context.addIssue({ code: "custom", path: ["S3_BUCKET"], message: "Choose the private Supabase bucket." });
@@ -151,6 +154,9 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env) {
     }
   }).safeParse({
     ...source,
+    // Trust only the immediate ingress on Render. Direct deployments default to zero.
+    TRUST_PROXY_HOPS: source.TRUST_PROXY_HOPS ??
+      (source.NODE_ENV === "production" && source.RENDER === "true" ? 1 : 0),
     // Test fixtures own their connection. Empty strings also let Zod report missing services together.
     MONGODB_URI: source.NODE_ENV === "test" ? "" : source.MONGODB_URI ?? "",
     JWT_SECRET: source.JWT_SECRET ?? "",

@@ -1,3 +1,4 @@
+import { checkProviders } from "./services/provider-check.js";
 import mongoose from "mongoose";
 import { createApp } from "./app.js";
 import { databaseReadiness, initializeDatabase } from "./services/database-state.js";
@@ -40,6 +41,8 @@ async function start() {
   const stopPickupFinalization = startPickupFinalization();
   started = true;
   console.info(JSON.stringify({ event: "api_ready", elapsedMs: Date.now() - launchedAt }));
+
+  if (Date.parse(process.env.CHECK_PROVIDERS_UNTIL ?? "") > Date.now()) void checkProviders();
 
   const shutdown = (signal: string) => {
     started = false;

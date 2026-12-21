@@ -52,6 +52,7 @@ export async function startTestStorage() {
     S3_ACCESS_KEY_ID: "fixture-access-key", S3_SECRET_ACCESS_KEY: "fixture-secret-key",
   });
   return {
+    count: () => objects.size,
     base: origin + prefix,
     setClockOffset: (seconds: number) => { clockOffset = seconds * 1000; },
     close: () => {

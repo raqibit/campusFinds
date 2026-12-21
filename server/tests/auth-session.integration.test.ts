@@ -24,6 +24,7 @@ test("email verification and cookie sessions remain consistent across retries", 
 
   await University.create({ name: env.CAMPUS_NAME, shortName: "UI", emailDomain: "ui.edu.ng" });
   await EmailVerification.init();
+  env.TRUST_PROXY_HOPS = 1;
   const listener = createApp().listen(0, "127.0.0.1");
   await once(listener, "listening");
   const address = listener.address();
@@ -64,6 +65,19 @@ test("email verification and cookie sessions remain consistent across retries", 
     };
   });
   Object.assign(env, { NODE_ENV: "production", SMTP_HOST: "smtp.fixture.invalid", SMTP_PORT: 2525, SMTP_SECURE: false, EMAIL_FROM: "mail@fixture.invalid", AUTH_COOKIE_SAME_SITE: "none" });
+
+  const errors = t.mock.method(console, "error", () => {});
+  const attempt = (suffix: number, client: string) => fetch(url + "/login", {
+    method: "POST", body: "{}", headers: {
+      origin, "content-type": "application/json", "x-campusfind-client": "1",
+      forwarded: "for=192.0.2." + suffix, "x-forwarded-for": "192.0.2." + suffix + ", " + client,
+    },
+  });
+  for (let i = 1; i <= 10; i++) assert.equal((await attempt(i, "198.51.100.1")).status, 422);
+  assert.equal((await attempt(11, "198.51.100.1")).status, 429);
+  assert.equal((await attempt(12, "198.51.100.2")).status, 422);
+  assert.equal(errors.mock.calls.length, 0);
+  errors.mock.restore();
 
   assert.equal((await read("/me?optional=true", "")).status, 204);
   assert.equal((await read("/me", "")).status, 401);

@@ -31,7 +31,7 @@ Use the Vercel environment scope for each frontend deployment. Every `NEXT_PUBLI
 | `RENDER_EXTERNAL_URL` | Provider-supplied public service origin | Omit | Render supplies it. The parser accepts it when `API_PUBLIC_URL` is absent. | Provider-managed. |
 | `CLIENT_ORIGIN` | Exact comma-separated origins for CORS and cookie mutations | `http://localhost:3000,http://127.0.0.1:3000` | `https://ui-campusfinds.vercel.app` | Configured. Restart if a trusted origin changes. |
 | `AUTH_COOKIE_SAME_SITE` | Session cookie policy | `lax` | `lax` for the same-origin frontend | Restart after a change. |
-| `TRUST_PROXY_HOPS` | Number of trusted ingress hops for Express IP limits | `0` | Validate the ingress chain for the selected deployment first. | Review before changing. Restart on change. |
+| `TRUST_PROXY_HOPS` | Number of trusted ingress hops for Express IP limits | `0` | One on Render by default. Only the nearest X-Forwarded-For hop is trusted. | Review before changing. Restart on change. |
 | `MONGODB_URI` | Required server-only database credential | Isolated named Atlas development database | Existing TLS Atlas URI with appropriate database permissions. | Preserve existing value. Restart after rotation. |
 | `JWT_SECRET` | Required server-only key for sessions and verification codes | Generated key of at least 32 characters | Existing key of at least 64 characters. | Preserve. Rotation affects active sessions and outstanding codes. |
 | `CAMPUS_STAFF_EMAILS` | Optional private list of approved institutional addresses | Empty | Use exact addresses for approved ordinary staff. Role provisioning is separate. | Optional. Restart on change. |
@@ -50,7 +50,7 @@ Use the Vercel environment scope for each frontend deployment. Every `NEXT_PUBLI
 | Variable | Purpose and visibility | Development value | Production requirement | Action and redeploy |
 | --- | --- | --- | --- | --- |
 | `UPLOAD_STORAGE` | Private media backend, fixed to Supabase S3 | Private Supabase storage via S3 | `s3` | Configured. |
-| `S3_BUCKET` | Private bucket name | Separate private development bucket | `campusfind-media` | Configured. |
+| `S3_BUCKET` | Private bucket name | Separate private bucket ending in `-dev` | `campusfind-media` | Configured. |
 | `S3_REGION` | S3 signing region | Supabase project region | `us-west-2` with the existing Supabase endpoint. | Configured. |
 | `S3_ENDPOINT` | S3-compatible API endpoint | Development Supabase S3 endpoint | Copy the HTTPS S3 endpoint ending in `/storage/v1/s3` from Supabase. Omit the bucket name and query. | Verify the endpoint and both S3 credentials in Render. Restart on change. |
 | `S3_PUBLIC_ENDPOINT` | Optional externally reachable endpoint used when signing links | Same URL as storage, or omit | Omit when the S3 endpoint already works for signed links. | Optional. Restart on change. |
@@ -88,7 +88,7 @@ See [deployment](DEPLOYMENT.md) for activation and [operations](OPERATIONS.md) f
 
 The API loads development values in this order, with the first value taking precedence. Shell variables come first, then `.env.development.local`, `.env.local`, `.env.development` and `.env`. Production and test processes ignore those files. A local frontend can still use an explicitly configured remote API.
 
-Use a [MongoDB Atlas connection string](https://www.mongodb.com/docs/atlas/driver-connection/) with TLS and an explicit development database name such as `campusfind_dev`. A development user must only have access to that database. Copy the [Supabase S3 endpoint and credentials](https://supabase.com/docs/guides/storage/s3/authentication) from an isolated development project. Never reuse the production service key in test infrastructure. The normal API accepts Atlas hosts under `mongodb.net` and HTTPS S3 endpoints under `supabase.co` ending in `/storage/v1/s3`. Verify provider hostnames before rollout if using a custom domain.
+Use a [MongoDB Atlas connection string](https://www.mongodb.com/docs/atlas/driver-connection/) with TLS and an explicit development database name ending in `_dev` such as `campusfind_dev`. A development user must only have access to that database. Copy the [Supabase S3 endpoint and credentials](https://supabase.com/docs/guides/storage/s3/authentication) from an isolated development project. Never reuse the production service key in test infrastructure. The normal API accepts Atlas hosts under `mongodb.net` and HTTPS S3 endpoints under `supabase.co` ending in `/storage/v1/s3`. Verify provider hostnames before rollout if using a custom domain.
 
 Create the private bucket in Supabase before starting the API. CampusFind never creates a bucket, changes its visibility or transfers existing data automatically.
 

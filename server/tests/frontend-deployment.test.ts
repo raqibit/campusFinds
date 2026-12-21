@@ -184,3 +184,21 @@ test("one target routes through /api and legacy production URLs cannot silently 
   assert.throws(() => apiRouting("https://user:pass@backend.example.org/api", undefined, true));
   assert.throws(() => resolveProxyTarget({ ...routing, site: origin, local: false }));
 });
+
+test("a new request after a cold-start timeout reopens one shared readiness window", async t => {
+  let calls = 0;
+  const readiness = createBackendReadiness({
+    online: () => true, startupMs: 40, baseDelayMs: 100,
+    probe: async () => ++calls === 1 ? "unavailable" : "ready",
+  });
+  assert.equal((await readiness.ensure()).phase, "unavailable");
+  await readiness.ensure();
+  assert.equal(calls, 1);
+  const later = Date.now() + 11_000;
+  t.mock.method(Date, "now", () => later);
+  const retry = readiness.ensure();
+  assert.equal(readiness.ensure(), retry);
+  assert.equal((await retry).phase, "restored");
+  assert.equal(calls, 2);
+  readiness.offline();
+});

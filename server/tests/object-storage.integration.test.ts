@@ -11,6 +11,9 @@ test("private S3 media uses path-style addressing and short-lived signed downloa
   const key = "report-media/fixture-user/fixture.jpg";
   const objectUrl = fixture.base + key;
   const storage = await import("../src/services/object-storage.js");
+  const { verifyPrivateImage } = await import("../src/services/provider-check.js");
+  await verifyPrivateImage();
+  assert.equal(fixture.count(), 0);
   const bytes = Buffer.from("isolated image payload");
   await storage.putPrivateObject({ key, body: bytes, contentType: "image/jpeg" });
   assert.deepEqual(await storage.getObjectMetadata(key), { contentType: "image/jpeg", contentLength: bytes.length });
