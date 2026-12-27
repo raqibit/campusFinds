@@ -17,6 +17,7 @@ const userSchema = new Schema(
       enum: ["student", "finder", "security", "admin"],
       default: "student",
     },
+    allowRequests: { type: Boolean, default: true },
     verified: { type: Boolean, default: false },
     identities: [{
       // Keep legacy Google identities readable on existing accounts.

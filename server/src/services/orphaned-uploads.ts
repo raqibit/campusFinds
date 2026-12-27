@@ -1,3 +1,4 @@
+import { Enquiry } from "../models/enquiry.js";
 import { Claim } from "../models/claim.js";
 import { Belonging } from "../models/belonging.js";
 import { Report } from "../models/report.js";
@@ -41,6 +42,11 @@ export async function cleanupOrphanedUploads({ workspaceCreatedAt, apply = false
           prefix.startsWith("belonging-") ? Belonging.find({ $or: [{ photoKey: { $in: candidates } }, { proofKey: { $in: candidates } }] }).select("photoKey proofKey").lean() : [],
         ]);
         const referenced = new Set<string>();
+        if (prefix === "claim-evidence/") {
+          for (const key of await Enquiry.distinct("evidence.proof", { "evidence.proof": { $in: candidates } })) {
+            if (typeof key === "string") referenced.add(key);
+          }
+        }
         for (const item of belongings) {
           if (item.photoKey) referenced.add(item.photoKey);
           if (item.proofKey) referenced.add(item.proofKey);

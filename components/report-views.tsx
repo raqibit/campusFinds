@@ -1,3 +1,5 @@
+import { listDirect, type Intent, type CaseRow } from "@/lib/direct";
+import directStyles from "./direct.module.css";
 import { campusName, campusShortName } from "@/lib/campus";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -5,7 +7,7 @@ import {
   ArrowRight,
   BadgeCheck,
   Bookmark,
-  Camera,
+  MessageCircle,
   Clock3,
   LockKeyhole,
   MapPin,
@@ -464,6 +466,18 @@ function BrowseCard({ report, selected, onClick }: { report: ItemReport; selecte
   );
 }
 
+function ItemPhoto({url, reference, title}:{url:string;reference:boolean;title:string}) {
+  const [attempt,retry]=useState(0);
+  const [state,setState]=useState<"loading"|"failed"|"ready">("loading");
+  return <>
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    <img key={attempt} src={url} alt={title} fetchPriority="high" loading="eager"
+      onLoad={()=>setState("ready")} onError={()=>setState("failed")} hidden={state==="failed"}/>
+    <span className={directStyles.progress} role="status">{state==="loading"?"Loading photo…":state==="failed"?
+      <button type="button" onClick={()=>{setState("loading");retry(n=>n+1);}}>Photo unavailable · Retry</button>:reference?"Reference image":"Item photo"}</span>
+  </>;
+}
+
 function DetailHero({ report, images }: { report: ItemReport; images: string[] }) {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const lightbox = useRef<HTMLDialogElement>(null);
@@ -473,7 +487,7 @@ function DetailHero({ report, images }: { report: ItemReport; images: string[] }
   return (
     <div className="detail-gallery-wrap">
       <div className="detail-hero">
-        <ReportImage report={activeImageReport} />
+        <ItemPhoto key={activeImage} url={activeImage} reference={report.photoKinds?.[activeImageIndex]==="reference"} title={report.title}/>
         {activeImage && <button type="button" className="enlarge-photo" onClick={() => lightbox.current?.showModal()}>Enlarge photo</button>}
         {images.length > 0 && <span className="gallery-count">{activeImageIndex + 1} / {images.length}</span>}
       </div>
@@ -508,8 +522,10 @@ export function DetailView({
   ownReport = false,
   onManage,
   onBack,
-  onClaim,
+  onClaim,onDirect,onResponses,
 }: {
+  onDirect?:(intent:Intent,id?:string)=>void;
+  onResponses:()=>void;
   token?: string;
   report: ItemReport;
   hasDirectMatch?: boolean;
@@ -529,6 +545,14 @@ export function DetailView({
       if (!(issue instanceof DOMException && issue.name === "AbortError")) setShared({ id: report.id, message: url.href });
     }
   }
+  const [existing,setExisting]=useState<CaseRow>();
+  const enabled=!!onDirect;
+  useEffect(()=>{
+    if(token===undefined || !enabled || report.isSample)return;
+    const controller=new AbortController();
+    void listDirect(token,controller.signal,report.id).then(r=>{if(!controller.signal.aborted)setExisting(r.data.find(c=>!c.mine));}).catch(()=>undefined);
+    return ()=>controller.abort();
+  },[enabled,report.id,report.isSample,token]);
   const [ownerCheck, setOwnerCheck] = useState<{ id: string; token: string; mine: boolean }>();
   useEffect(() => {
     if (ownReport || token === undefined || report.isSample) return;
@@ -551,7 +575,7 @@ export function DetailView({
       ? hasDirectMatch
         ? "Review & claim match"
         : "This may be mine"
-      : "I found a similar item";
+      : "I found this";
 
   return (
     <main className="mobile-page detail-page" data-photo={Boolean(images.length)} aria-labelledby="report-detail-title">
@@ -575,7 +599,8 @@ export function DetailView({
           </div>
           <h1 id="report-detail-title">{report.title}</h1>
           <div className="detail-meta">
-            <span><MapPin size={15} /><b>{report.type === "found" ? "Found at" : "Last seen"} · {displayReportLocation(report)}</b></span>
+            <span><MapPin size={15} /><b>{report.type === "found" ? "Found at" : "Last seen"} · {report.location}</b></span>
+            {report.type==="lost" && report.noticedAt && <span><MapPin size={15}/><b>Noticed missing at · {report.noticedAt}</b></span>}
             <span><Clock3 size={15} /><b>{report.date}</b></span>
           </div>
         </div>
@@ -606,10 +631,10 @@ export function DetailView({
               </div>
             )}
 
-            <article className="detail-description">
+            {report.description?.trim() && report.description.trim().toLowerCase()!==report.title.trim().toLowerCase() && <article className="detail-description">
               <h2>What we know</h2>
               <p>{report.description}</p>
-            </article>
+            </article>}
 
             <article className="safety-card">
               <ShieldCheck size={21} />
@@ -627,6 +652,17 @@ export function DetailView({
             </article>
           </section>
 
+          {mine && <div className={directStyles.list}><button type="button" onClick={onResponses}>View responses</button><button type="button" onClick={onManage}>Edit or manage report</button></div>}
+          {report.status==="returned" || report.status==="archived" ? <p>This report is closed. New cases are unavailable.</p>:null}
+          {!mine && onDirect && !report.isSample && !["returned","archived"].includes(report.status) && <div className={directStyles.actions}>
+            {existing ? <button type="button" className="primary-app-button" onClick={()=>onDirect(existing.contact==="accepted" && existing.claim==="none"?"chat":"track",existing.id)}>{existing.claim!=="none"?"Track claim":existing.contact==="accepted"?"Continue chat":"Track case"}</button>:
+              <button type="button" className="primary-app-button" onClick={()=>onDirect(report.type==="found"?"claim":"request")}>{report.type==="found"?"This may be mine":"I found this"}</button>}
+            {!existing && <>
+              <button type="button" className="secondary-app-button" onClick={()=>onDirect("request")}>{report.type==="found"?"Message finder":"Message poster"}</button>
+              <button type="button" className="secondary-app-button" onClick={()=>onDirect("lead")}>I have a lead</button>
+            </>}
+            {hasDirectMatch && <button type="button" className="secondary-app-button" onClick={onClaim}>Review existing match</button>}
+          </div>}
           {!report.isSample && token !== undefined && (
             <details className="browse-filters">
               <summary>Flag this report</summary>
@@ -634,11 +670,10 @@ export function DetailView({
             </details>
           )}
 
-          {mine && <button className="secondary-app-button" onClick={onManage}>Manage my report</button>}
-          {!mine && !report.isSample && report.status !== "returned" && report.status !== "archived" && (
+          {!onDirect && !mine && !report.isSample && report.status !== "returned" && report.status !== "archived" && (
             <div className="detail-action">
               <button type="button" className="primary-app-button" onClick={onClaim}>
-                {report.type === "lost" ? <Camera size={18} aria-hidden /> : <LockKeyhole size={18} aria-hidden />}
+                {report.type === "lost" ? <MessageCircle size={18} aria-hidden /> : <LockKeyhole size={18} aria-hidden />}
                 {actionLabel}
               </button>
             </div>

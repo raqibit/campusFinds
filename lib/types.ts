@@ -9,6 +9,7 @@ export type Screen =
   | "forum"
   | "match"
   | "claim"
+  | "direct"
   | "claim-start"
   | "handover"
   | "chat"

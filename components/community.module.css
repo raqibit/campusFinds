@@ -1,0 +1,104 @@
+.layout {
+  margin-inline: auto;
+  width: 100%;
+  min-width: 0;
+  max-width: 760px;
+}
+.inbox {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.inbox h1 {
+  font-size: 1.6rem;
+  letter-spacing: -0.03em;
+  margin: 0;
+}
+.inbox small {
+  display: block;
+  color: var(--muted);
+  line-height: 1.45;
+  font-size: 0.86rem;
+}
+.inbox nav,
+.filters {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.inbox button,
+.inbox label,
+.inbox input[type="search"] {
+  min-height: 44px;
+}
+.inbox nav button,
+.filters button,
+.filters input {
+  padding: 8px;
+  background: var(--mint);
+  color: var(--ink);
+  border-radius: 14px;
+  min-width: 0;
+}
+.inbox nav button,
+.filters input {
+  flex: 1;
+}
+.inbox button[aria-pressed="true"] {
+  color: var(--paper, white);
+  background: var(--ink);
+}
+.room {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+  padding-block: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.room small {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.room b {
+  color: var(--accent);
+}
+.layout button:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (max-width: 899px) {
+  .layout[data-open="true"] .inbox {
+    display: none;
+  }
+}
+@media (min-width: 900px) {
+  .layout[data-open="true"] {
+    display: grid;
+    grid-template-columns: minmax(288px, 36%) minmax(0, 1fr);
+    max-width: 1180px;
+  }
+  .layout[data-open="true"] .inbox {
+    border-right: 1px solid var(--line);
+    padding-right: 18px;
+  }
+}
+.menu summary,
+.menu button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 8px;
+  cursor: pointer;
+}
+.menu summary {
+  font-size: 0.86rem;
+}
+.menu blockquote {
+  margin: 0;
+  border-left: 3px solid currentColor;
+  padding-left: 10px;
+}

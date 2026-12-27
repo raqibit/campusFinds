@@ -1,3 +1,4 @@
+import { Notification } from "../models/notification.js";
 import { Types } from "mongoose";
 import { z } from "zod";
 import { asyncRoute, AppError } from "../lib/errors.js";
@@ -41,8 +42,18 @@ export const submitClaim = asyncRoute(async (request, response) => {
     throw new AppError(422, "One or more evidence files are invalid or too large.", "INVALID_EVIDENCE_UPLOAD");
   }
 
-  const found = await Report.findOne({ _id: match.foundReport, university: request.auth!.universityId }).select("category status +privateDetails +handoverClaim").lean();
+  const found = await Report.findOne({ _id: match.foundReport, university: request.auth!.universityId }).select("reporter category status +privateDetails +handoverClaim").lean();
   if (!found || found.handoverClaim || !["open", "matched", "claimed"].includes(found.status)) throw new AppError(409, "This report is closed.", "REPORT_CLOSED");
+  const receipt = async (claim:string,version:number) => {
+    const entries=[
+      { user:lostReport.reporter, title:"Claim submitted", message:"Track case", actionPath:"/claims/"+claim },
+      { user:found.reporter, title:"A claim is under review", message:"View case", actionPath:"/cases/report/"+match.foundReport },
+    ];
+    await Promise.all(entries.map(entry=>{
+      const dedupeKey=["review",claim,version,entry.user].join(":");
+      return Notification.updateOne({user:entry.user,dedupeKey},{$setOnInsert:{...entry,dedupeKey,kind:"claim"}},{upsert:true});
+    }));
+  };
   const normalize = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const clue = normalize(found.privateDetails || "");
   const mark = normalize(input.privateMark || input.privateDetail);
@@ -71,6 +82,7 @@ export const submitClaim = asyncRoute(async (request, response) => {
     existingClaim.reviewNote = undefined;
     await existingClaim.save();
     await Match.updateOne({ _id: match._id, status: { $in: ["suggested", "reviewing"] } }, { status: "reviewing" });
+    await receipt(existingClaim.id,existingClaim.evidenceHistory.length);
     response.json({ data: { id: existingClaim.id, status: existingClaim.status, createdAt: existingClaim.createdAt } });
     return;
   }
@@ -98,6 +110,7 @@ export const submitClaim = asyncRoute(async (request, response) => {
     throw new AppError(409, "This report was closed before the claim could be submitted.", "REPORT_CLOSED");
   }
   await Match.updateOne({ _id: match._id, status: { $in: ["suggested", "reviewing"] } }, { status: "reviewing" });
+  await receipt(claim.id,0);
   response.status(201).json({ data: { id: claim.id, status: claim.status, createdAt: claim.createdAt } });
 });
 

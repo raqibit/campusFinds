@@ -55,6 +55,8 @@ async function registerRegularStudent(t, browser, web) {
   assert.equal(user.email, address);
   assert.equal(user.studentType, "regular");
   assert.equal(user.matricNumber, "219888");
+  await button("Groups").waitFor();
+  await button("Discussions").click();
   await button("New discussion").waitFor();
 }
 
@@ -117,7 +119,7 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   await button("Log in with school email").click();
   await page.getByLabel("School email", { exact: true }).fill(user.email);
   await page.getByLabel("Password", { exact: true }).fill(password);
-  const endpoints = ["auth/login", "auth/me", "forum/topics", "forum/threads", "statuses"];
+  const endpoints = ["auth/login", "auth/me", "chat-rooms"];
   const checks = Promise.all(endpoints.map(path => status(path)));
   await button("Sign in").click();
   assert.deepEqual(await checks, endpoints.map(() => 200));
@@ -149,6 +151,8 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   await page.reload({ waitUntil: "domcontentloaded" });
   assert.equal(await refreshed, 204);
   await button("Community").click();
+  await button("Groups").waitFor();
+  await button("Discussions").click();
   await button("New discussion").waitFor();
   await page.getByText("Study group at the library", { exact: true }).waitFor();
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("campusfind_session"))), hint);

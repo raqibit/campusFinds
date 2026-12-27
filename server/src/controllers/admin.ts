@@ -204,7 +204,11 @@ export const listClaims = asyncRoute(async (request, response) => {
     { $match: status ? { status } : { status: { $in: ["pending", "more_evidence"] } } },
     { $lookup: { from: Match.collection.name, localField: "match", foreignField: "_id", as: "case" } },
     { $unwind: "$case" },
-    { $match: { "case.university": new Types.ObjectId(request.auth!.universityId) } },
+    { $match: { "case.university": new Types.ObjectId(request.auth!.universityId),
+      claimant: { $ne: new Types.ObjectId(request.auth!.userId) } } },
+    { $lookup: { from: Report.collection.name, localField: "case.foundReport", foreignField: "_id",
+      pipeline: [{ $project: { reporter: 1 } }], as: "deposit" } },
+    { $match: { "deposit.reporter": { $ne: new Types.ObjectId(request.auth!.userId) } } },
   ];
   const [claimIds, countRows] = await Promise.all([
     Claim.aggregate([...scopePipeline,
@@ -250,8 +254,12 @@ export const getClaimEvidence = asyncRoute(async (request, response) => {
   const index = z.coerce.number().int().min(0).max(4).parse(request.params.index);
   const claim = await Claim.findById(request.params.claimId).select("claimant match +proofKeys").lean();
   if (!claim) throw new AppError(404, "Claim not found.", "CLAIM_NOT_FOUND");
-  const match = await Match.findOne({ _id: claim.match, university: request.auth!.universityId }).select("_id").lean();
+  const match = await Match.findOne({ _id: claim.match, university: request.auth!.universityId }).select("foundReport").lean();
   if (!match) throw new AppError(404, "Claim not found in your university.", "CLAIM_NOT_FOUND");
+  if (String(claim.claimant) === request.auth!.userId ||
+      await Report.exists({ _id:match.foundReport,reporter:request.auth!.userId })) {
+    throw new AppError(403, "Ask an uninvolved reviewer to handle this case.", "FORBIDDEN");
+  }
   const key = claim.proofKeys?.[index];
   if (!key || !claim.claimant || !isSafeUploadKey(key, "claim-evidence", claim.claimant.toString())) {
     throw new AppError(404, "Evidence not found.", "EVIDENCE_NOT_FOUND");
@@ -289,6 +297,10 @@ export const reviewClaim = asyncRoute(async (request, response) => {
   }
   const match = await Match.findOne({ _id: claim.match, university });
   if (!match) throw new AppError(403, "This claim belongs to another university.", "FORBIDDEN");
+  if (String(claim.claimant) === request.auth!.userId ||
+      await Report.exists({ _id:match.foundReport,reporter:request.auth!.userId })) {
+    throw new AppError(403, "Ask an uninvolved reviewer to handle this case.", "FORBIDDEN");
+  }
   if (input.status === "approved") {
     const other = await Match.exists({ foundReport: match.foundReport, _id: { $ne: match._id }, status: "approved" });
     const openItem = await Report.findOne({ _id: match.foundReport, university, status: { $in: ["open", "matched", "claimed"] } })

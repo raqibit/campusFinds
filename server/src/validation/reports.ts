@@ -39,8 +39,9 @@ const reportSchema = z.object({
 });
 
 export function checkEvent(type: string, date: Date | null | undefined, location: { unknown?: boolean | null; noticedAt?: string | null } | null | undefined) {
-  if (type === "found" && (!date || location?.unknown || location?.noticedAt)) {
-    throw new AppError(422, "A found report needs its discovery date and location.", "INVALID_FOUND_EVENT");
+  if (date && !Number.isFinite(date.getTime())) throw new AppError(422, "Invalid report date.", "INVALID_DATE");
+  if (type === "found" && (location?.unknown || location?.noticedAt)) {
+    throw new AppError(422, "A found report needs its discovery location.", "INVALID_FOUND_EVENT");
   }
 }
 

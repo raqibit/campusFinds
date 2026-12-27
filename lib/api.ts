@@ -160,6 +160,7 @@ export interface ApiChatPosition {
 }
 
 export interface ApiChatMessage extends ApiChatPosition {
+  editedAt?:string; replyTo?:string; saved?:boolean; pinned?:boolean; reacted?:boolean; reactions?:number;
   body: string;
   mine: boolean;
   sender: { label: string; profileId?: string };
@@ -167,6 +168,7 @@ export interface ApiChatMessage extends ApiChatPosition {
 
 export interface ApiChatRoom {
   id: CampusRoomId;
+  last?:string; time?:string;
   title: string;
   description: string;
   unread: number;
@@ -182,7 +184,7 @@ export interface ApiChatMeta {
   subject?: { id: string; title: string; category: ItemCategory; type: ReportType; images?: string[]; handoverId: string; point: string; deskPickup: boolean; peerRole: string };
 }
 
-export type ChatAddress = { kind: "case" | "room"; id: string };
+export type ChatAddress = { kind: "case" | "direct" | "room"; id: string };
 
 export interface ApiUploadedFile {
   key: string;
@@ -700,7 +702,7 @@ export function collectDeskItem(token: string, id: string, code: string) {
 }
 
 function chatPath({ kind, id }: ChatAddress) {
-  return (kind === "case" ? "/chats/" : "/chat-rooms/") + encodeURIComponent(id);
+  return (kind === "direct" ? "/cases/direct/" : kind === "case" ? "/chats/" : "/chat-rooms/") + encodeURIComponent(id);
 }
 
 export function chatEvents(address: ChatAddress) {
@@ -712,7 +714,7 @@ export function listChatMessages(token: string, address: ChatAddress, before?: A
   return request<{ data: ApiChatMessage[]; meta: ApiChatMeta }>(chatPath(address) + "/messages?" + query, { signal }, token);
 }
 
-export function sendChatMessage(token: string, address: ChatAddress, input: { body: string; clientMessageId: string }) {
+export function sendChatMessage(token: string, address: ChatAddress, input: { body: string; clientMessageId: string; replyTo?:string }) {
   return request<{ data: ApiChatMessage }>(chatPath(address) + "/messages", { method: "POST", body: JSON.stringify(input) }, token);
 }
 
@@ -730,6 +732,10 @@ export function markChatRead(token: string, address: ChatAddress, messageId: str
 
 export function listCampusRooms(token: string, signal?: AbortSignal) {
   return request<{ data: ApiChatRoom[] }>("/chat-rooms", { signal }, token);
+}
+
+export function changeRoomMessage(token:string,address:ChatAddress,messageId:string,action:string,value?:boolean,body?:string){
+  return request<void>(chatPath(address)+"/messages/"+encodeURIComponent(messageId),{method:"PATCH",body:JSON.stringify({action,value,body})},token);
 }
 
 export function reportRoomMessage(token: string, roomId: string, messageId: string, reason: ApiForumFlag["reason"]) {

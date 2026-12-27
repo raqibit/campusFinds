@@ -11,6 +11,7 @@ const scopeFields = {
 const memberIndex = { university: 1, kind: 1, conversation: 1, user: 1 } as const;
 const chatMemberSchema = new Schema({
   ...scopeFields,
+  hiddenMessages: [Schema.Types.ObjectId], savedMessages: [Schema.Types.ObjectId],
   typing: { type: Boolean, default: defaultChatPreferences.typing },
   readReceipts: { type: Boolean, default: defaultChatPreferences.readReceipts },
   shareProfile: { type: Boolean, default: defaultChatPreferences.shareProfile },

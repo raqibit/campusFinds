@@ -1,9 +1,10 @@
+import styles from "./community.module.css";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowDown, ArrowRight, BellOff, BookOpen, Flag, MapPin, MessageCircle, PackageSearch, Send, Settings2, ShieldCheck, UsersRound } from "lucide-react";
+import { ArrowDown, ArrowRight, BellOff,  Flag, MapPin, MessageCircle, Send, Settings2, ShieldCheck, UsersRound } from "lucide-react";
 import { CompactHeader } from "@/components/campusfind-ui";
 import { ReportImage } from "@/components/report-ui";
 import {
-  ApiRequestError, apiConfigured, chatEvents, listCampusRooms, listChatMessages, markChatRead, reportRoomMessage,
+  ApiRequestError, apiConfigured, chatEvents, changeRoomMessage, listChatMessages, markChatRead, reportRoomMessage,
   saveChatPreferences, sendChatMessage, setChatTyping,
   type ApiChatMeta, type ApiChatMessage, type ApiChatPosition, type ApiChatRoom, type ApiForumFlag, type ApiSession, type ChatAddress,
 } from "@/lib/api";
@@ -13,7 +14,6 @@ import { defaultChatPreferences, type ChatPreferences } from "@/server/src/confi
 
 const clock = new Intl.DateTimeFormat("en-GB", { timeZone: campusTimeZone, hour: "numeric", minute: "2-digit" });
 const day = new Intl.DateTimeFormat("en-GB", { timeZone: campusTimeZone, dateStyle: "medium" });
-const roomIcons = { study: BookOpen, "campus-life": UsersRound, "lost-found-tips": PackageSearch } as const;
 const preferenceLabels: Record<keyof ChatPreferences, string> = {
   typing: "Show when I’m typing",
   readReceipts: "Share read receipts",
@@ -74,7 +74,8 @@ function ChatSubject({ item, onPickup }: { item: NonNullable<ApiChatMeta["subjec
   </section>;
 }
 
-function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
+export function LiveChat({ session, address, room, onBack, onPickup, showToast, onProof, caseTitle }: {
+  caseTitle?:string; onProof?:(draft:string)=>void;
   session: ApiSession;
   address: ChatAddress;
   room?: ApiChatRoom;
@@ -88,6 +89,10 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
   const refreshRef = useRef<() => void>(() => undefined);
   const readRequest = useRef("");
   const submission = useRef<{ body: string; id: string } | null>(null);
+  const readOnly=room?.id==="announcements" && session.user.role!=="admin";
+  const [reply,setReply]=useState<string>();
+  const [search,setSearch]=useState("");
+  const [saved,setSaved]=useState(false);
   const [draft, setDraft] = useState("");
   const [before, setBefore] = useState<ApiChatPosition>();
   const page = before?._id || "latest";
@@ -187,16 +192,27 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
     live.current?.scrollTo({ top: live.current.scrollHeight, behavior: "instant" });
   }
 
+  async function manage(message:ApiChatMessage,action:string,value?:boolean){
+    const body=action==="edit"?window.prompt("Edit message",message.body)?.trim():undefined;
+    if(action==="edit" && !body)return;
+    if((action==="hide" || action==="delete") && !window.confirm(action==="hide"?"Delete for me?":"Delete for everyone?"))return;
+    try{
+      if(action==="copy")await navigator.clipboard.writeText(message.body);
+      else await changeRoomMessage(token,address,message._id,action,value,body);
+      refreshRef.current();
+    }catch{setActionIssue("Could not complete that action. Please try again.");}
+  }
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const body = draft.trim();
-    if (!body || closed || sendBusy) return;
+    if (readOnly || !body || closed || sendBusy) return;
     if (submission.current?.body !== body) submission.current = { body, id: crypto.randomUUID() };
     setSendBusy(true);
     setActionIssue("");
     typing.stop();
     try {
-      await sendChatMessage(token, address, { body, clientMessageId: submission.current.id });
+      await sendChatMessage(token, address, { body, clientMessageId: submission.current.id, replyTo:reply });
+      setReply(undefined);
       submission.current = null;
       setDraft("");
       latest();
@@ -236,7 +252,7 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
   }
 
   return <main className="mobile-page live-chat-page">
-    <CompactHeader title={room?.title || "Recovery chat"} onBack={onBack} />
+    <CompactHeader title={caseTitle || room?.title || "Recovery chat"} onBack={onBack} />
     {subject && <ChatSubject item={subject} onPickup={onPickup} />}
     <div className="live-chat-toolbar">
       <p>{room ? <><UsersRound size={16} aria-hidden="true" /> Campus members</> : <><ShieldCheck size={16} aria-hidden="true" /> Owner & finder</>}
@@ -244,8 +260,10 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
       {!closed && <details className="chat-settings">
         <summary><Settings2 size={16} aria-hidden="true" /> Chat settings</summary>
         <fieldset disabled={settingsBusy || !current} aria-label="Chat settings">
-          {(Object.keys(preferenceLabels) as (keyof ChatPreferences)[]).filter(option => kind === "case" || option !== "readReceipts").map(option =>
+          {(Object.keys(preferenceLabels) as (keyof ChatPreferences)[]).filter(option => kind !== "room" || option !== "readReceipts").map(option =>
             <label key={option}><input type="checkbox" checked={preferences[option]} onChange={event => void changePreference(option, event.target.checked)} /> {preferenceLabels[option]}</label>)}
+          <label>Search this page<input type="search" value={search} onChange={e=>setSearch(e.target.value)}/></label>
+          {room && <label><input type="checkbox" checked={saved} onChange={e=>setSaved(e.target.checked)}/> Saved on this page</label>}
           <small>Profile links follow your campus visibility setting.</small>
         </fieldset>
       </details>}
@@ -263,6 +281,7 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
         {current && !messages.length && <div className="chat-empty"><MessageCircle size={23} aria-hidden="true" />
           <p>{room ? room.description : "Use this chat to arrange collection for your approved claim."}</p></div>}
         {messages.map((message, index) => {
+          if((saved&&!message.saved)||!message.body.toLowerCase().includes(search.trim().toLowerCase()))return null;
           const time = new Date(message.createdAt);
           const previous = messages[index - 1];
           const newDay = !previous || day.format(new Date(previous.createdAt)) !== day.format(time);
@@ -273,10 +292,24 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
               {!message.mine && newSender && <small>{message.sender.profileId
                 ? <a className="chat-member-link" href={campusProfileLink(message.sender.profileId)} target="_blank" rel="noreferrer">{message.sender.label}</a>
                 : message.sender.label}</small>}
+              {message.pinned && <small>Pinned</small>}
+              {message.replyTo && <blockquote>{messages.find(m=>m._id===message.replyTo)?.body??"Original unavailable"}</blockquote>}
               <p>{message.body}</p>
+              {message.editedAt && <small>Edited</small>}
+              {room && <details className={styles.menu}>
+                <summary>Actions {message.reactions?" · ♥ "+message.reactions:""}</summary>
+                {!readOnly && <button type="button" onClick={()=>{setReply(message._id);document.getElementById("live-chat-draft")?.focus();}}>Reply</button>}
+                <button type="button" onClick={()=>manage(message,"react",!message.reacted)}>{message.reacted?"Remove reaction":"React"}</button>
+                <button type="button" onClick={()=>manage(message,"save",!message.saved)}>{message.saved?"Unsave":"Save"}</button>
+                <button type="button" onClick={()=>manage(message,"copy")}>Copy</button>
+                {session.user.role==="admin" && <button type="button" onClick={()=>manage(message,"pin",!message.pinned)}>{message.pinned?"Unpin":"Pin"}</button>}
+                {message.mine && <button type="button" onClick={()=>manage(message,"edit")}>Edit</button>}
+                <button type="button" onClick={()=>manage(message,"hide")}>Delete for me</button>
+                {message.mine && <button type="button" onClick={()=>manage(message,"delete")}>Delete for everyone</button>}
+              </details>}
               <div className="chat-bubble-meta">
                 <time dateTime={message.createdAt}>{clock.format(time)}</time>
-                {kind === "case" && message._id === lastOwn?._id && <span>{seen && comparePosition(seen, message) >= 0 ? "Seen" : "Sent"}</span>}
+                {kind !== "room" && message._id === lastOwn?._id && <span>{seen && comparePosition(seen, message) >= 0 ? "Seen" : "Sent"}</span>}
                 {kind === "room" && !message.mine && <button type="button" aria-label="Report message" disabled={flagged.includes(message._id)}
                   onClick={() => { setActionIssue(""); setFlagging(message); }}><Flag size={14} aria-hidden="true" /></button>}
               </div>
@@ -295,13 +328,21 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
           <button type="button" className="secondary-app-button" disabled={flagBusy} onClick={() => setFlagging(undefined)}>Cancel</button>
         </div>
       </form>}
-      {!closed && !flagging && <div className="live-chat-input">
+      {readOnly && <p className="workflow-note">Only administrators can publish to this channel.</p>}
+      {!closed && !flagging && !readOnly && <div className="live-chat-input">
+        {reply && <p>Replying to {messages.find(m=>m._id===reply)?.body.slice(0,60)??"unavailable message"} <button type="button" onClick={()=>setReply(undefined)}>Cancel reply</button></p>}
         <p className="chat-typing" role="status">{typingCount > 0 && (room ? (typingCount === 1 ? "Someone is typing…" : `${typingCount} people are typing…`) : `${subject?.peerRole || "Someone"} is typing…`)}</p>
         {subject && <div className="chat-quick-replies" aria-label="Quick replies">
           {(subject.deskPickup ? [["At the desk", "I’m at the desk."], ["Opening hours?", "When is the desk open?"]]
             : [["At meeting point", "I’m at the meeting point."], ["Reschedule", "Can we reschedule?"]]).map(([label, reply]) =>
             <button key={label} type="button" className="secondary-app-button" disabled={sendBusy} onClick={() => setDraft(reply)}>{label}</button>)}
         </div>}
+        {onProof && <button type="button" className="secondary-app-button" onClick={()=>{
+          const draftBox=document.getElementById("live-chat-draft") as HTMLTextAreaElement;
+          onProof(draft.slice(draftBox.selectionStart,draftBox.selectionEnd) || draft);
+        }}>{draft?"Move to private proof":"Verify privately"}</button>}
+        {/(?:\d{5,}|\b(?:pin|password|serial|secret|matric|stitches|threads)\b)/i.test(draft) &&
+          <p role="alert">Keep identifying details out of chat. Use private verification.</p>}
         <form className="chat-compose" onSubmit={event => void send(event)}>
           <label className="sr-only" htmlFor="live-chat-draft">Write a message</label>
           <textarea id="live-chat-draft" rows={2} maxLength={2000} value={draft} onBlur={typing.stop}
@@ -324,41 +365,4 @@ export function ChatView({ session, matchId, onBack, onPickup, showToast }: {
       <p className="workflow-note">Open an approved recovery case to chat with the owner or finder.</p></main>;
   }
   return <LiveChat key={matchId} session={session} address={{ kind: "case", id: matchId }} onBack={onBack} onPickup={onPickup} showToast={showToast} />;
-}
-
-export function CampusRoomsView({ session, onBack, showToast }: { session: ApiSession; onBack: () => void; showToast: (message: string) => void }) {
-  const [selected, setSelected] = useState<ApiChatRoom>();
-  const [rooms, setRooms] = useState<ApiChatRoom[]>();
-  const [error, setError] = useState("");
-  const [refresh, setRefresh] = useState(0);
-
-  useEffect(() => {
-    if (selected) return;
-    const controller = new AbortController();
-    void listCampusRooms(session.token, controller.signal).then(result => setRooms(result.data))
-      .catch(issue => { if (!controller.signal.aborted) setError((issue as Error).message); });
-    return () => controller.abort();
-  }, [selected, session.token, refresh]);
-
-  if (selected) return <LiveChat key={selected.id} session={session} address={{ kind: "room", id: selected.id }}
-    room={selected} onBack={() => { setSelected(undefined); setRooms(undefined); setError(""); }} showToast={showToast} />;
-
-  return <main className="mobile-page chat-rooms-page">
-    <CompactHeader title="Campus rooms" onBack={onBack} />
-    {error ? <div className="workflow-note"><p role="alert">{error}</p><button className="secondary-app-button" type="button"
-      onClick={() => { setError(""); setRefresh(value => value + 1); }}>Retry</button></div>
-      : !rooms && <p className="workflow-note" role="status">Loading campus rooms…</p>}
-    <div className="chat-rooms-grid">
-      {rooms?.map(room => {
-        const Icon = roomIcons[room.id];
-        return <button key={room.id} type="button" className="chat-room-card" data-room={room.id} onClick={() => setSelected(room)}>
-          <span className="chat-room-icon"><Icon size={23} aria-hidden="true" /></span>
-          <span className="chat-room-description"><strong>{room.title}</strong><span>{room.description}</span></span>
-          {room.muted ? <BellOff size={17} aria-label="Muted" /> : room.unread > 0
-            ? <span className="chat-room-count" aria-label={room.unread > 99 ? "More than 99 unread" : `${room.unread} unread`}>{room.unread > 99 ? "99+" : room.unread}</span>
-            : <ArrowRight size={17} aria-hidden="true" />}
-        </button>;
-      })}
-    </div>
-  </main>;
 }

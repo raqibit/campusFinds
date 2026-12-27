@@ -183,7 +183,7 @@ function ReportEditor({
         },
         ...(draft.timeWindow !== (report.timeWindow ?? "") ? { timeWindow: draft.timeWindow as TimeWindow || null } : {}),
         ...(initialDate !== draft.date ? { happenedAt: draft.date ? new Date(draft.date).toISOString() : null } : {}),
-        ...(report.type === "found" ? { privateDetails: draft.privateDetails } : {}),
+        privateDetails: draft.privateDetails,
         ...(allowAnalysis !== report.consentImageAnalysis ? { consentImageAnalysis: allowAnalysis } : {}),
         ...(photosChanged
           ? {
@@ -240,7 +240,7 @@ function ReportEditor({
           {report.type === "lost" && <label><span>Where you noticed it missing (optional)</span><input value={draft.noticedAt} minLength={2} maxLength={150} onChange={event => setDraft({ ...draft, noticedAt: event.target.value })} /></label>}
           <label>
             <span>{report.type === "lost" ? "Last-seen date (if known)" : "Date"}</span>
-            <input type="date" value={draft.date} onChange={(event) => setDraft({ ...draft, date: event.target.value })} required={report.type === "found"} />
+            <input type="date" value={draft.date} onChange={(event) => setDraft({ ...draft, date: event.target.value })} />
           </label>
           {report.type === "lost" && <label><span>Approximate time</span><select value={draft.timeWindow}
             onChange={event => setDraft({ ...draft, timeWindow: event.target.value })}>
@@ -271,7 +271,7 @@ function ReportEditor({
               <input value={draft.model} maxLength={80} onChange={(event) => setDraft({ ...draft, model: event.target.value })} />
             </label>
           </div>
-          {report.type === "found" && (
+          {(
             <label>
               <span>Private identifying detail</span>
               <textarea

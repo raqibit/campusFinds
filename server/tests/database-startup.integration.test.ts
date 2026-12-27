@@ -24,7 +24,7 @@ test("a fresh workspace boots without samples, detects a reset and protects surv
   await assert.rejects(maintenanceWorkspace(db), /DATABASE_NOT_INITIALIZED/);
   assert.deepEqual((await db.listCollections().toArray()).map(row => row.name), ["users"]);
   const runs = await Promise.all([initializeDatabase(db), initializeDatabase(db)]);
-  assert.equal(runs.flat().length, 4);
+  assert.equal(runs.flat().length, 5);
   assert.deepEqual(await initializeDatabase(db), []);
   assert.deepEqual(await verifyMigrations(db, "UI"), { pending: [], missingIndexes: [], campusBound: true });
   const workspace = await maintenanceWorkspace(db);
@@ -32,7 +32,7 @@ test("a fresh workspace boots without samples, detects a reset and protects surv
   assert.equal(await db.collection("universities").countDocuments(), 1);
   assert.equal(await db.collection("users").countDocuments(), 0);
   assert.equal(await db.collection("reports").countDocuments(), 0);
-  assert.equal(await db.collection("campusfind_migrations").countDocuments(), 4);
+  assert.equal(await db.collection("campusfind_migrations").countDocuments(), 5);
 
   let time = 0;
   const workspaceReady = databaseReadiness(db, () => time);

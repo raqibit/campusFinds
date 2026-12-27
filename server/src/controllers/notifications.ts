@@ -1,3 +1,4 @@
+import { flushNotices } from "../services/enquiry-notices.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { asyncRoute, AppError } from "../lib/errors.js";
@@ -59,6 +60,7 @@ export const listNotifications = asyncRoute(async (request, response) => {
     unreadOnly: z.enum(["true", "false"]).default("false"),
   }).parse(request.query);
   const user = request.auth!.userId;
+  await flushNotices({"outbox.user":user}).catch(()=>undefined);
   const filter = { user, ...(query.kind === "watched" ? { watched: true } : query.kind !== "all" ? { kind: query.kind } : {}),
     ...(query.unreadOnly === "true" ? { readAt: null } : {}) };
   const unreadTotal = Notification.countDocuments({ user, readAt: null }).exec();

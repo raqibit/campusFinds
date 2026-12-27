@@ -1,3 +1,4 @@
+import { blocked, blockedMembers } from "../models/enquiry.js";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { z } from "zod";
@@ -22,7 +23,8 @@ const editor = z.object({
   bannerAction: z.enum(["keep", "remove"]).optional(),
 }).strict();
 
-function sharedProfile(id: string | string[] | undefined, university: string) {
+async function sharedProfile(id: string | string[] | undefined, university: string, viewer:string) {
+  if(await blocked(university,viewer,memberId.parse(id))) throw new AppError(404,"Profile unavailable.","NOT_FOUND");
   return { _id: memberId.parse(id), ...sharedCampusProfiles(university) };
 }
 
@@ -74,7 +76,7 @@ export const listProfiles = asyncRoute(async (request, response) => {
   }) : [];
   const filter = {
     ...sharedCampusProfiles(university),
-    _id: { $ne: follower, ...(following && { $in: following }) },
+    _id: { $ne: follower, $nin:await blockedMembers(university,follower), ...(following && { $in: following }) },
     ...(terms.length && { $and: terms }),
   };
   const collation = { locale: "en", strength: 2 } as const;
@@ -127,7 +129,7 @@ export const updateProfile = asyncRoute(async (request, response) => {
 
 export const getBanner = asyncRoute(async (request, response) => {
   const { id } = request.params;
-  const filter = id === "me" ? { _id: request.auth!.userId, suspendedAt: null } : sharedProfile(id, request.auth!.universityId);
+  const filter = id === "me" ? { _id: request.auth!.userId, suspendedAt: null } : await sharedProfile(id, request.auth!.universityId,request.auth!.userId);
   const user = await User.findOne(filter).select("profileBanner");
   if (!user?.profileBanner) throw new AppError(404, "Profile banner not found.", "PROFILE_BANNER_NOT_FOUND");
   response.type("image/webp").send(user.profileBanner);
@@ -135,7 +137,7 @@ export const getBanner = asyncRoute(async (request, response) => {
 
 export const follow = asyncRoute(async (request, response) => {
   const { universityId: university, userId: follower } = request.auth!;
-  const target = sharedProfile(request.params.id, university);
+  const target = await sharedProfile(request.params.id, university,follower);
   if (target._id === follower) throw new AppError(422, "Choose another campus member to follow.", "SELF_FOLLOW");
   if (!await User.exists(target)) throw profileUnavailable();
   const relationship = { university, follower, member: target._id };
@@ -155,7 +157,7 @@ export const unfollow = asyncRoute(async (request, response) => {
 
 export const getProfile = asyncRoute(async (request, response) => {
   const { universityId: university, userId: follower } = request.auth!;
-  const user = await User.findOne(sharedProfile(request.params.id, university)).select("fullName +profile").lean();
+  const user = await User.findOne(await sharedProfile(request.params.id, university,follower)).select("fullName +profile").lean();
   if (!user) throw profileUnavailable();
   const isFollowing = Boolean(await CampusFollow.exists({ university, follower, member: user._id }));
   const { fullName, status, bio, course, career, avatar, photo, bannerVersion } = profileData(user);

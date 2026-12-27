@@ -11,6 +11,8 @@ const schema = z.object({
   CAMPUS_NAME: z.string().trim().min(1).default("University of Ibadan"),
   CAMPUS_EMAIL_DOMAIN: z.string().trim().toLowerCase().default("ui.edu.ng"),
   CAMPUS_STAFF_EMAILS: z.string().default(""),
+  PUBLIC_WORDING_MODE:z.enum(["off","shadow","local"]).default("off"),
+  FEATURE_DIRECT_RECOVERY: z.enum(["true","false"]).default("false").transform(value=>value==="true"),
   FEATURE_STAFF_ACCESS: z.enum(["true", "false"]).default("false").transform(value => value === "true"),
   FEATURE_STUDENT_REVIEW: z.enum(["true", "false"]).default("false").transform(value => value === "true"),
   STAFF_OWNER_ID: z.string().trim().toLowerCase().default(""),

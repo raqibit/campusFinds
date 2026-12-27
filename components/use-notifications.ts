@@ -89,7 +89,15 @@ export function useNotifications(session: ApiSession | null, connectionRevision:
     const timer = window.setInterval(() => {
       if (!document.hidden) void refresh();
     }, 15_000);
-    return () => { active = false; window.clearInterval(timer); };
+    const reconcile=()=>{if(!document.hidden)void refresh();};
+    window.addEventListener("online",reconcile);
+    window.addEventListener("focus",reconcile);
+    document.addEventListener("visibilitychange",reconcile);
+    return () => { active = false; window.clearInterval(timer);
+      window.removeEventListener("online",reconcile);
+      window.removeEventListener("focus",reconcile);
+      document.removeEventListener("visibilitychange",reconcile);
+    };
   }, [remoteSession, page, revision, kind, connectionRevision]);
 
   function reload() {

@@ -36,6 +36,12 @@ export async function campusReturnStats(db: mongo.Db, university: mongo.ObjectId
         { $match: { university } }, { $project: { lostReport: 1 } },
       ], as: "pair" } },
       { $unwind: "$pair" },
+      // Direct cases have no synthetic match or legacy handover. A found-only
+      // return contributes to completions but has no lost-report start time.
+      { $unionWith: { coll: "enquiries", pipeline: [
+        { $match: { university, outcome: "returned", completedAt: window } },
+        { $project: { completedAt: 1, pair: { lostReport: { $cond: [{ $eq: ["$type","lost"] }, "$report", "$linked"] } } } },
+      ] } },
       { $lookup: { from: "reports", localField: "pair.lostReport", foreignField: "_id", pipeline: [
         { $match: { university, type: "lost" } }, { $project: { createdAt: 1 } },
       ], as: "lost" } },

@@ -484,7 +484,8 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     const notifications = await request("/api/notifications?page=1&limit=10", { headers: auth(fixture.finder) });
     assert.equal(notifications.response.status, 200);
     assert.equal((notifications.body?.data as Array<unknown>).length >= 1, true);
-    assert.equal((notifications.body?.meta as Record<string, unknown>).unread, 2);
+    assert.equal((notifications.body?.meta as Record<string, unknown>).unread, 3);
+    assert.ok((notifications.body?.data as {actionPath?:string}[]).some(row=>row.actionPath?.startsWith("/cases/report/")));
 
     const handovers = await request("/api/handovers/my", { headers: auth(fixture.owner) });
     assert.equal(handovers.response.status, 200);
@@ -964,7 +965,7 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     }
     const sample = all[0];
     assert.deepEqual(await createMatchSuggestions(sample._id, 0, 100), []);
-    const report = await Report.findOne({ university: campus._id, type: "lost", status: "open", isSample: { $ne: true } }).select("_id");
+    const report = await wallet((await createFixture()).owner, "lost");
     assert.ok(report);
     const matches = await createMatchSuggestions(report.id, 0, 101);
     const sampleIds = new Set(all.map(row => row._id));
@@ -1316,6 +1317,22 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     assert.equal((await rooms()).find(room => room.id === "study")!.unread, 0);
     await call(path + "/study/preferences", finder, "PATCH", { muted: true });
     assert.equal((await rooms()).find(room => room.id === "study")!.muted, true);
+
+    const channel=path+"/announcements/messages";
+    assert.equal((await call(channel,owner,"POST",sent)).response.status,403);
+    assert.equal((await call(channel,admin,"POST",sent)).response.status,201);
+    const messagePath=messages+"/"+id;
+    assert.equal((await call(messagePath,finder,"PATCH",{action:"edit",body:"Not mine"})).response.status,403);
+    assert.equal((await call(messagePath,owner,"PATCH",{action:"edit",body:"Revising at KDL"})).response.status,204);
+    assert.equal((await call(messagePath,finder,"PATCH",{action:"save",value:true})).response.status,204);
+    const updated=(await call(messages,finder)).body?.data as { _id:string;body:string;saved:boolean;editedAt:string }[];
+    assert.ok(updated.some(m=>m._id===id && m.body==="Revising at KDL" && m.editedAt && m.saved));
+    const reply=await call(messages,finder,"POST",{body:"I will join",replyTo:id});
+    const replyPath=messages+"/"+(reply.body?.data as {_id:string})._id;
+    assert.equal((await call(replyPath,owner,"PATCH",{action:"hide"})).response.status,204);
+    assert.ok(!JSON.stringify((await call(messages,owner)).body).includes("I will join"));
+    assert.equal((await call(replyPath,finder,"PATCH",{action:"delete"})).response.status,204);
+    assert.ok(!JSON.stringify((await call(path,finder)).body).includes("I will join"));
 
     const report = messages + "/" + id + "/report";
     assert.equal((await call(report, owner, "POST", { reason: "spam" })).response.status, 404);
@@ -1833,5 +1850,102 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     assert.equal(empty.handoversCompleted, 0);
     assert.equal(empty.medianReportToReturnMinutes, null);
     await assert.rejects(summarizeReturns(db, "UNKNOWN", start, end), /no active workspace/);
+  });
+
+  type CaseResponse = {id:string; revision:number; claim:string; contact:string; outcome:string; evidence: unknown[]};
+  async function direct(who:Session, path:string, fields?:Record<string,unknown>, expected=200) {
+    const response=await fetch(baseUrl+"/api/cases/direct/"+path,{
+      method:fields?"POST":"GET", headers:{...auth(who),"content-type":"application/json"},
+      body:fields ? JSON.stringify({command:crypto.randomUUID(),...fields}) : undefined,
+    });
+    const result=await response.json() as {data:CaseResponse;pin?:string;error?:{code?:string}};
+    assert.equal(response.status,expected,String(fields?.action??"read")+" "+result.error?.code);
+    return result;
+  }
+  async function wallet(poster:Session,type:"lost"|"found") {
+    const {Enquiry}=await import("../src/models/enquiry.js");
+    await Enquiry.createIndexes();
+    const university=await University.findOne({shortName:"UI"}).orFail();
+    return Report.create({university:university._id,reporter:poster.userId,type,title:"Black folding wallet",
+      privateDetails:"Two green stitches inside the left card slot",publicDescription:"Black folding wallet",
+      location:{label:"Kenneth Dike Library"},category:"Wallet",status:"open"});
+  }
+  const reason="Reviewed original accounts in person";
+  const appointment={reason,point:"Library desk",scheduled:new Date(Date.now()+3600000).toISOString()};
+  async function advance(user:Session,row:CaseResponse,action:string,fields:Record<string,unknown>={},expected=200){
+    return direct(user,row.id,{revision:row.revision,action,...fields},expected);
+  }
+
+  test("One listing and request, independent evidence, two confirmations and one return",async()=>{
+    const {owner,finder,outsider,security,admin}=await createFixture();
+    const report=await wallet(owner,"lost");
+    const total=await Report.countDocuments();
+    const path="report/"+report.id;
+    const body={action:"request",message:"I may have found it.",possession:"held",detail:"Two green threads repair the left pocket"};
+    let {data:row}=await direct(finder,path,body);
+    assert.equal((await direct(finder,path,body)).data.id,row.id);
+    assert.equal(await Notification.countDocuments({user:owner.userId,actionPath:"/cases/direct/"+row.id}),1);
+    assert.equal(await Report.countDocuments(),total);
+    assert.ok(!JSON.stringify(row).includes("green stitches"));
+    assert.ok(!JSON.stringify(await direct(owner,row.id)).includes("green threads"));
+    await direct(outsider,row.id,undefined,404);
+    await direct(finder,row.id+"/messages",undefined,403);
+    const lead=(await direct(outsider,path,{action:"request",possession:"sighting",message:"I saw this."})).data;
+    assert.notEqual(lead.id,row.id);
+    await advance(owner,lead,"claim",{staffCheck:true},409);
+    await advance(outsider,lead,"wrong");
+    row=(await advance(owner,row,"accept")).data;
+    await direct(finder,row.id+"/messages");
+    row=(await advance(owner,row,"claim",{detail:"Two green stitches inside left slot"})).data;
+    assert.deepEqual((await direct(admin,row.id)).data.evidence,[]);
+    row=(await advance(security,row,"assign")).data;
+    assert.ok(row.evidence.length>=3);
+    await advance(admin,row,"approve",appointment,404);
+    row=(await advance(security,row,"more",{reason})).data;
+    row=(await advance(owner,row,"claim",{detail:"Additional mark under the zip"})).data;
+    row=(await advance(security,row,"approve",appointment)).data;
+    row=(await advance(finder,row,"handed")).data;
+    assert.equal(row.outcome,"open");
+    const command=crypto.randomUUID();
+    const returned=(await advance(owner,row,"received",{command})).data;
+    assert.equal(returned.outcome,"returned");
+    assert.equal((await advance(owner,row,"received",{command})).data.revision,returned.revision);
+    assert.equal(await Notification.countDocuments({user:owner.userId,title:"Return confirmed",actionPath:"/cases/direct/"+row.id}),1);
+    assert.equal((await Report.findById(report.id).orFail()).status,"returned");
+  });
+
+  test("Claim without report, competing claim, appeal, desk intake and single-use collection",async()=>{
+    const {owner,finder,outsider,security}=await createFixture();
+    const report=await wallet(finder,"found");
+    const path="report/"+report.id;
+    assert.equal(await Report.countDocuments({reporter:outsider.userId}),0);
+    await direct(outsider,path,{action:"claim",detail:"I am the owner"},409);
+    const claim={action:"claim",staffCheck:true};
+    let row=(await direct(outsider,path,claim)).data;
+    assert.equal(row.contact,"none");
+    assert.equal((await direct(outsider,path,claim)).data.id,row.id);
+    assert.equal(await Notification.countDocuments({user:finder.userId,actionPath:"/cases/direct/"+row.id}),1);
+    await direct(finder,row.id+"/messages",undefined,403);
+    const competitor=(await direct(owner,path,claim)).data;
+    row=(await advance(security,row,"assign")).data;
+    await advance(security,row,"approve",appointment,409);
+    row=(await advance(security,row,"intake",{reason,desk:"Library desk"})).data;
+    await advance(security,row,"approve",appointment,409);
+    await advance(owner,competitor,"withdraw");
+    row=(await advance(security,row,"reject",{reason})).data;
+    row=(await advance(outsider,row,"appeal")).data;
+    row=(await advance(security,row,"assign")).data;
+    row=(await advance(security,row,"approve",appointment)).data;
+    await advance(finder,row,"code",{},409);
+    const issued=await advance(outsider,row,"code");
+    assert.match(issued.pin!,/^\d{6}$/);
+    assert.ok(!JSON.stringify((await direct(security,row.id)).data).includes(issued.pin!));
+    const wrong=issued.pin==="111111"?"222222":"111111";
+    await advance(security,issued.data,"collect",{code:wrong},422);
+    row=(await direct(outsider,row.id)).data;
+    row=(await advance(security,row,"collect",{code:issued.pin})).data;
+    assert.equal(row.outcome,"returned");
+    await advance(security,row,"collect",{code:issued.pin},404);
+    assert.equal(await Report.countDocuments({reporter:outsider.userId}),0);
   });
 }
