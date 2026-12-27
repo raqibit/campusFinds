@@ -35,6 +35,7 @@ export function abortable<T>(work: Promise<T>, signal?: AbortSignal | null): Pro
 
 export function createBackendReadiness(options: {
   probe: (signal: AbortSignal) => Promise<ProbeResult>;
+  fallbackProbe?: (signal: AbortSignal) => Promise<ProbeResult>;
   online: () => boolean;
   startupMs: number;
   probeTimeoutMs?: number;
@@ -45,6 +46,8 @@ export function createBackendReadiness(options: {
   let active: { controller: AbortController; result: Promise<Readiness> } | undefined;
   let restoredTimer: ReturnType<typeof setTimeout> | undefined;
   let nextResume = 0;
+  let interrupt: (() => void) | undefined;
+  let lastRetry = -Infinity;
 
   function set(phase: Phase, retrying: boolean, revision = snapshot.revision) {
     if (snapshot.phase === phase && snapshot.retrying === retrying && snapshot.revision === revision) return;
@@ -56,6 +59,7 @@ export function createBackendReadiness(options: {
     clearTimeout(restoredTimer);
     active?.controller.abort();
     active = undefined;
+    interrupt = undefined;
     nextResume = 0;
     set("offline", false);
   }
@@ -64,13 +68,22 @@ export function createBackendReadiness(options: {
     const deadline = Date.now() + options.startupMs;
     let delay = options.baseDelayMs ?? 750;
     let status: ProbeResult = "unavailable";
+    let fallback = false;
     while (!signal.aborted && Date.now() < deadline) {
       const controller = new AbortController();
       const cancel = () => controller.abort();
       signal.addEventListener("abort", cancel, { once: true });
-      const timeout = setTimeout(cancel, Math.min(options.probeTimeoutMs ?? 14_000, deadline - Date.now()));
+      // A manual check interrupts only the current attempt. Keep the shared
+      // promise and its original deadline for every request waiting on it.
+      let interrupted = false;
+      const retry = () => { interrupted = true; cancel(); };
+      interrupt = retry;
+      const check: typeof options.probe = fallback && options.fallbackProbe ? options.fallbackProbe : options.probe;
+      // Switch routes promptly, but still allow a slow mobile connection to complete.
+      const budget = fallback ? 14_000 : options.probeTimeoutMs ?? 14_000;
+      const timeout = setTimeout(cancel, Math.min(budget, deadline - Date.now()));
       try {
-        status = await options.probe(controller.signal);
+        status = await abortable(check(controller.signal), controller.signal);
       } catch {
         status = "unavailable";
       } finally {
@@ -78,9 +91,14 @@ export function createBackendReadiness(options: {
         signal.removeEventListener("abort", cancel);
       }
       if (signal.aborted) return snapshot;
+      // Older servers may lack the alias during a rolling deployment.
+      if (fallback && status === "configuration") status = "unavailable";
+      fallback = Boolean(options.fallbackProbe && !fallback && status === "unavailable");
+      if (interrupted) continue;
       if (status === "ready") {
-        set(recovering ? "restored" : "connected", false, snapshot.revision + Number(revalidate));
-        if (recovering) restoredTimer = setTimeout(() => set("connected", false), 3_000);
+        const announce = recovering && snapshot.phase !== "checking";
+        set(announce ? "restored" : "connected", false, snapshot.revision + Number(revalidate));
+        if (announce) restoredTimer = setTimeout(() => set("connected", false), 3_000);
         return snapshot;
       }
       if (status === "configuration" || status === "access") {
@@ -89,7 +107,14 @@ export function createBackendReadiness(options: {
       }
       if (status !== "unavailable") set(status, true);
       else if (snapshot.phase !== "checking") set("connecting", true);
-      await pause(Math.min(Math.max(0, deadline - Date.now()), delay * (0.8 + Math.random() * 0.4)), signal);
+      // Try the API route immediately if only the root readiness route stalled.
+      if (fallback) continue;
+      const backoff = new AbortController();
+      const wake = () => backoff.abort();
+      interrupt = wake;
+      signal.addEventListener("abort", wake, { once: true });
+      await pause(Math.min(Math.max(0, deadline - Date.now()), delay * (0.8 + Math.random() * 0.4)), backoff.signal);
+      signal.removeEventListener("abort", wake);
       delay = Math.min(delay * 2, 8_000);
     }
     if (!signal.aborted) {
@@ -115,14 +140,27 @@ export function createBackendReadiness(options: {
     // Publish the shared promise before the probe or its listeners can schedule another.
     const notice = setTimeout(() => {
       if (!controller.signal.aborted && snapshot.phase === "checking") set("connecting", true);
-    }, 1_200);
+    }, 4_000);
     const result = Promise.resolve().then(() => poll(controller.signal, recovering, revalidate)).finally(() => {
       clearTimeout(notice);
-      if (active?.controller === controller) active = undefined;
+      if (active?.controller === controller) {
+        active = undefined;
+        interrupt = undefined;
+      }
     });
     active = { controller, result };
-    set(recovering ? "connecting" : "checking", true);
+    set(revalidate ? "connecting" : "checking", true);
     return result;
+  }
+
+  function retryNow() {
+    if (!active || !options.online()) return ensure(true);
+    const now = Date.now();
+    if (interrupt && now - lastRetry >= 2_000) {
+      lastRetry = now;
+      interrupt();
+    }
+    return active.result;
   }
 
   function recover() {
@@ -144,6 +182,7 @@ export function createBackendReadiness(options: {
     initial,
     ensure,
     recover,
+    retryNow,
     resume,
     offline,
   };

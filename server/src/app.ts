@@ -27,7 +27,7 @@ export function createApp({ started = () => true, workspaceReady }: {
   app.get("/health", (_request, response) => {
     response.json({ status: "ok", service: "campusfind-api", time: new Date().toISOString() });
   });
-  app.get("/ready", async (_request, response) => {
+  app.get(["/ready", "/api/ready"], async (_request, response) => {
     const reason = await availability();
     if (reason) {
       response.status(503).json({ status: "not_ready", service: "campusfind-api", reason });

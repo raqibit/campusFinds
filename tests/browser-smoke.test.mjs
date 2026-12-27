@@ -254,6 +254,8 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 3
   assert.ok(engines.every(name => profiles.includes(name)), "Choose chromium, firefox or webkit.");
   let probes = 0;
   let restricted = false;
+  let stallRoot = false;
+  let aliasChecks = 0;
   let reports = [];
   const backend = createServer((request, response) => {
     response.setHeader("Content-Type", "application/json");
@@ -261,7 +263,12 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 3
     response.setHeader("Access-Control-Allow-Origin", request.headers.origin ?? "*");
     response.setHeader("Access-Control-Allow-Credentials", "true");
     const path = new URL(request.url ?? "/", "http://fixture.invalid").pathname;
+    if (path === "/api/ready") {
+      aliasChecks++;
+      return response.end(JSON.stringify({ status: "ready", service: "campusfind-api" }));
+    }
     if (path === "/ready") {
+      if (stallRoot) return;
       if (restricted) return response.writeHead(403).end();
       if (++probes === 1) {
         response.writeHead(503);
@@ -326,6 +333,19 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 3
             await checkAssistedReport(page, web);
             reports = [];
           }
+          // A hanging root probe must not lock the form or require a reload.
+          stallRoot = true;
+          const before = aliasChecks;
+          const fallback = page.waitForResponse(res => new URL(res.url()).pathname === "/api/ready" && res.status() === 200);
+          await page.goto(form, { waitUntil: "domcontentloaded" });
+          await page.getByRole("button", { name: "Continue without a photo" }).click();
+          await item.fill("Pencil case");
+          await fallback;
+          await page.locator(".connection-card").waitFor({ state: "detached" });
+          assert.equal(await item.inputValue(), "Pencil case");
+          assert.equal(aliasChecks, before + 1);
+          stallRoot = false;
+          await page.evaluate(() => localStorage.removeItem("campusfind.report-draft.v1.guest.found"));
           restricted = true;
           await page.goto(form, { waitUntil: "domcontentloaded" });
           await page.getByRole("heading", { name: "Found report" }).waitFor({ timeout: 60_000 });
