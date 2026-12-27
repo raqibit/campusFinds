@@ -24,11 +24,11 @@ export function useConnectionStatus() {
     };
   }, []);
 
-  return { ...connection, retry: () => backend.ensure(true) };
+  return { ...connection, retry: backend.retryNow };
 }
 
 const copy = {
-  connecting: ["Connecting to CampusFind…", "We're checking the connection. You can keep editing your report."],
+  connecting: ["Connection is taking longer than usual", "We’ll keep trying. You can also check again now."],
   configuration: ["Can't reach the CampusFind API", "The service address did not return the expected response. Please contact support if this continues."],
   access: ["Service access restricted", "Check your access to this site, then retry the connection."],
   offline: ["You’re offline", "Keep your report open to keep editing. CampusFind will reconnect when your network returns."],
@@ -39,14 +39,14 @@ const copy = {
 };
 
 export function ConnectionStatus({ connection }: { connection: ReturnType<typeof useConnectionStatus> }) {
-  const { phase, retrying, retry } = connection;
+  const { phase, retry } = connection;
   if (phase === "connected" || phase === "checking") return null;
   const [title, message] = copy[phase];
   const Icon = phase === "restored" ? CheckIcon : phase === "offline" ? SignalSlashIcon : WifiIcon;
   return <aside className="connection-card" data-state={phase} aria-label="Connection">
     <span className="connection-icon" aria-hidden="true"><Icon /></span>
     <div role="status" aria-live="polite" aria-atomic="true"><strong>{title}</strong><p>{message}</p></div>
-    {!retrying && phase !== "restored" && phase !== "offline" &&
+    {phase !== "restored" && phase !== "offline" &&
       <button type="button" onClick={() => void retry()} aria-label="Check connection now" title="Check connection now"><ArrowPathIcon aria-hidden="true" /></button>}
   </aside>;
 }

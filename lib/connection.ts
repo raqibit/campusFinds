@@ -7,6 +7,8 @@ const startupMs = Number.isFinite(configuredWindow) && configuredWindow >= 60_00
 
 export const backend = createBackendReadiness({
   startupMs,
+  probeTimeoutMs: 3_500,
+  fallbackProbe: signal => readinessProbe(browserApiBase() + "/ready", signal),
   online: () => typeof navigator === "undefined" || navigator.onLine !== false,
   probe: signal => readinessProbe(browserApiBase().replace(/\/api$/, "/ready"), signal),
 });

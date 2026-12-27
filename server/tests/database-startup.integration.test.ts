@@ -46,6 +46,9 @@ test("a fresh workspace boots without samples, detects a reset and protects surv
   const get = (path: string) => fetch("http://127.0.0.1:" + address.port + path);
   try {
     assert.equal((await get("/ready")).status, 200);
+    const alias = await get("/api/ready");
+    assert.equal(alias.status, 200);
+    assert.deepEqual(await alias.json(), { status: "ready", service: "campusfind-api" });
     const page = await get("/api/reports?limit=1");
     assert.equal(page.status, 200);
     assert.equal((await page.json()).meta.total, 0);
@@ -58,6 +61,9 @@ test("a fresh workspace boots without samples, detects a reset and protects surv
     const unavailable = await get("/ready");
     assert.equal(unavailable.status, 503);
     assert.equal((await unavailable.json()).reason, "database");
+    const aliasDown = await get("/api/ready");
+    assert.equal(aliasDown.status, 503);
+    assert.equal((await aliasDown.json()).reason, "database");
     assert.equal((await get("/api/reports")).status, 503);
     await assert.rejects(initializeDatabase(db), /CAMPUS_RECONCILIATION_REQUIRED/);
     await assert.rejects(maintenanceWorkspace(db), /DATABASE_NOT_INITIALIZED/);

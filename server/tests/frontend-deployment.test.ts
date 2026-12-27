@@ -202,3 +202,58 @@ test("a new request after a cold-start timeout reopens one shared readiness wind
   assert.equal(calls, 2);
   readiness.offline();
 });
+
+test("a stuck root readiness request cannot block the API route or strand shared readers", async () => {
+  let fallbackCalls = 0;
+  const readiness = createBackendReadiness({
+    online: () => true, startupMs: 1000, probeTimeoutMs: 15,
+    probe: () => new Promise(() => {}), // A suspended transport can ignore abort.
+    fallbackProbe: async () => { fallbackCalls++; return "ready"; },
+  });
+  const startup = readiness.ensure();
+  assert.equal(readiness.ensure(), startup);
+  assert.equal((await startup).phase, "connected");
+  assert.equal(fallbackCalls, 1);
+  assert.equal(readiness.getSnapshot().waiting, false);
+});
+
+test("manual retry interrupts an in-flight check without replacing the shared promise", async () => {
+  let cancelled = false;
+  const readiness = createBackendReadiness({
+    online: () => true, startupMs: 2000,
+    probe: signal => new Promise(resolve => signal.addEventListener("abort", () => {
+      cancelled = true;
+      resolve("unavailable");
+    })),
+    fallbackProbe: async () => "ready",
+  });
+  const waiting = readiness.ensure();
+  await Promise.resolve();
+  assert.equal(readiness.retryNow(), waiting);
+  assert.equal(cancelled, true);
+  assert.equal((await waiting).phase, "connected");
+});
+
+test("a retry wakes the backoff and never bypasses an explicit database or access failure", async () => {
+  let calls = 0;
+  let alternates = 0;
+  const readiness = createBackendReadiness({
+    online: () => true, startupMs: 2000, baseDelayMs: 5000,
+    probe: async () => ++calls === 1 ? "database" : "access",
+    fallbackProbe: async () => { alternates++; return "ready"; },
+  });
+  readiness.subscribe(() => {
+    if (readiness.getSnapshot().phase === "database") queueMicrotask(() => readiness.retryNow());
+  });
+  assert.equal((await readiness.ensure()).phase, "access");
+  assert.equal(alternates, 0);
+});
+
+test("quick recovery from one failed request does not flash a global outage notification", async () => {
+  const readiness = createBackendReadiness({ online: () => true, startupMs: 500, probe: async () => "ready" });
+  await readiness.ensure();
+  const phases: string[] = [];
+  readiness.subscribe(() => phases.push(readiness.getSnapshot().phase));
+  await readiness.recover();
+  assert.deepEqual(phases, ["checking", "connected"]);
+});
