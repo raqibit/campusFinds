@@ -1,3 +1,4 @@
+import { ReportDescriptionAssistant } from "./report-description-assistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, PackageOpen } from "lucide-react";
 import { appendReportPhotos } from "@/lib/report-photo-validation";
@@ -269,6 +270,8 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
               {(["colour", "brand", "model"] as const).map(field => <label key={field}><span>{field[0].toUpperCase() + field.slice(1)}</span>
                 <input value={draft[field]} maxLength={field === "colour" ? 50 : 80} onChange={e => change({ [field]: e.target.value })} /></label>)}
             </div></details>
+            <ReportDescriptionAssistant accountId={accountId} type="lost" category={draft.category} title={draft.title}
+        description={draft.description} colour={draft.colour} brand={draft.brand} model={draft.model} onUse={description => change({ description, detailsUnknown: false })} />
             <p>Save a hidden mark or serial number for your private claim.</p>
           </div>}
           {step === 4 && <div className="mobile-form lost-fields">
