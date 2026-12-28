@@ -14,7 +14,17 @@ const reportWriteLimiter = rateLimit({
   message: { error: { code: "REPORT_RATE_LIMITED", message: "Too many report changes. Please try again later." } },
 });
 
+const descriptionLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 8,
+  keyGenerator: request => request.auth!.userId,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: { code: "AI_RATE_LIMITED", message: "Please write your own description or try again later." } },
+});
+
 router.get("/", actions.listReports);
+router.post("/assist-description", requireAuth, descriptionLimiter, actions.assistDescription);
 router.post("/", requireAuth, reportWriteLimiter, actions.createReport);
 router.get("/mine", requireAuth, actions.listMyReports);
 router.get("/:reportId/ownership", requireAuth, actions.getOwnership);
