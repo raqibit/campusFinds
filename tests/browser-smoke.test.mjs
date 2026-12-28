@@ -66,6 +66,7 @@ async function checkFoundCamera(page, web) {
   const previewLost = page.getByAltText("Selected photo 1");
   await previewLost.evaluate(img => img.decode());
   await button("My actual item").click();
+  assert.equal(await button("Suggest item details").count(), 0, "Guests cannot submit photos for private AI processing");
   await button("Show photo 2").click();
   await button("A similar item").click();
   await button("Make cover").click();
@@ -89,6 +90,7 @@ async function checkFoundCamera(page, web) {
   const photo = page.getByAltText("Found item photo 1", { exact: true });
   await photo.evaluate(img => img.decode());
   await page.waitForFunction(() => window.tracks.every(track => track.readyState === "ended"));
+  assert.equal(await button("Suggest item details").count(), 0);
   const first = await photo.getAttribute("src");
   await button("Retake").click();
   await button("Cancel").click();

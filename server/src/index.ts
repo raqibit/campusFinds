@@ -42,9 +42,6 @@ async function start() {
   started = true;
   console.info(JSON.stringify({ event: "api_ready", elapsedMs: Date.now() - launchedAt }));
 
-  void import("./services/staging-vision-check.js").then(module => module.checkStagingVision())
-    .catch(() => console.warn(JSON.stringify({ event: "staging_vision_check", failed: true })));
-
   if (Date.parse(process.env.CHECK_PROVIDERS_UNTIL ?? "") > Date.now()) void checkProviders();
 
   // Stop accepting work immediately, then drain in-flight requests and workers.

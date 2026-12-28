@@ -263,7 +263,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
             onSelect={selectPhotos} onNone={() => { setCamera(false); change({ photoChoice: "none" }); }}
             onKind={(index, kind) => { if (index === 0 && kind !== "actual") clearPhotoSuggestions(); setPhotos(photos.map((photo, i) => index === i ? { ...photo, kind } : photo)); setError(""); }}
             onEdit={setEditPhoto} onRemove={removePhoto} onIncludeIdPhotos={v => { setIncludeIdPhotos(v); setError(""); }} onConsent={setConsent} />}
-          {step === 1 && !camera && photos[0]?.kind === "actual" && urls[0] && draft.category !== "Identity card" &&
+          {step === 1 && accountId !== "guest" && !camera && photos[0]?.kind === "actual" && urls[0] && draft.category !== "Identity card" &&
             <VisionPhotoAssistant key={urls[0]} url={urls[0]} type="lost" onAccept={hint => {
               if (draft.category && draft.category !== hint.category) {
                 setError("The suggested category differs from your selection. Check the item details manually.");

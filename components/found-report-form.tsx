@@ -183,7 +183,7 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
 
     {step === 1 && <FoundReportPhotos photos={photos} previews={photoUrls} tool={tool} onTool={setTool} onPhotos={changePhotos}
       onNext={() => { change({ photoChoice: photos.length ? "photos" : "none" }); go(2); }}>
-      {photoUrls[0] && !isId && <VisionPhotoAssistant key={"vision-" + photoUrls[0]} url={photoUrls[0]} type="found" onAccept={acceptDetails} />}
+      {accountId !== "guest" && photoUrls[0] && !isId && <VisionPhotoAssistant key={"vision-" + photoUrls[0]} url={photoUrls[0]} type="found" onAccept={acceptDetails} />}
       {photoUrls[0] && <PhotoAssistant key={photoUrls[0]} url={photoUrls[0]} waiting={waiting} date={draft.date} onAccept={acceptDetails} />}
     </FoundReportPhotos>}
 

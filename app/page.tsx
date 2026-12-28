@@ -18,10 +18,12 @@ export default function Home() {
       </main>
     );
   }
-  if (webConfig.mode === "demo") {
+  if (webConfig.mode === "demo" || process.env.VERCEL_ENV === "preview") {
     return (
       <div className="sample-preview">
-        <aside>Preview · Sample reports only · Use fictional details</aside>
+        <aside>{webConfig.mode === "demo"
+          ? "Preview · Sample reports only · Use fictional details"
+          : "Preview · Use test data only"}</aside>
         <CampusFindApp />
       </div>
     );
