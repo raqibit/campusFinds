@@ -59,6 +59,7 @@ async function registerRegularStudent(t, browser, web) {
 }
 
 test(`Community and report uploads using ${direct ? "direct localhost" : "the Next proxy"}, refresh and logout`, { timeout: 300_000 }, async t => {
+  process.env.FEATURE_AI_DESCRIPTIONS = "false";
   const dbName = configureTestDatabase();
   const storage = await startTestStorage();
   t.after(storage.close);
@@ -223,6 +224,20 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
     new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Lagos" }).format());
   await page.getByLabel("Public description").fill("Blue canvas bag with a long strap.");
   await page.getByLabel(/Private identifying detail/).fill(evidence);
+  const assistant = page.getByRole("region", { name: "Description assistance" });
+  const draftBefore = await page.getByLabel("Public description").inputValue();
+  const suggestionRequest = page.waitForRequest(req => new URL(req.url()).pathname === "/api/reports/assist-description");
+  await button("Suggest description").click();
+  const sentFacts = (await suggestionRequest).postDataJSON();
+  assert.equal(Object.hasOwn(sentFacts, "privateDetails"), false);
+  assert.equal(JSON.stringify(sentFacts).includes(evidence), false);
+  await assistant.getByText("Suggested template", { exact: true }).waitFor();
+  assert.equal(await page.getByLabel("Public description").inputValue(), draftBefore);
+  await button("Discard").click();
+  assert.equal(await page.getByLabel("Public description").inputValue(), draftBefore);
+  await button("Suggest description").click();
+  await button("Use suggestion").click();
+  assert.match(await page.getByLabel("Public description").inputValue(), /Blue library bag was found/);
   await button("Review report").click();
   await page.getByLabel("Public preview").waitFor();
   assert.equal(await page.getByText(evidence).count(), 0);
