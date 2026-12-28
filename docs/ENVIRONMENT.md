@@ -4,6 +4,17 @@ Set local values in a git-ignored `.env` or `.env.local` using [.env.example](..
 
 Use the Vercel environment scope for each frontend deployment. Every `NEXT_PUBLIC_*` setting and the three campus labels are visible in the built site. Use Render's environment settings for API configuration and credentials. Save changes and redeploy or restart the owning service. After a change, check `/ready` through Vercel and directly on Render. Use the [provider checks](OPERATIONS.md#provider-checks) for storage and mail.
 
+## Starting a development checkout
+
+Use the folder printed by the launcher. A wrapper running `npm --prefix work/campusfind-upstream` changes the working directory. Files beside the wrapper do not configure that checkout.
+
+1. In the active checkout, create a git-ignored `.env.local` from `.env.example` if one does not already exist. Generate a fresh private JWT secret. Use a development-only Atlas user and a TLS URI ending in a database name such as `campusfind_dev`.
+2. Use the private development bucket, region and S3 endpoint from Supabase Storage. Both S3 access keys are required. A browser publishable key cannot authenticate the S3 client.
+3. Run `npm run dev -- --check` to validate the local API settings without opening a database connection, sending email or applying migrations. This checks format only. Then run `npm run dev`.
+4. For a UI-only session, explicitly choose the sample preview when prompted or run `npm run dev -- --demo`. This skips Express, clears API routing for the web process and uses fictional data. Restart without the flag to use configured services. Non-interactive launches never opt into sample mode on a configuration error.
+
+The Desktop wrapper passes these flags through `npm run start -- --check` and `npm run start -- --demo`. Inside the checkout, `npm start` remains the Next.js production command.
+
 ## Vercel and shared labels
 
 | Variable | Purpose and visibility | Development value | Production requirement | Action and redeploy |

@@ -1,4 +1,5 @@
 import { createServer } from "node:net";
+import { createInterface } from "node:readline/promises";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
@@ -7,7 +8,7 @@ import { parse } from "dotenv";
 const fileEnv = Object.assign({}, ...[".env", ".env.development", ".env.local", ".env.development.local"]
   .filter((file) => existsSync(file)).map((file) => parse(readFileSync(file))));
 
-const demo = (process.env.NEXT_PUBLIC_DEMO_MODE ?? fileEnv.NEXT_PUBLIC_DEMO_MODE) === "true";
+const apiCommand = ["--import", "tsx", "scripts/dev-api.mjs"];
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || fileEnv.NEXT_PUBLIC_API_BASE_URL || "/api";
 const proxyTarget = process.env.API_PROXY_TARGET || fileEnv.API_PROXY_TARGET || "http://127.0.0.1:5000";
 const children = new Set();
@@ -21,6 +22,18 @@ function run(args, env) {
 
 function stop() {
   for (const child of children) child.kill();
+}
+
+async function offerPreview() {
+  console.error("For sample data only, run npm run dev -- --demo. Real sign-in and uploads require the API.");
+  if (!process.stdin.isTTY || !process.stdout.isTTY || process.env.CI) return false;
+  const prompt = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const choice = await prompt.question("Start the sample preview for this session? [y/N] ");
+    return /^(y|yes)$/i.test(choice.trim());
+  } finally {
+    prompt.close();
+  }
 }
 
 async function probe(origin) {
@@ -38,13 +51,20 @@ async function probe(origin) {
 
 async function main() {
   // Pin the port so Next cannot silently move to 3001 behind a stale checkout.
-  const args = process.argv.slice(2);
+  const args = process.argv.slice(2).filter(arg => arg !== "--demo");
+  let demo = process.argv.includes("--demo") ||
+    (process.env.NEXT_PUBLIC_DEMO_MODE ?? fileEnv.NEXT_PUBLIC_DEMO_MODE) === "true";
+  console.log("CampusFind development folder:", process.cwd());
+  if (args.includes("--check")) {
+    const check = run([...apiCommand, "--check"], { ...process.env, NODE_ENV: "development" });
+    check.once("exit", code => { process.exitCode = code ?? 1; });
+    return;
+  }
   const portFlag = args.findIndex(arg => arg === "-p" || arg === "--port");
   const port = args.find(arg => arg.startsWith("--port="))?.slice(7)
     ?? (portFlag >= 0 ? args[portFlag + 1] : undefined)
     ?? process.env.PORT ?? "3000";
   if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) throw new Error("Invalid web port.");
-  console.log("CampusFind development folder:", process.cwd());
   await new Promise((resolve, reject) => {
     const listener = createServer();
     listener.once("error", error => reject(error.code === "EADDRINUSE"
@@ -62,8 +82,7 @@ async function main() {
         throw new Error("Local API port " + api.port + " is busy. Stop the old API before running npm run dev.");
       }
       if (api.protocol !== "http:" || !api.port) throw new Error("Choose a local HTTP API port in API_PROXY_TARGET.");
-      console.log("Starting the CampusFind API with the configured Atlas database.");
-      const server = run(["--import", "tsx", "server/src/index.ts"], {
+      const server = run(apiCommand, {
         ...process.env, PORT: api.port, NODE_ENV: "development",
       });
 
@@ -71,6 +90,12 @@ async function main() {
       let wait = 300;
       while (state !== "ready") {
         if (server.exitCode !== null || server.signalCode !== null) {
+          if (server.exitCode === 78) {
+            demo = await offerPreview();
+            if (demo) break;
+            process.exitCode = 78;
+            return;
+          }
           throw new Error("API startup failed. Check the fields above and the .env.local file in " + process.cwd());
         }
         if (Date.now() >= deadline) throw new Error("The API did not become ready. Check Atlas access and the migration logs.");
@@ -78,12 +103,16 @@ async function main() {
         state = await probe(api.origin);
         wait = Math.min(2000, wait * 2);
       }
-      server.once("exit", (code) => { process.exitCode = code || 1; stop(); });
+      if (!demo) server.once("exit", (code) => { process.exitCode = code || 1; stop(); });
     }
   }
 
+  if (demo) console.log("Sample preview only. No CampusFind API, real accounts or uploads.");
   const web = run(["node_modules/next/dist/bin/next", "dev", ...args], {
-    ...process.env, PORT: port, NEXT_PUBLIC_API_BASE_URL: apiBase, API_PROXY_TARGET: proxyTarget,
+    ...process.env, PORT: port,
+    NEXT_PUBLIC_DEMO_MODE: String(demo),
+    NEXT_PUBLIC_API_BASE_URL: demo ? "" : apiBase,
+    API_PROXY_TARGET: demo ? "" : proxyTarget,
   });
   web.once("exit", (code) => { process.exitCode = code || 0; stop(); });
 }
