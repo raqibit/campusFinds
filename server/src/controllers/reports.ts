@@ -1,3 +1,4 @@
+import { publicDescriptionInput, suggestDescription } from "../services/report-assistance.js";
 import { reportPageTotal } from "../services/report-search.js";
 import { browseReports } from "../services/report-browse.js";
 import { publicReport, reportFieldsForDisplay } from "../presenters/report.js";
@@ -25,6 +26,11 @@ async function findActiveReportClaim(reportId: Types.ObjectId, universityId: str
   const matchIds = await Match.find({ university: universityId, $or: [{ lostReport: reportId }, { foundReport: reportId }] }).distinct("_id");
   return Claim.exists({ match: { $in: matchIds }, status: { $in: ["pending", "more_evidence", "approved"] } });
 }
+
+export const assistDescription = asyncRoute(async (request, response) => {
+  const facts = publicDescriptionInput.parse(request.body);
+  response.set("Cache-Control", "no-store").json({ data: await suggestDescription(facts) });
+});
 
 export const listReports = asyncRoute(async (request, response) => {
   const { items, meta } = await browseReports(reportQuerySchema.parse(request.query));
