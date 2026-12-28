@@ -68,7 +68,7 @@ function ChatSubject({ item, onPickup }: { item: NonNullable<ApiChatMeta["subjec
       description: "", location: "", date: "", reporter: "", accent: "", initials: "", status: "claimed",
     }} alt="" illustrate /></div>
     <div><h2>{item.title}</h2><p><MapPin size={14} aria-hidden="true" /> {item.point}</p></div>
-    {onPickup && <button type="button" className="secondary-app-button" onClick={() => onPickup(item.handoverId)}>
+    {onPickup && item.handoverId && <button type="button" className="secondary-app-button" onClick={() => onPickup(item.handoverId!)}>
       {item.deskPickup ? "View pickup" : "View handover"}<ArrowRight size={15} aria-hidden="true" />
     </button>}
   </section>;
@@ -239,7 +239,7 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
     <CompactHeader title={room?.title || "Recovery chat"} onBack={onBack} />
     {subject && <ChatSubject item={subject} onPickup={onPickup} />}
     <div className="live-chat-toolbar">
-      <p>{room ? <><UsersRound size={16} aria-hidden="true" /> Campus members</> : <><ShieldCheck size={16} aria-hidden="true" /> Owner & finder</>}
+      <p>{room ? <><UsersRound size={16} aria-hidden="true" /> Campus members</> : <><ShieldCheck size={16} aria-hidden="true" /> Private conversation</>}
         {preferences.muted && <BellOff size={15} aria-label="Muted" />}</p>
       {!closed && <details className="chat-settings">
         <summary><Settings2 size={16} aria-hidden="true" /> Chat settings</summary>
@@ -261,7 +261,7 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
         onScroll={event => { const list = event.currentTarget; setNearBottom(list.scrollHeight - list.scrollTop - list.clientHeight < 60); }}>
         {!current && !loadIssue && <p className="workflow-note" role="status">Loading messages…</p>}
         {current && !messages.length && <div className="chat-empty"><MessageCircle size={23} aria-hidden="true" />
-          <p>{room ? room.description : "Use this chat to arrange collection for your approved claim."}</p></div>}
+          <p>{room ? room.description : subject?.handoverId ? "Arrange collection at the agreed handover point." : "Compare details here. Keep verification clues, pickup codes and contact details private. Wait for approval before handing over the item."}</p></div>}
         {messages.map((message, index) => {
           const time = new Date(message.createdAt);
           const previous = messages[index - 1];
@@ -298,7 +298,7 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
       {!closed && !flagging && <div className="live-chat-input">
         <p className="chat-typing" role="status">{typingCount > 0 && (room ? (typingCount === 1 ? "Someone is typing…" : `${typingCount} people are typing…`) : `${subject?.peerRole || "Someone"} is typing…`)}</p>
         {subject && <div className="chat-quick-replies" aria-label="Quick replies">
-          {(subject.deskPickup ? [["At the desk", "I’m at the desk."], ["Opening hours?", "When is the desk open?"]]
+          {(!subject.handoverId ? [["I can describe it", "I can share more identifying details."], ["Compare details", "Can we compare the item details privately?"]] : subject.deskPickup ? [["At the desk", "I’m at the desk."], ["Opening hours?", "When is the desk open?"]]
             : [["At meeting point", "I’m at the meeting point."], ["Reschedule", "Can we reschedule?"]]).map(([label, reply]) =>
             <button key={label} type="button" className="secondary-app-button" disabled={sendBusy} onClick={() => setDraft(reply)}>{label}</button>)}
         </div>}
@@ -321,7 +321,7 @@ export function ChatView({ session, matchId, onBack, onPickup, showToast }: {
 }) {
   if (!session || !apiConfigured || session.token === "campusfind-demo-session" || !matchId) {
     return <main className="mobile-page"><CompactHeader title="Recovery chat" onBack={onBack} />
-      <p className="workflow-note">Open an approved recovery case to chat with the owner or finder.</p></main>;
+      <p className="workflow-note">Open a match alert or active claim to chat privately.</p></main>;
   }
   return <LiveChat key={matchId} session={session} address={{ kind: "case", id: matchId }} onBack={onBack} onPickup={onPickup} showToast={showToast} />;
 }

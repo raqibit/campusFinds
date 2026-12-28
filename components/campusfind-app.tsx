@@ -133,12 +133,11 @@ export default function CampusFindApp() {
   const [matches, setMatches] = useState<ApiMatch[]>([]);
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
   const [claimTarget, setClaimTarget] = useState<ItemReport | null>(null);
-  const [postingForClaim, setPostingForClaim] = useState(false);
   const [claimFromBrowse, setClaimFromBrowse] = useState(false);
   const [linkedMatch, setLinkedMatch] = useState<ApiMatch | null>(null);
   const [activeHandoverId, setActiveHandoverId] = useState<string | null>(null);
   const [chatMatchId, setChatMatchId] = useState<string | null>(null);
-  const [chatOrigin, setChatOrigin] = useState<"match" | "notifications">("match");
+  const [chatOrigin, setChatOrigin] = useState<"match" | "notifications" | "claim">("match");
   const [handoverFromChat, setHandoverFromChat] = useState(false);
   const [forumThreadId, setForumThreadId] = useState<string | null>(null);
   const [forumProfileId, setForumProfileId] = useState<string | null>(null);
@@ -492,8 +491,8 @@ export default function CampusFindApp() {
     setProfileAttempt(attempt => attempt + 1);
   }
 
-  function startCreateReport(prefill: CreatePrefill | null = null, forClaim = false) {
-    setPostingForClaim(forClaim);
+  function startCreateReport(prefill: CreatePrefill | null = null) {
+    setToast(null);
     setCreatePrefill(prefill);
     navigate("create");
   }
@@ -726,6 +725,7 @@ export default function CampusFindApp() {
   }
 
   function openClaimNotification(actionPath?: string) {
+    if (actionPath?.startsWith("/chats/")) { openChatNotification(actionPath); return; }
     if (!session || demoMode) {
       openMatch();
       return;
@@ -879,13 +879,6 @@ export default function CampusFindApp() {
       kind: "system",
       read: false,
     });
-    if (postingForClaim && claimTarget && report.type === "lost") {
-      setPostingForClaim(false);
-      setReportListVersion(version => version + 1);
-      navigate("claim-start");
-      showToast("Lost report published. Select it to continue your claim.");
-      return;
-    }
     setSelectedReport(publishedReport || report);
     setReportListVersion(version => version + 1);
     setDetailOrigin("my-reports");
@@ -990,6 +983,8 @@ export default function CampusFindApp() {
               lost={lostReport}
               found={foundReport}
               score={matchScore}
+              directClaim={activeMatch?.scoringVersion === "direct-claim"}
+              alerted={Boolean(activeMatch?.notifiedAt && !["direct-claim", "member-selected"].includes(activeMatch.scoringVersion || ""))}
               factors={matchFactors}
               reasons={activeMatch?.reasons}
               imageCompared={activeMatch?.imageCompared}
@@ -1012,16 +1007,12 @@ export default function CampusFindApp() {
               waiting={connection.waiting && !demoMode}
               onBrowseSimilar={type => openBrowse("", "All", type)}
               prefill={createPrefill}
-              onBack={() => {
-                if (postingForClaim) { setPostingForClaim(false); navigate("claim-start"); }
-                else navigate("home");
-              }}
+              onBack={() => navigate("home")}
               onPublish={addReport}
             />
           )}
           {screen === "claim-start" && session && claimTarget && <ClaimStartView key={claimTarget.id} session={session} report={claimTarget}
             onReady={match => { setLinkedMatch(match); setActiveMatchId(match._id); setClaimFromBrowse(true); navigate("claim"); }}
-            onNew={() => startCreateReport({ type: "lost", category: claimTarget.category, skipTypeStep: true }, true)}
             onBack={() => navigate("detail")} />}
           {screen === "claim" && foundReport && (
             <ClaimView
@@ -1030,6 +1021,7 @@ export default function CampusFindApp() {
               session={session}
               demoMode={demoMode}
               onBack={() => navigate(recoveryFromCases ? "cases" : claimFromBrowse ? "claim-start" : "match")}
+              onChat={() => openChat(activeMatch?._id, "claim")}
               onDone={() => navigate(recoveryFromCases ? "cases" : "notifications")}
               showToast={showToast}
             />

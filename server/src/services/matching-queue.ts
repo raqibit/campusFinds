@@ -49,7 +49,7 @@ async function enrichReport(reportId: string) {
   const report = await Report.findById(reportId)
     .select("+localFeatures +photoFingerprints +imageKeys +editRevision +matchingConsentAt +imageEmbedding +imageEmbeddingModel +textEmbedding +textEmbeddingSourceHash")
     .lean();
-  if (!report || report.isSample || !["open", "matched"].includes(report.status)) return;
+  if (!report || report.privateClaimFor || report.isSample || !["open", "matched"].includes(report.status)) return;
 
   const update: Record<string, unknown> = {};
   let retryLocal = false;

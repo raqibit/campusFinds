@@ -7,6 +7,7 @@ const reportSchema = new Schema(
     reporter: { type: Types.ObjectId, ref: "User", required: true, index: true },
     type: { type: String, enum: ["lost", "found"], required: true, index: true },
     title: { type: String, required: true, trim: true },
+    privateClaimFor: { type: Types.ObjectId, ref: "Report", immutable: true },
     belonging: { type: Types.ObjectId, ref: "Belonging", select: false },
     campusNoticePending: { type: Boolean, select: false },
     campusNoticeCursor: { type: Types.ObjectId, select: false },

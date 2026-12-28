@@ -4,6 +4,8 @@ import { PhotoSources, PhotoTray } from "./photo-picker";
 export type LostPhoto = { file: File; kind: "actual" | "reference" | "" };
 
 interface MediaProps {
+  camera: boolean;
+  onCamera: () => void;
   photos: LostPhoto[];
   urls: (string | undefined)[];
   active: number;
@@ -30,7 +32,7 @@ export function LostReportMedia(props: MediaProps) {
   const { active, preparing } = props;
   return (
     <div className="lost-fields">
-      {!photos.length && <p>Choose up to three photos of your item or a similar one.</p>}
+      {!photos.length && !props.camera && <p>Choose up to three photos of your item or a similar one.</p>}
       {photos.length > 0 && <PhotoTray urls={urls} active={active} alt="Selected photo" disabled={preparing}
         onActive={props.onActive} onCover={props.onCover} onEdit={() => props.onEdit(active)} onRemove={() => props.onRemove(active)}>
         <fieldset className="lost-photo" disabled={preparing}>
@@ -41,9 +43,9 @@ export function LostReportMedia(props: MediaProps) {
           </button>)}
         </fieldset>
       </PhotoTray>}
-      {photos.length < MAX_REPORT_PHOTOS && <PhotoSources label="Add item photos" nativeLabel="Take a photo"
+      {photos.length < MAX_REPORT_PHOTOS && <PhotoSources cameraOpen={props.camera} galleryId="lost-report-gallery" label="Add item photos" nativeLabel={props.camera ? undefined : "Take a photo"}
         slots={MAX_REPORT_PHOTOS - photos.length} busy={preparing} onBusy={props.onBusy}
-        onSelect={props.onSelect} onError={props.onError} />}
+        onSelect={props.onSelect} onError={props.onError}>{!props.camera && <button type="button" disabled={preparing} onClick={props.onCamera}>Open camera</button>}</PhotoSources>}
       {!photos.length && <button className="lost-choice" type="button" disabled={preparing} aria-pressed={props.noPhoto} onClick={props.onNone}>
         I don’t have a photo
       </button>}

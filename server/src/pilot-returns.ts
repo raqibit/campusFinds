@@ -24,7 +24,7 @@ export async function campusReturnStats(db: mongo.Db, university: mongo.ObjectId
   const window = { $gte: start, $lt: end };
   const [reportsByDay, rows] = await Promise.all([
     db.collection("reports").aggregate<{ _id: string; count: number }>([
-      { $match: { university, type: "lost", isSample: { $ne: true }, createdAt: window } },
+      { $match: { university, type: "lost", privateClaimFor: null, isSample: { $ne: true }, createdAt: window } },
       { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } }, count: { $sum: 1 } } },
     ]).toArray(),
     db.collection("handovers").aggregate<{ completedAt: Date; elapsedMs: number | null }>([
@@ -37,7 +37,7 @@ export async function campusReturnStats(db: mongo.Db, university: mongo.ObjectId
       ], as: "pair" } },
       { $unwind: "$pair" },
       { $lookup: { from: "reports", localField: "pair.lostReport", foreignField: "_id", pipeline: [
-        { $match: { university, type: "lost" } }, { $project: { createdAt: 1 } },
+        { $match: { university, type: "lost", privateClaimFor: null } }, { $project: { createdAt: 1 } },
       ], as: "lost" } },
       { $unwind: { path: "$lost", preserveNullAndEmptyArrays: true } },
       { $project: { _id: 0, completedAt: 1, elapsedMs: { $cond: [

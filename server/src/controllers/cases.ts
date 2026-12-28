@@ -41,7 +41,7 @@ export const getAttention = asyncRoute(async (request, response) => {
   const university = new Types.ObjectId(request.auth!.universityId);
   const reportIds = await Report.find({ reporter: user, university, status: { $nin: ["archived", "returned", "rejected"] } }).distinct("_id");
   const [active] = await Match.aggregate([
-    { $match: { university, status: { $ne: "rejected" }, $or: [{ lostReport: { $in: reportIds } }, { foundReport: { $in: reportIds } }] } },
+    { $match: { university, $nor: [{ scoringVersion: "direct-claim", status: "suggested" }], status: { $ne: "rejected" }, $or: [{ lostReport: { $in: reportIds } }, { foundReport: { $in: reportIds } }] } },
     { $lookup: { from: Report.collection.name, localField: "lostReport", foreignField: "_id", pipeline: [{ $project: { reporter: 1, university: 1, status: 1, title: 1 } }], as: "lost" } },
     { $lookup: { from: Report.collection.name, localField: "foundReport", foreignField: "_id", pipeline: [{ $project: { university: 1, status: 1, title: 1 } }], as: "found" } },
     { $unwind: "$lost" }, { $unwind: "$found" },
@@ -84,7 +84,7 @@ export const listCases = asyncRoute(async (request, response) => {
     limit: z.coerce.number().int().min(1).max(25).default(10),
   }).parse(request.query);
   const reportIds = await Report.find({ reporter: userId, university: universityId, ...(reportId && { _id: reportId }) }).distinct("_id");
-  const filter = { university: universityId, $or: [{ lostReport: { $in: reportIds } }, { foundReport: { $in: reportIds } }] };
+  const filter = { university: universityId, $nor: [{ scoringVersion: "direct-claim", status: "suggested" as const }], $or: [{ lostReport: { $in: reportIds } }, { foundReport: { $in: reportIds } }] };
   const [matches, total] = await Promise.all([
     Match.find(filter).select("lostReport foundReport status score createdAt updatedAt")
       .populate<{ lostReport: CaseReport | null; foundReport: CaseReport | null }>([

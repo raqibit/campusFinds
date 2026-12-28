@@ -36,7 +36,7 @@ const schema = z.object({
   FEATURE_AI_DESCRIPTIONS: z.enum(["true", "false"]).default("false").transform(value => value === "true"),
   CLOUDFLARE_ACCOUNT_ID: z.string().trim().regex(/^[a-f0-9]{32}$/i).optional().or(z.literal("")),
   CLOUDFLARE_AI_TOKEN: z.string().trim().max(500).optional(),
-  CLOUDFLARE_AI_MODEL: z.enum(["@cf/google/gemma-4-26b-a4b-it", "@cf/meta/llama-4-scout-17b-16e-instruct"]).default("@cf/google/gemma-4-26b-a4b-it"),
+  CLOUDFLARE_AI_MODEL: z.enum(["@cf/google/gemma-4-26b-a4b-it", "@cf/meta/llama-4-scout-17b-16e-instruct"]).default("@cf/meta/llama-4-scout-17b-16e-instruct"),
   AI_DESCRIPTION_DAILY_LIMIT: z.coerce.number().int().min(1).max(100).default(50),
   OPENAI_API_KEY: z.string().optional(),
   OPENAI_EMBEDDING_MODEL: z.string().default("text-embedding-3-small"),

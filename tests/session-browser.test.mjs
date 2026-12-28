@@ -320,6 +320,7 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   await button("Publish report").click();
   const result = await creation;
   assert.equal(result.status(), 201);
+  const foundData = (await result.json()).data;
   const data = result.request().postDataJSON();
   assert.equal(data.location.label, "Kenneth Dike Library");
   assert.equal(data.location.latitude, undefined);
@@ -335,6 +336,7 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   assert.equal(await restoredAgain, 200);
   await button("Post an item").click();
   await page.getByRole("button", { name: /I lost an item/ }).click();
+  await page.getByRole("button", { name: "Take photo", exact: true }).waitFor();
   const side = await sharp(png).resize(60, 60).jpeg().toBuffer();
   await page.getByLabel("Add item photos").setInputFiles([
     { name: "front.png", mimeType: "image/png", buffer: png },
@@ -344,12 +346,23 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   await button("Show photo 2").click();
   await button("My actual item").click();
   await button("Make cover").click();
+  await page.route("**/api/reports/assist-photo", async route => {
+    const payload = route.request().postDataJSON();
+    assert.equal(payload.consent, true);
+    assert.equal(payload.type, "lost");
+    assert.match(payload.image, /^data:image\/jpeg;base64,/);
+    await route.fulfill({ json: { data: { title: "Blue laptop charger", category: "Electronics", colour: "Blue", description: "Blue charger with a short cable." } } });
+  });
+  await page.getByRole("checkbox", { name: /Allow Cloudflare AI/ }).check();
+  await button("Suggest item details").click();
+  await button("Use AI details").click();
+  await page.unroute("**/api/reports/assist-photo");
   await button("Continue").click();
-  await button("Electronics").click();
+  assert.equal(await button("Electronics").getAttribute("aria-pressed"), "true");
   await button("Continue").click();
   const lostTitle = "Blue laptop charger";
-  await page.getByLabel("Item name", { exact: true }).fill(lostTitle);
-  await page.getByLabel(/Visible details/).fill("Blue charger with a short cable.");
+  assert.equal(await page.getByLabel("Item name", { exact: true }).inputValue(), lostTitle);
+  assert.equal(await page.getByLabel(/Visible details/).inputValue(), "Blue charger with a short cable.");
   await button("Continue").click();
   await page.getByLabel("Last seen at", { exact: true }).fill("Independence Hall");
   await page.getByLabel("Last-seen date").fill("2026-01-01");
@@ -366,4 +379,36 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   await page.getByRole("heading", { name: lostTitle, exact: true }).first().waitFor();
   const publicCover = page.locator('.detail-page img[src*="/uploads/public"]').first();
   assert.equal(await publicCover.evaluate(async img => { await img.decode(); return img.naturalWidth; }), 60);
+
+  // A second campus member claims the found item directly; no public loss is created.
+  const claimant = await User.create({ university: campus._id, email: "claimant-test@ui.edu.ng", fullName: "Claim Test Student",
+    matricNumber: "TEST4567", verified: true, passwordHash: await bcrypt.hash(password, 4) });
+  const second = await browser.newPage({ viewport: { width: 360, height: 740 }, reducedMotion: "reduce" });
+  t.after(() => second.close());
+  const click = name => second.getByRole("button", { name, exact: true }).filter({ visible: true }).first().click();
+  await second.addInitScript(() => localStorage.setItem("campusfind_mobile_onboarding_v1", "seen"));
+  await second.goto(web, { waitUntil: "domcontentloaded" });
+  await click("Community");
+  await click("Sign in to join");
+  await click("Log in with school email");
+  await second.getByLabel("School email", { exact: true }).fill(claimant.email);
+  await second.getByLabel("Password", { exact: true }).fill(password);
+  await click("Sign in");
+  await second.getByRole("button", { name: "New discussion", exact: true }).waitFor();
+  await second.goto(web + "/?report=" + foundData._id, { waitUntil: "domcontentloaded" });
+  await second.getByRole("heading", { name: "Black wallet", exact: true }).first().waitFor();
+  await click("This may be mine");
+  await click("Claim this item");
+  await second.getByLabel("Private identifying detail").fill("Small tear inside the wallet lining.");
+  await second.getByRole("checkbox", { name: /I confirm that this item belongs/ }).check();
+  await click("Submit claim");
+  await second.getByRole("heading", { name: "Your claim is submitted." }).waitFor();
+  await click("Message finder");
+  await second.getByRole("textbox", { name: "Write a message" }).fill("Can we compare the identifying details?");
+  await click("Send message");
+  await second.getByText("Can we compare the identifying details?", { exact: true }).waitFor();
+  const { Report } = await import("../server/src/models/report.ts");
+  assert.equal(await Report.countDocuments({ reporter: claimant._id, privateClaimFor: null }), 0);
+  await page.goto(web + "/?report=" + foundData._id, { waitUntil: "domcontentloaded" });
+  await page.getByText("Negotiating · 1 claim", { exact: true }).waitFor();
 });
