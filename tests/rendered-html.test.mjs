@@ -11,9 +11,17 @@ test("the production build renders the CampusFind entry and serves its client as
   const samplePreview = process.env.VERCEL_ENV === "preview"
     && process.env.CAMPUSFIND_PREVIEW_FIXTURES === "true"
     && !process.env.NEXT_PUBLIC_API_BASE_URL?.trim()
+    && !process.env.API_PROXY_TARGET?.trim()
     && process.env.NEXT_PUBLIC_MAINTENANCE_MODE !== "true";
   assert.equal(html.includes("Sample reports only"), samplePreview);
-  if (samplePreview) assert.match(html, /name="robots" content="noindex, nofollow"/);
+  const apiPreview = process.env.VERCEL_ENV === "preview" && !samplePreview
+    && Boolean(process.env.API_PROXY_TARGET?.trim() || process.env.NEXT_PUBLIC_API_BASE_URL?.trim())
+    && process.env.NEXT_PUBLIC_MAINTENANCE_MODE !== "true";
+  assert.equal(html.includes("Preview · Use test data only"), apiPreview);
+  if (apiPreview || samplePreview) {
+    assert.match(html, /name="robots" content="noindex, nofollow"/);
+    assert.doesNotMatch(html, /CampusFind is temporarily unavailable/);
+  }
   if (html.includes("CampusFind is temporarily unavailable")) {
     assert.match(html, /name="robots" content="noindex, nofollow"/);
     assert.doesNotMatch(html, /http:\/\/localhost:3000/);

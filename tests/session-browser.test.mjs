@@ -358,11 +358,11 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   await button("Use AI details").click();
   await page.unroute("**/api/reports/assist-photo");
   await button("Continue").click();
-  await button("Electronics").click();
+  assert.equal(await button("Electronics").getAttribute("aria-pressed"), "true");
   await button("Continue").click();
   const lostTitle = "Blue laptop charger";
-  await page.getByLabel("Item name", { exact: true }).fill(lostTitle);
-  await page.getByLabel(/Visible details/).fill("Blue charger with a short cable.");
+  assert.equal(await page.getByLabel("Item name", { exact: true }).inputValue(), lostTitle);
+  assert.equal(await page.getByLabel(/Visible details/).inputValue(), "Blue charger with a short cable.");
   await button("Continue").click();
   await page.getByLabel("Last seen at", { exact: true }).fill("Independence Hall");
   await page.getByLabel("Last-seen date").fill("2026-01-01");
