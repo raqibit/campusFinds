@@ -9,6 +9,7 @@ export function publicReportFilter(university: Types.ObjectId) {
   return {
     university,
     trashedAt: null,
+    privateClaimFor: null,
     status: { $in: ["open", "matched", "claimed", "returned"] as const },
     ...(env.NODE_ENV === "production" && { isSample: { $ne: true } }),
   };

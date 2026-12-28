@@ -21,7 +21,7 @@ export interface CreateViewProps {
 export function CreateView(props: CreateViewProps) {
   const [selected, select] = useState<ReportType | null>(props.prefill?.skipTypeStep ? props.prefill.type : null);
   const back = props.prefill?.skipTypeStep ? props.onBack : () => select(null);
-  if (selected === "lost") return <LostReportWizard {...props} onBack={back} />;
+  if (selected === "lost") return <LostReportWizard {...props} onBack={back} openCamera={!props.prefill?.skipTypeStep || props.prefill.openCamera === true} />;
   if (selected === "found") return <FoundReportForm {...props} onBack={back}
     openCamera={!props.prefill?.skipTypeStep || props.prefill.openCamera === true} />;
 
@@ -37,7 +37,7 @@ export function CreateView(props: CreateViewProps) {
         </button>
         <button type="button" onClick={() => select("lost")}>
           <span><PackageOpen size={25} aria-hidden /></span>
-          <div><b>I lost an item</b><small>Start with a photo or description</small></div>
+          <div><b>I lost an item</b><small>Open camera or choose a photo</small></div>
           <ArrowRight size={20} aria-hidden />
         </button>
       </div>

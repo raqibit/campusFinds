@@ -255,11 +255,11 @@ export const getCurrentAccount = asyncRoute(async (request, response) => {
 
 export const getAccountActivity = asyncRoute(async (request, response) => {
   const { userId, universityId } = request.auth!;
-  const ownedReports = { reporter: userId, university: universityId };
+  const ownedReports = { reporter: userId, university: universityId, privateClaimFor: null };
   const [reports, claims, returns] = await Promise.all([
     Report.countDocuments(ownedReports),
     Claim.countDocuments({ claimant: userId }),
-    Report.countDocuments({ ...ownedReports, status: "returned" }),
+    Report.countDocuments({ reporter: userId, university: universityId, status: "returned" }),
   ]);
   response.json({ data: { reports, claims, returns } });
 });

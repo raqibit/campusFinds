@@ -39,7 +39,13 @@ export async function suggestReportDescription(input: { type: ReportType; catego
   return response.data;
 }
 
+export async function suggestReportFromPhoto(type: ReportType, image: string, signal?: AbortSignal) {
+  const result = await request<{ data: import("./found-photo").PhotoSuggestion | null }>("/reports/assist-photo", { method: "POST", body: JSON.stringify({ type, image, consent: true }), signal });
+  return result.data;
+}
+
 export interface ApiReport {
+  recoverySummary?: import("./types").RecoverySummary;
   isSample?: boolean;
   moderationDecision?: { reason: string; action: string; at: string };
   appealPending?: boolean;
@@ -60,6 +66,8 @@ export interface ApiReport {
 }
 
 export interface ApiMatch {
+  scoringVersion?: string;
+  notifiedAt?: string | null;
   reasons?: string[];
   imageCompared?: boolean;
   _id: string;
@@ -186,7 +194,7 @@ export interface ApiChatMeta {
   readThrough: ApiChatPosition | null;
   seen: ApiChatPosition | null;
   hasMore: boolean;
-  subject?: { id: string; title: string; category: ItemCategory; type: ReportType; images?: string[]; handoverId: string; point: string; deskPickup: boolean; peerRole: string };
+  subject?: { id: string; title: string; category: ItemCategory; type: ReportType; images?: string[]; handoverId?: string; point: string; deskPickup: boolean; peerRole: string };
 }
 
 export type ChatAddress = { kind: "case" | "room"; id: string };
@@ -590,6 +598,11 @@ export async function listMyMatches(token: string, signal?: AbortSignal) {
 export async function getMatch(token: string, matchId: string) {
   const response = await request<{ data: ApiMatch }>(`/matches/${encodeURIComponent(matchId)}`, {}, token);
   return response.data;
+}
+
+export async function startDirectClaim(token: string, foundId: string) {
+  const { data } = await request<{ data: { id: string } }>("/matches/direct-claim", { method: "POST", body: JSON.stringify({ foundId }) }, token);
+  return getMatch(token, data.id);
 }
 
 export async function compareReportsForClaim(token: string, lostId: string, foundId: string) {

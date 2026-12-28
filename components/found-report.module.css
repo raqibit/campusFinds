@@ -142,3 +142,10 @@
   .photos .tools button { flex: 1; padding: 4px; }
   .photos .tools button:nth-child(2) { flex: 1.5; }
 }
+
+.cameraHint { color: #e2e8e4; display: block; text-align: center; padding: 0 8px 12px; font-size: .75rem; }
+
+.viewfinder { touch-action: pan-x; }
+.assist > strong { display: flex; align-items: center; gap: 7px; }
+.assist > label { display: flex; gap: 8px; align-items: flex-start; font-size: .82rem; line-height: 1.4; }
+.assist > label > input { flex: 0 0 auto; width: 18px; height: 18px; accent-color: var(--accent); }

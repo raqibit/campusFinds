@@ -4,6 +4,7 @@ import { ArrowRight, MapPin, ShieldCheck } from "lucide-react";
 import { clearReportDraft, newReportDraft, restoreReportDraft, saveReportDraft, type ReportDraft } from "@/lib/report-draft";
 import type { ItemCategory, ItemReport } from "@/lib/types";
 import type { PhotoSuggestion } from "@/lib/found-photo";
+import { VisionPhotoAssistant } from "./vision-photo-assistant";
 import { PhotoAssistant } from "./photo-assistant";
 import { DraftConnectionNote } from "./draft-connection-note";
 import { CampusLocationField } from "./campus-location-field";
@@ -182,6 +183,7 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
 
     {step === 1 && <FoundReportPhotos photos={photos} previews={photoUrls} tool={tool} onTool={setTool} onPhotos={changePhotos}
       onNext={() => { change({ photoChoice: photos.length ? "photos" : "none" }); go(2); }}>
+      {photoUrls[0] && !isId && <VisionPhotoAssistant key={"vision-" + photoUrls[0]} url={photoUrls[0]} type="found" onAccept={acceptDetails} />}
       {photoUrls[0] && <PhotoAssistant key={photoUrls[0]} url={photoUrls[0]} waiting={waiting} date={draft.date} onAccept={acceptDetails} />}
     </FoundReportPhotos>}
 

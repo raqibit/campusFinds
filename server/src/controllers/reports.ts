@@ -1,4 +1,5 @@
-import { publicDescriptionInput, suggestDescription } from "../services/report-assistance.js";
+import { recoverySummaries } from "../services/recovery-summary.js";
+import { publicDescriptionInput, suggestDescription, photoDescriptionInput, suggestFromPhoto } from "../services/report-assistance.js";
 import { reportPageTotal } from "../services/report-search.js";
 import { browseReports } from "../services/report-browse.js";
 import { publicReport, reportFieldsForDisplay } from "../presenters/report.js";
@@ -32,9 +33,15 @@ export const assistDescription = asyncRoute(async (request, response) => {
   response.set("Cache-Control", "no-store").json({ data: await suggestDescription(facts) });
 });
 
+export const assistPhoto = asyncRoute(async (request, response) => {
+  const input = photoDescriptionInput.parse(request.body);
+  response.set("Cache-Control", "no-store").json({ data: await suggestFromPhoto(input) });
+});
+
 export const listReports = asyncRoute(async (request, response) => {
   const { items, meta } = await browseReports(reportQuerySchema.parse(request.query));
-  response.json({ data: items.map(publicReport), meta });
+  const summary = await recoverySummaries(items);
+  response.json({ data: items.map(item => ({ ...publicReport(item), recoverySummary: summary.get(String(item._id)) })), meta });
 });
 
 export const createReport = asyncRoute(async (request, response) => {
@@ -44,7 +51,7 @@ export const createReport = asyncRoute(async (request, response) => {
   // The built-in unique _id index arbitrates simultaneous retries, even on a standalone database.
   const recordId = submissionId ? new Types.ObjectId(createHash("sha256")
     .update(["campusfind/report/v1", universityId, userId, submissionId].join(":")).digest().subarray(0, 12)) : new Types.ObjectId();
-  const scope = { _id: recordId, reporter: userId, university: universityId };
+  const scope = { _id: recordId, reporter: userId, university: universityId, privateClaimFor: null };
   const finish = async (replayed: boolean) => {
     const report = await Report.findOne({ ...scope, trashedAt: null }).select(reportFieldsForDisplay).lean();
     if (!report) throw new AppError(409, "This report has been removed.", "REPORT_REMOVED");
@@ -79,6 +86,7 @@ export const listMyReports = asyncRoute(async (request, response) => {
   const filter = {
     university: request.auth!.universityId,
     reporter: request.auth!.userId,
+    privateClaimFor: null,
     trashedAt: query.trash === "true" ? { $ne: null } : null,
     ...(query.status ? { status: query.status } : {}),
     ...(query.active === "true" ? { status: { $in: editableStatuses } } : {}),
@@ -101,13 +109,13 @@ export const listMyReports = asyncRoute(async (request, response) => {
 
 export const getOwnership = asyncRoute(async (request, response) => {
   const { userId, universityId } = request.auth!;
-  const mine = Types.ObjectId.isValid(String(request.params.reportId)) && await Report.exists({ _id: request.params.reportId, university: universityId, reporter: userId, trashedAt: null });
+  const mine = Types.ObjectId.isValid(String(request.params.reportId)) && await Report.exists({ _id: request.params.reportId, privateClaimFor: null, university: universityId, reporter: userId, trashedAt: null });
   response.json({ data: Boolean(mine) });
 });
 
 export const getManagedReport = asyncRoute(async (request, response) => {
   const { userId, universityId } = request.auth!;
-  const report = await Report.findOne({ _id: request.params.reportId, university: universityId, reporter: userId, trashedAt: null })
+  const report = await Report.findOne({ _id: request.params.reportId, privateClaimFor: null, university: universityId, reporter: userId, trashedAt: null })
     .select("type title category publicDescription attributes location happenedAt timeWindow imageUrls photoKinds status +privateDetails +imageKeys +matchingConsentAt +editRevision").lean();
   if (!report) throw new AppError(404, "Report not found in your account.", "REPORT_NOT_FOUND");
   const stored = (report.imageKeys || []).map((key) => ({ key, url: publicReportImageUrl(key) }));
@@ -142,12 +150,13 @@ export const getReport = asyncRoute(async (request, response) => {
     .populate("reporter", "verified")
     .lean();
   if (!report) throw new AppError(404, "Report not found.", "REPORT_NOT_FOUND");
-  response.json({ data: publicReport(report) });
+  const summary = await recoverySummaries([report]);
+  response.json({ data: { ...publicReport(report), recoverySummary: summary.get(String(report._id)) } });
 });
 
 export const updateReport = asyncRoute(async (request, response) => {
   const { revision, retainedPhotoUrls, imageKeys, photoKinds, consentImageAnalysis, ...fields } = reportEditSchema.parse(request.body);
-  const report = await Report.findOne({ _id: request.params.reportId, university: request.auth!.universityId })
+  const report = await Report.findOne({ _id: request.params.reportId, privateClaimFor: null, university: request.auth!.universityId })
     .select("+editRevision +imageKeys +matchingConsentAt");
   if (!report) throw new AppError(404, "Report not found.", "REPORT_NOT_FOUND");
   if (report.reporter.toString() !== request.auth!.userId && request.auth!.role !== "admin") {
@@ -227,7 +236,7 @@ export const updateReport = asyncRoute(async (request, response) => {
 
 export const rematchReport = asyncRoute(async (request, response) => {
   const reportId = String(request.params.reportId);
-  const report = await Report.findOne({ _id: reportId, university: request.auth!.universityId, trashedAt: null }).lean();
+  const report = await Report.findOne({ _id: reportId, privateClaimFor: null, university: request.auth!.universityId, trashedAt: null }).lean();
   if (!report) throw new AppError(404, "Report not found.", "REPORT_NOT_FOUND");
   if (report.isSample) throw new AppError(409, "Sample reports don’t participate in matching.", "SAMPLE_REPORT");
   if (report.reporter.toString() !== request.auth!.userId && request.auth!.role !== "admin") {
@@ -239,7 +248,7 @@ export const rematchReport = asyncRoute(async (request, response) => {
 
 export const resolveReport = asyncRoute(async (request, response) => {
   const { reason } = z.object({ reason: z.literal("self_recovered").optional() }).parse(request.body ?? {});
-  const report = await Report.findOne({ _id: request.params.reportId, university: request.auth!.universityId, trashedAt: null });
+  const report = await Report.findOne({ _id: request.params.reportId, privateClaimFor: null, university: request.auth!.universityId, trashedAt: null });
   if (!report) throw new AppError(404, "Report not found.", "REPORT_NOT_FOUND");
   if (report.reporter.toString() !== request.auth!.userId && request.auth!.role !== "admin") {
     throw new AppError(403, "You cannot resolve this report.", "FORBIDDEN");
@@ -270,7 +279,7 @@ export const resolveReport = asyncRoute(async (request, response) => {
 });
 
 export const restoreReport = asyncRoute(async (request, response) => {
-  const scope = { _id: request.params.reportId, university: request.auth!.universityId, reporter: request.auth!.userId };
+  const scope = { _id: request.params.reportId, privateClaimFor: null, university: request.auth!.universityId, reporter: request.auth!.userId };
   const report = await Report.findOne(scope).select("+trashedAt +restoreStatus").orFail(() => new AppError(404, "Report not found.", "REPORT_NOT_FOUND"));
   const status = report.trashedAt ? report.restoreStatus ?? "open" : report.status;
   if (report.trashedAt) {
@@ -284,7 +293,7 @@ export const restoreReport = asyncRoute(async (request, response) => {
 });
 
 export const deletePermanently = asyncRoute(async (request, response) => {
-  const removed = await Report.findOneAndDelete({ _id: request.params.reportId, university: request.auth!.universityId,
+  const removed = await Report.findOneAndDelete({ _id: request.params.reportId, privateClaimFor: null, university: request.auth!.universityId,
     reporter: request.auth!.userId, status: "archived", trashedAt: { $ne: null }, "moderationHistory.0": { $exists: false } }).select("+imageKeys");
   if (!removed) throw new AppError(404, "Report not found in your trash.", "REPORT_NOT_FOUND");
   // Unreferenced photos that fail to delete here are retried by storage cleanup.
@@ -295,7 +304,7 @@ export const deletePermanently = asyncRoute(async (request, response) => {
 });
 
 export const trashReport = asyncRoute(async (request, response) => {
-  const report = await Report.findOne({ _id: request.params.reportId, university: request.auth!.universityId }).select("+trashedAt +editRevision");
+  const report = await Report.findOne({ _id: request.params.reportId, privateClaimFor: null, university: request.auth!.universityId }).select("+trashedAt +editRevision");
   if (!report) throw new AppError(404, "Report not found.", "REPORT_NOT_FOUND");
   if (report.reporter.toString() !== request.auth!.userId && request.auth!.role !== "admin") {
     throw new AppError(403, "You cannot delete this report.", "FORBIDDEN");

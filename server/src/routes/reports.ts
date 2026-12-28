@@ -25,6 +25,7 @@ const descriptionLimiter = rateLimit({
 
 router.get("/", actions.listReports);
 router.post("/assist-description", requireAuth, descriptionLimiter, actions.assistDescription);
+router.post("/assist-photo", requireAuth, descriptionLimiter, actions.assistPhoto);
 router.post("/", requireAuth, reportWriteLimiter, actions.createReport);
 router.get("/mine", requireAuth, actions.listMyReports);
 router.get("/:reportId/ownership", requireAuth, actions.getOwnership);

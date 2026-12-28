@@ -193,7 +193,7 @@ function sharedClues(a: MatchableReport, b: MatchableReport) {
 
 export async function createMatchSuggestions(reportId: string, threshold = env.MATCH_CANDIDATE_THRESHOLD, notificationThreshold = env.MATCH_ALERT_THRESHOLD) {
   const report = await Report.findById(reportId).select("+localFeatures +photoFingerprints +imageEmbedding +imageEmbeddingModel +textEmbedding +textEmbeddingModel").lean();
-  if (!report || report.isSample || !["open", "matched"].includes(report.status)) return [];
+  if (!report || report.privateClaimFor || report.isSample || !["open", "matched"].includes(report.status)) return [];
 
   // Publication bounds the candidate search for an unknown date, but never supplies a date signal.
   const anchor = report.happenedAt ?? report.createdAt;
@@ -205,6 +205,7 @@ export async function createMatchSuggestions(reportId: string, threshold = env.M
     _id: { $ne: report._id },
     university: report.university,
     isSample: { $ne: true },
+    privateClaimFor: null, trashedAt: null,
     reporter: { $ne: report.reporter },
     type: report.type === "lost" ? "found" : "lost",
     status: { $in: ["open", "matched"] },

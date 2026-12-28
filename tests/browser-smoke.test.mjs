@@ -36,8 +36,25 @@ async function checkFoundCamera(page, web) {
   await button(/I found an item/).waitFor();
   assert.equal(await page.evaluate(() => window.requests.length), 0);
   await button(/I lost an item/).click();
-  await page.getByRole("heading", { name: "Do you have a photo of your item?" }).waitFor();
+  await page.getByRole("heading", { name: "Add a photo of your item" }).waitFor();
+  await page.waitForFunction(() => document.querySelector("video")?.videoWidth > 0);
   const picker = page.getByLabel("Add item photos");
+  const choosing = page.waitForEvent("filechooser");
+  assert.equal(await page.locator(".app-toast").count(), 0, "Old report alerts must not cover camera controls");
+  await button("Gallery").click({ trial: true });
+  const rect = await page.locator("video").boundingBox();
+  const input = await page.context().newCDPSession(page);
+  const point = y => [{ x: rect.x + rect.width / 2, y: rect.y + y }];
+  try {
+    await input.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await input.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(rect.height - 20) });
+    await input.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(40) });
+    await input.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } finally {
+    await input.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await input.detach();
+  }
+  const lostGallery = await choosing;
   const photoFile = { name: "wallet.jpg", mimeType: "image/jpeg", buffer: await page.evaluate(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 90;
@@ -45,7 +62,7 @@ async function checkFoundCamera(page, web) {
     return canvas.toDataURL("image/jpeg").split(",")[1];
   }).then(data => Buffer.from(data, "base64")) };
   const other = { ...photoFile, name: "keys.jpg" };
-  await picker.setInputFiles([photoFile, other]);
+  await lostGallery.setFiles([photoFile, other]);
   const previewLost = page.getByAltText("Selected photo 1");
   await previewLost.evaluate(img => img.decode());
   await button("My actual item").click();
@@ -64,7 +81,7 @@ async function checkFoundCamera(page, web) {
   await button(/I found an item/).click();
   await page.waitForFunction(() => document.querySelector("video")?.videoWidth > 0);
   const requests = await page.evaluate(() => window.requests);
-  assert.equal(requests.length, 1);
+  assert.equal(requests.length, 2);
   assert.equal(requests[0].audio, false);
   assert.equal(requests[0].video.facingMode.ideal, "environment");
   assert.equal(await page.getByLabel("Item name", { exact: true }).count(), 0);

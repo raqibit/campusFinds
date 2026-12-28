@@ -6,7 +6,7 @@ export async function recoveryCohort(db: mongo.Db, university: mongo.ObjectId, s
   const cohortStart = new Date(start.getTime() - followUp);
   const cohortEnd = new Date(end.getTime() - followUp);
   const reports = {
-    university, type: "lost", isSample: { $ne: true }, status: { $ne: "rejected" },
+    university, type: "lost", privateClaimFor: null, isSample: { $ne: true }, status: { $ne: "rejected" },
     createdAt: { $gte: cohortStart, $lt: cohortEnd },
   };
   const [eligible, counts] = await Promise.all([

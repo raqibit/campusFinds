@@ -57,6 +57,7 @@ export async function memberMatches(member: Member, page: number, limit: number)
       $or: [{ lostReport: { $in: ids } }, { foundReport: { $in: ids } }],
     } },
     ...joinReports(university),
+    { $match: { $nor: [{ scoringVersion: "direct-claim", status: "suggested" }] } },
     { $facet: {
       rows: [{ $sort: { score: -1, createdAt: -1, _id: -1 } }, { $skip: (page - 1) * limit }, { $limit: limit }],
       count: [{ $count: "total" }],
@@ -73,6 +74,7 @@ export async function memberMatch(member: Member, id: string, action: "view" | "
     ...joinReports(university),
   ]);
   if (!pair) throw new AppError(404, "Match unavailable.", "MATCH_NOT_FOUND");
+  if (pair.scoringVersion === "direct-claim" && pair.status === "suggested" && String(pair.lostReport.reporter) !== member.userId) throw new AppError(404, "Match unavailable.", "MATCH_NOT_FOUND");
   const participant = [pair.lostReport, pair.foundReport].some(report => String(report.reporter) === member.userId);
   if (!participant && member.role !== "admin") throw new AppError(403, "You cannot " + action + " this match.", "FORBIDDEN");
   return present(pair);

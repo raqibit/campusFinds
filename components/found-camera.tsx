@@ -1,18 +1,20 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Camera, X } from "lucide-react";
+import { Camera, Images, X } from "lucide-react";
 import styles from "./found-report.module.css";
 
 interface CameraProps {
   onCapture: (photo: File) => void;
   onCancel: () => void;
+  onGallery?: () => void;
   onError: (message: string) => void;
 }
 
 const unavailable = "Camera unavailable. Choose a photo or continue without one.";
 
 // Only mounted after an explicit camera action, never by a link or draft restore.
-export function FoundCamera({ onCapture, onCancel, onError }: CameraProps) {
+export function FoundCamera({ onCapture, onCancel, onError, onGallery }: CameraProps) {
   const video = useRef<HTMLVideoElement>(null);
+  const touch = useRef<{ x: number; y: number } | null>(null);
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState(false);
   const failed = useEffectEvent(onError);
@@ -107,7 +109,9 @@ export function FoundCamera({ onCapture, onCancel, onError }: CameraProps) {
   }
 
   return <div className={styles.camera}>
-    <div className={styles.viewfinder}>
+    <div className={styles.viewfinder} onTouchStart={event => { const p = event.touches[0]; touch.current = { x: p.clientX, y: p.clientY }; }}
+      onTouchEnd={event => { const start = touch.current; touch.current = null; const p = event.changedTouches[0];
+        if (start && start.y - p.clientY > 65 && Math.abs(start.x - p.clientX) < 90) onGallery?.(); }}>
       <video ref={video} muted playsInline autoPlay aria-label="Live camera preview" />
       {!ready && <p role="status">Opening camera…</p>}
     </div>
@@ -116,6 +120,8 @@ export function FoundCamera({ onCapture, onCancel, onError }: CameraProps) {
       <button type="button" className={styles.shutter} aria-label="Take photo" disabled={!ready || saving} onClick={capture}>
         <Camera aria-hidden size={26} />
       </button>
+      {onGallery && <button type="button" onClick={onGallery}><Images size={19} aria-hidden /> Gallery</button>}
     </div>
+    {onGallery && <small className={styles.cameraHint}>Swipe up on the preview to choose from your gallery.</small>}
   </div>;
 }

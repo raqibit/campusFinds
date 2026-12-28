@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, ClipboardList, PackageSearch } from "lucide-react";
+import { ArrowRight, ClipboardList, MessageCircle } from "lucide-react";
 import { CompactHeader, Pagination } from "@/components/campusfind-ui";
 import { ReportImage } from "@/components/report-ui";
-import { compareReportsForClaim, listMyReports, type ApiSession, type ApiMatch } from "@/lib/api";
+import { compareReportsForClaim, startDirectClaim, listMyReports, type ApiSession, type ApiMatch } from "@/lib/api";
 import type { ItemReport } from "@/lib/types";
 
-export function ClaimStartView({ report, session, onReady, onNew, onBack }: {
-  report: ItemReport; session: ApiSession; onReady: (match: ApiMatch) => void; onNew: () => void; onBack: () => void;
+export function ClaimStartView({ report, session, onReady, onBack }: {
+  report: ItemReport; session: ApiSession; onReady: (match: ApiMatch) => void; onBack: () => void;
 }) {
   const [page, setPage] = useState(1);
   const [retry, setRetry] = useState(0);
@@ -22,11 +22,11 @@ export function ClaimStartView({ report, session, onReady, onNew, onBack }: {
     return () => { active = false; };
   }, [page, report.category, retry, session.token]);
 
-  async function selectReport(id: string) {
+  async function selectReport(id?: string) {
     if (busy) return;
     setBusy(true);
     setActionError("");
-    try { onReady(await compareReportsForClaim(session.token, id, report.id)); }
+    try { onReady(id ? await compareReportsForClaim(session.token, id, report.id) : await startDirectClaim(session.token, report.id)); }
     catch (error) { setActionError(error instanceof Error ? error.message : "The comparison could not be started."); }
     finally { setBusy(false); }
   }
@@ -36,8 +36,10 @@ export function ClaimStartView({ report, session, onReady, onNew, onBack }: {
     <section className="claim-item"><div><ReportImage report={report} alt="" illustrate /></div>
       <span><small>Found item</small><strong>{report.title}</strong><p>{report.location}</p></span></section>
     <section className="claim-start-list" aria-labelledby="claim-source-title">
-      <h2 id="claim-source-title">Choose your lost report</h2>
-      <p>Link the report for your item, then tell a campus reviewer how you can identify it.</p>
+      <h2 id="claim-source-title">Is this your item?</h2>
+      <p>Share one private detail to start a claim and message the finder. No new public report is needed.</p>
+      <button className="primary-app-button" type="button" onClick={() => void selectReport()} disabled={busy}><MessageCircle size={18} aria-hidden="true" /> Claim this item</button>
+      <h3>Or link an existing lost report</h3>
       {failed ? <div className="workflow-note"><p role="alert">{failed}</p><button type="button" className="secondary-app-button" onClick={() => { setFailed(""); setRetry(value => value + 1); }}>Try again</button></div>
         : result?.meta.page !== page ? <p role="status">Loading your reports…</p>
           : result.data.length ? <ul>{result.data.map(item => <li key={item._id}>
@@ -48,7 +50,7 @@ export function ClaimStartView({ report, session, onReady, onNew, onBack }: {
       {result && <Pagination label="Lost reports" page={page} pageCount={Math.min(500, Math.ceil(result.meta.total / result.meta.limit))} disabled={busy} onPage={setPage} />}
       {actionError && <p className="workflow-error" role="alert">{actionError}</p>}
       {busy && <p role="status">Preparing your claim…</p>}
-      <button className="primary-app-button" type="button" onClick={onNew} disabled={busy}><PackageSearch size={18} aria-hidden="true" /> Create a lost report</button>
+
     </section>
   </main>;
 }

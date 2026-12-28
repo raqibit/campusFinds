@@ -44,6 +44,7 @@ export function MatchView({
   lost,
   found,
   score,
+  directClaim, alerted,
   factors: matchFactors,
   reasons, imageCompared,
   status,
@@ -57,6 +58,8 @@ export function MatchView({
   lost: ItemReport;
   found: ItemReport;
   score: number;
+  directClaim?: boolean;
+  alerted?: boolean;
   factors: ApiMatch["factors"];
   reasons?: string[];
   imageCompared?: boolean;
@@ -84,16 +87,16 @@ export function MatchView({
 
   return (
     <main className="mobile-page match-page">
-      <CompactHeader title="Possible match" onBack={onBack} />
+      <CompactHeader title={directClaim ? "Recovery case" : "Possible match"} onBack={onBack} />
       <section className="match-score-card">
         <span><GitCompareArrows size={20} /></span>
         <div>
           <p className="micro-label">{status === "suggested" ? "Possible match" : `Case ${status.replace("_", " ")}`}</p>
-          <h1>{score}% match</h1>
-          <p>Compare both reports before making a claim.</p>
+          <h1>{directClaim ? "Ownership claim" : score + "% match"}</h1>
+          <p>{directClaim ? "Compare private details and arrange a safe return after review." : "Compare both reports before making a claim."}</p>
         </div>
       </section>
-      <div className="match-pair">
+      {!directClaim && <div className="match-pair">
         <article>
           <div><ReportImage report={lost} /></div>
           <small>{canClaim ? "Your lost report" : "Owner’s lost report"}</small>
@@ -109,8 +112,8 @@ export function MatchView({
           <p><MapPin size={12} />{found.location}</p>
           {foundAttrs && <small>{foundAttrs}</small>}
         </article>
-      </div>
-      <section className="factor-card">
+      </div>}
+      {!directClaim && <section className="factor-card">
         <div className="section-title"><div><h2>Compare the details</h2></div></div>
         {Boolean(reasons?.length) && <ul>{reasons?.map(reason => <li key={reason}>{reason}</li>)}</ul>}
         {factorRows.map(([label, value]) => (
@@ -119,11 +122,24 @@ export function MatchView({
             {value !== null && <div><i style={{ width: `${value}%` }} /></div>}
           </div>
         ))}
-      </section>
-      {status === "rejected" ? (
+      </section>}
+      {(status === "approved" || status === "reviewing" || (status === "suggested" && alerted)) &&
+        ![found, lost].some(item => ["returned", "archived", "rejected"].includes(item.status)) && (
+        <button type="button" className="secondary-app-button match-chat-button" onClick={onChat}>
+          <MessageCircle size={17} />{canClaim ? "Message finder" : "Message privately"}
+        </button>
+      )}
+      {status === "rejected" || found.status === "returned" || lost.status === "returned" ? (
         <section className="match-next">
           <ShieldCheck size={21} />
           <div><strong>This match is closed.</strong><p>You can review the clues from this case.</p></div>
+        </section>
+      ) : status === "reviewing" || status === "approved" ? (
+        <section className="match-next"><ShieldCheck size={21} />
+          <div><strong>{status === "approved" ? "Awaiting pickup" : "Claim under review"}</strong>
+            <p>{status === "approved" ? "Check Activity for the handover details." : "You can compare details privately while the claim is reviewed."}</p>
+            {canClaim && <button type="button" className="secondary-app-button" onClick={onClaim}>View claim</button>}
+          </div>
         </section>
       ) : canClaim ? (
         <>
@@ -186,11 +202,6 @@ export function MatchView({
           </div>
         </section>
       )}
-      {status === "approved" && found.status !== "returned" && (
-        <button type="button" className="secondary-app-button match-chat-button" onClick={onChat}>
-          <MessageCircle size={17} />Private chat with the finder / owner
-        </button>
-      )}
     </main>
   );
 }
@@ -199,13 +210,14 @@ export function NoMatchView({ onBack }: { onBack: () => void }) {
   return <main className="mobile-page match-page"><CompactHeader title="Possible matches" onBack={onBack} /><div className="empty-workflow"><span><GitCompareArrows size={24} /></span><h1>No possible matches yet</h1><p>When a report matches one of yours, you will see the details and score here.</p><button type="button" className="primary-app-button" onClick={onBack}>Back to CampusFind</button></div></main>;
 }
 
-export function ClaimView({ matchId, report, session, demoMode, onBack, onDone, showToast }: {
+export function ClaimView({ matchId, report, session, demoMode, onBack, onDone, onChat, showToast }: {
   matchId: string;
   report: ItemReport;
   session: ApiSession | null;
   demoMode: boolean;
   onBack: () => void;
   onDone: () => void;
+  onChat: () => void;
   showToast: (message: string) => void;
 }) {
   const [claim, setClaim] = useState<{ id: string; status: string } | null>(null);
@@ -268,12 +280,12 @@ export function ClaimView({ matchId, report, session, demoMode, onBack, onDone, 
     }
   }
 
-  if (claim) return <main className="mobile-page claim-success"><span><CheckCircle2 size={39} /></span><p className="micro-label">Claim received</p><h1>Your claim is waiting for review.</h1><p>An administrator will assess your private answer. A match score alone never approves ownership.</p><div><small>Claim reference</small><strong>{claim.id}</strong><small>Status: {claim.status}</small></div><button type="button" className="primary-app-button" onClick={onDone}>View updates</button></main>;
+  if (claim) return <main className="mobile-page claim-success"><CompactHeader title="Claim submitted" onBack={onBack} /><span><CheckCircle2 size={39} /></span><p className="micro-label">Claim received</p><h1>Your claim is submitted.</h1><p>Talk privately with the finder while your ownership details are reviewed. A match score never proves ownership.</p><div><small>Claim reference</small><strong>{claim.id}</strong><small>Status: {claim.status}</small></div><>{!demoMode && claim && <button type="button" className="primary-app-button" onClick={onChat}>Message finder</button>}<button type="button" className="secondary-app-button" onClick={onDone}>View updates</button></></main>;
   if (checkingExisting) return <main className="mobile-page claim-page"><CompactHeader title="Verify ownership" onBack={onBack} /><p className="workflow-note">Checking your claim status…</p></main>;
   if (existingClaim && existingClaim.status !== "more_evidence") {
     const title = existingClaim.status === "approved" ? "Your claim was approved." : existingClaim.status === "rejected" ? "Your claim was not approved." : "Your claim is awaiting review.";
     const detail = existingClaim.status === "approved" ? "Check your alerts for the agreed handover point and time." : existingClaim.status === "rejected" ? existingClaim.reviewNote || "Contact your university administrator if you need help with this decision." : "An authorised administrator will review the private information you submitted.";
-    return <main className="mobile-page claim-success"><span><ShieldCheck size={39} /></span><p className="micro-label">Claim status</p><h1>{title}</h1><p>{detail}</p><div><small>Claim reference</small><strong>{existingClaim._id}</strong><small>Status: {existingClaim.status.replace("_", " ")}</small></div><button type="button" className="primary-app-button" onClick={onDone}>View updates</button></main>;
+    return <main className="mobile-page claim-success"><CompactHeader title="Claim status" onBack={onBack} /><span><ShieldCheck size={39} /></span><p className="micro-label">Claim status</p><h1>{title}</h1><p>{detail}</p><div><small>Claim reference</small><strong>{existingClaim._id}</strong><small>Status: {existingClaim.status.replace("_", " ")}</small></div><>{!demoMode && existingClaim.status !== "rejected" && <button type="button" className="primary-app-button" onClick={onChat}>Message finder</button>}<button type="button" className="secondary-app-button" onClick={onDone}>View updates</button></></main>;
   }
   const requestingMoreEvidence = existingClaim?.status === "more_evidence";
   return (
@@ -305,7 +317,7 @@ export function ClaimView({ matchId, report, session, demoMode, onBack, onDone, 
           <span>Private identifying detail</span>
           <textarea
             name="privateDetail"
-            rows={5}
+            rows={3}
             minLength={10}
             maxLength={1500}
             required
@@ -362,7 +374,7 @@ export function ClaimView({ matchId, report, session, demoMode, onBack, onDone, 
           <span>I confirm that this item belongs to me and the information is truthful.</span>
         </label>
         <button className="primary-app-button" type="submit" disabled={submitting}>
-          {submitting ? "Sending…" : requestingMoreEvidence ? "Resubmit for review" : "Send for review"}
+          {submitting ? "Sending…" : requestingMoreEvidence ? "Resubmit for review" : "Submit claim"}
           <ArrowRight size={18} />
         </button>
       </form>
