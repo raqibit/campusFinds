@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import test from "node:test";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
+import sharp from "sharp";
 import { startTestStorage } from "../server/tests/support/s3-fixture.ts";
 import { configureTestDatabase, connectTestDatabase } from "../server/tests/support/test-database.ts";
 import { startWebServer } from "./support/web-server.mjs";
@@ -67,7 +68,8 @@ test(
     t.after(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 393, height: 852 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(30000);
-    page.setDefaultNavigationTimeout(90000);
+    // The first Next development compilation may run on a small CI runner.
+    page.setDefaultNavigationTimeout(150000);
     const client = await page.context().newCDPSession(page);
     await client.send("Network.enable");
     await client.send("Network.setCookieControls", {
@@ -126,9 +128,16 @@ test(
     };
     const open = async (tab, id) => {
       await tab.goto(web + "/?report=" + id, { waitUntil: "domcontentloaded" });
-      await tab.getByRole("heading", { name: "Black wallet", exact: true }).first().waitFor();
+      const title = tab.locator("#report-detail-title");
+      try {
+        await title.waitFor({ timeout: 60_000 });
+      } catch (error) {
+        await snapshot(tab, "link-error");
+        throw error;
+      }
+      assert.equal(await title.textContent(), "Black wallet");
     };
-    const create = (type) =>
+    const create = (type, media = {}) =>
       Report.create({
         university: campus._id,
         reporter: author._id,
@@ -139,10 +148,39 @@ test(
         privateDetails: "Two green stitches inside the left card slot",
         location: { label: "Kenneth Dike Library" },
         status: "open",
+        ...media,
       });
     await page.getByText("Study", { exact: true }).waitFor();
     await snapshot(page, "community");
     const lost = await create("lost");
+    // Keep the guest in a separate cookie jar. Opening a protected action must
+    // resume the exact request, with no upload, publication or auto-send.
+    const guest = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      colorScheme: "dark",
+      reducedMotion: "reduce",
+    });
+    await guest.addInitScript(() => localStorage.setItem("campusfind_mobile_onboarding_v1", "seen"));
+    const guestWrites = [];
+    guest.on("request", (req) => {
+      if (req.method() !== "POST") return;
+      const path = new URL(req.url()).pathname;
+      if (/^\/api\/(?:reports|uploads|cases\/direct)(?:\/|$)/.test(path)) guestWrites.push(path);
+    });
+    await open(guest, lost.id);
+    await click(guest, "I found this");
+    await click(guest, "Log in with school email");
+    await guest.getByLabel("School email", { exact: true }).fill(user.email);
+    await guest.getByLabel("Password", { exact: true }).fill(password);
+    await click(guest, "Sign in");
+    await guest.getByLabel("Message to poster").waitFor();
+    await guest.getByRole("heading", { name: "Black wallet", exact: true }).waitFor();
+    await guest.locator('html[data-theme="dark"]').waitFor();
+    assert.deepEqual(guestWrites, []);
+    assert.equal(await Enquiry.countDocuments({ report: lost.id }), 0);
+    assert.equal(await guest.locator("video").count(), 0);
+    await snapshot(guest, "guest-resume-dark");
+    await guest.close();
     await page.setViewportSize({ width: 320, height: 740 });
     await open(page, lost.id);
     await snapshot(page, "lost");
@@ -195,12 +233,49 @@ test(
     await click(page, "Continue chat");
     await page.getByText("Yes, let us check with staff.").waitFor();
     assert.equal(await Enquiry.countDocuments(), 1);
-    const found = await create("found");
+    const photoPath = "/test-wallet-reference.png";
+    const photo = await sharp("public/report-categories/wallet.webp").resize(120,80,{fit:"contain",background:"#faf9f7"}).png().toBuffer();
+    const found = await create("found", { imageUrls: [photoPath], photoKinds: ["reference"] });
+    // Gate the response rather than sleeping. A delayed or failed photo must
+    // leave the claim control reachable and must never be called an item photo.
+    const gate = Promise.withResolvers();
+    let retryReady = false;
+    await page.route("**" + photoPath, async (route) => {
+      await gate.promise;
+      await route.fulfill(
+        retryReady
+          ? { status: 200, contentType: "image/png", body: photo }
+          : { status: 503, body: "", headers: { "Cache-Control": "no-store" } },
+      );
+    });
     await open(page, found.id);
+    const hero = page.locator(".detail-hero");
+    try {
+      await hero.getByText(/Loading photo/).waitFor();
+      const bounds = await hero.boundingBox();
+      assert.ok(bounds && bounds.height > 0);
+      await button("This may be mine").click({ trial: true });
+    } finally {
+      gate.resolve();
+    }
+    const retry = hero.getByRole("button", { name: /Photo unavailable.*Retry/ });
+    await retry.waitFor();
+    retryReady = true;
+    await retry.click();
+    await hero.getByText("Reference image", { exact: true }).waitFor();
+    assert.equal(await hero.locator("img").evaluate((image) => image.naturalWidth), 120);
+    assert.equal(await hero.getByText("Item photo", { exact: true }).count(), 0);
+    await hero.scrollIntoViewIfNeeded();
     await snapshot(page, "found");
     await click(page, "This may be mine");
     await page.getByLabel("What would only the owner know?").waitFor();
     await snapshot(page, "found-action");
+    // CSS reflow equivalent to a 1280 by 900 display at 200% browser zoom.
+    await page.setViewportSize({ width: 640, height: 450 });
+    await page.getByLabel("What would only the owner know?").focus();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    await button("Send for review").click({ trial: true });
+    await snapshot(page, "claim-reflow");
     for (const width of [320, 390, 412, 768, 1280]) {
       await page.setViewportSize({ width, height: 810 });
       assert.ok(
@@ -218,7 +293,29 @@ test(
       .first()
       .waitFor();
     await page.getByText("Waiting for campus review", { exact: true }).waitFor();
+    await click(page, "Track case");
+    await page.getByRole("heading", { name: "Waiting for campus review" }).waitFor();
     await snapshot(page, "receipt");
+    // Reopen from the generic push destination. Both sides must resolve to
+    // this exact case even if the original in-app feed was still stale.
+    const submitted = await Enquiry.findOne({ report:found.id,respondent:user.id }).orFail();
+    for (const [tab, recipient, label] of [
+      [page, user.id, /Claim submitted.*Track case/],
+      [poster, author.id, /A claim is under review.*View case/],
+    ]) {
+      const notice = await Notification.findOne({ user:recipient, actionPath:"/cases/direct/"+submitted.id }).orFail();
+      assert.match(notice.title+" "+notice.message, label);
+      await tab.bringToFront();
+      await tab.goto(web + "/?view=alerts", {waitUntil:"domcontentloaded"});
+      try {
+        await tab.getByRole("button", {name:label}).first().click({timeout:60_000});
+      } catch(error) {
+        await snapshot(tab, "alerts-error");
+        throw error;
+      }
+      await tab.getByRole("heading",{name:"Waiting for campus review"}).waitFor();
+      await tab.getByText(new RegExp("Case #" + submitted.id.slice(-6))).first().waitFor();
+    }
     assert.equal(await Report.countDocuments({ reporter: user.id }), 0);
     assert.equal(await Report.countDocuments({ type: "found" }), 1);
     assert.equal(await Enquiry.countDocuments({ report: found.id }), 1);

@@ -1,4 +1,5 @@
 import styles from "./community.module.css";
+import { rememberRoomPosition, restoreRoomPosition, retainRoomDraft, roomDraft, useRoomActions } from "./room-interaction";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowRight, BellOff,  Flag, MapPin, MessageCircle, Send, Settings2, ShieldCheck, UsersRound } from "lucide-react";
 import { CompactHeader } from "@/components/campusfind-ui";
@@ -74,7 +75,9 @@ function ChatSubject({ item, onPickup }: { item: NonNullable<ApiChatMeta["subjec
   </section>;
 }
 
-export function LiveChat({ session, address, room, onBack, onPickup, showToast, onProof, caseTitle }: {
+export function LiveChat({ session, address, room, onBack, onPickup, showToast, onProof, caseTitle, initialDraft, onDraft }: {
+  initialDraft?: string;
+  onDraft?: (value:string)=>void;
   caseTitle?:string; onProof?:(draft:string)=>void;
   session: ApiSession;
   address: ChatAddress;
@@ -88,12 +91,20 @@ export function LiveChat({ session, address, room, onBack, onPickup, showToast, 
   const live = useRef<HTMLDivElement>(null);
   const refreshRef = useRef<() => void>(() => undefined);
   const readRequest = useRef("");
-  const submission = useRef<{ body: string; id: string } | null>(null);
   const readOnly=room?.id==="announcements" && session.user.role!=="admin";
-  const [reply,setReply]=useState<string>();
+  const [restored] = useState(() => room && !readOnly ? roomDraft(session, room) : undefined);
+  const submission = useRef(restored?.requestId
+    ? { body: restored.text.trim(), reply: restored.reply, id: restored.requestId }
+    : null);
+  const [reply,setReply]=useState<string | undefined>(restored?.reply);
+  const roomActions = useRoomActions();
+  const searchBox = useRef<HTMLInputElement>(null);
+  const [searching,setSearching]=useState(false);
   const [search,setSearch]=useState("");
   const [saved,setSaved]=useState(false);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(restored?.text ?? initialDraft ?? "");
+  const positioned = useRef(false);
+  const followLatest = useRef(true);
   const [before, setBefore] = useState<ApiChatPosition>();
   const page = before?._id || "latest";
   const [feed, setFeed] = useState<{ page: string; data: ApiChatMessage[]; meta: ApiChatMeta }>();
@@ -108,6 +119,8 @@ export function LiveChat({ session, address, room, onBack, onPickup, showToast, 
   const [flagged, setFlagged] = useState<string[]>([]);
   const current = feed?.page === page ? feed : undefined;
   const messages = current?.data ?? [];
+  const filtered = messages.filter(message => (!saved || message.saved) &&
+    message.body.toLowerCase().includes(search.trim().toLowerCase()));
   const lastMessage = messages.at(-1)?._id;
   const lastOwn = messages.findLast(message => message.mine);
   const lastIncoming = messages.findLast(message => !message.mine);
@@ -143,8 +156,12 @@ export function LiveChat({ session, address, room, onBack, onPickup, showToast, 
         if (issue instanceof ApiRequestError && [401, 403, 404, 409].includes(issue.status)) {
           stream.close();
           blocked = true;
+          if (room) retainRoomDraft(session, room);
           setClosed(true);
           setFeed(undefined);
+          setDraft("");
+          setReply(undefined);
+          submission.current = null;
         }
       } finally { loading = false; }
     }
@@ -163,17 +180,37 @@ export function LiveChat({ session, address, room, onBack, onPickup, showToast, 
       window.clearInterval(fallback);
       document.removeEventListener("visibilitychange", visibilityHandler);
     };
-  }, [before, kind, id, page, token]);
+  }, [before, kind, id, page, token, room, session]);
 
   useEffect(() => {
-    if (nearBottom && !before) live.current?.scrollTo({ top: live.current.scrollHeight, behavior: "instant" });
-  }, [lastMessage, nearBottom, before]);
+    const list = live.current;
+    if (!list || before || !current) return;
+    if (!positioned.current) {
+      positioned.current = true;
+      const first=current.data.find(row=>!row.mine && (!readThrough||comparePosition(readThrough,row)<0));
+      if(first){
+        list.querySelector<HTMLElement>('[data-message="'+first._id+'"]')?.scrollIntoView({block:"nearest"});
+        followLatest.current = list.scrollHeight-list.scrollTop-list.clientHeight < 60;
+        return;
+      }
+      if (room) {
+        list.scrollTop = list.scrollHeight;
+        restoreRoomPosition(session, room, list);
+        followLatest.current = list.scrollHeight-list.scrollTop-list.clientHeight < 60;
+      }
+    }
+    if (followLatest.current && !search && !saved && !list.querySelector("details[open]")) {
+      list.scrollTo({ top: list.scrollHeight, behavior: "instant" });
+    }
+  }, [lastMessage, before, current, readThrough, search, saved, room, session]);
 
   useEffect(() => {
     if (!lastIncoming || closed || before || !nearBottom) return;
     const message = lastIncoming;
     function mark() {
       if (document.hidden || !document.hasFocus() || readRequest.current === message._id) return;
+      const list = live.current;
+      if(!list || list.scrollHeight-list.scrollTop-list.clientHeight>=60 || search || saved)return;
       if (readThrough && comparePosition(readThrough, message) >= 0) return;
       readRequest.current = message._id;
       void markChatRead(token, { kind, id }, message._id).catch(() => {
@@ -184,12 +221,25 @@ export function LiveChat({ session, address, room, onBack, onPickup, showToast, 
     window.addEventListener("focus", mark);
     document.addEventListener("visibilitychange", mark);
     return () => { window.removeEventListener("focus", mark); document.removeEventListener("visibilitychange", mark); };
-  }, [before, closed, id, kind, lastIncoming, nearBottom, readThrough, token]);
+  }, [before, closed, id, kind, lastIncoming, nearBottom, readThrough, token, search, saved]);
 
   function latest() {
     setBefore(undefined);
+    followLatest.current = true;
     setNearBottom(true);
     live.current?.scrollTo({ top: live.current.scrollHeight, behavior: "instant" });
+  }
+
+  function updateDraft(text: string, target?: string) {
+    setDraft(text);
+    setReply(target);
+    onDraft?.(text);
+    if (room) retainRoomDraft(session, room, { text, reply: target });
+  }
+
+  function showSearch() {
+    setSearching(true);
+    window.requestAnimationFrame(() => searchBox.current?.focus());
   }
 
   async function manage(message:ApiChatMessage,action:string,value?:boolean){
@@ -206,15 +256,20 @@ export function LiveChat({ session, address, room, onBack, onPickup, showToast, 
     event.preventDefault();
     const body = draft.trim();
     if (readOnly || !body || closed || sendBusy) return;
-    if (submission.current?.body !== body) submission.current = { body, id: crypto.randomUUID() };
+    if (submission.current?.body !== body || submission.current.reply !== reply) {
+      submission.current = { body, reply, id: crypto.randomUUID() };
+    }
+    const requestId = submission.current.id;
+    if (room) retainRoomDraft(session, room, { text: draft, reply, requestId });
     setSendBusy(true);
     setActionIssue("");
     typing.stop();
     try {
-      await sendChatMessage(token, address, { body, clientMessageId: submission.current.id, replyTo:reply });
-      setReply(undefined);
+      await sendChatMessage(token, address, { body, clientMessageId: requestId, replyTo:reply });
+      // A slow response must not erase a newer draft after leaving and reopening a room.
+      if (room && roomDraft(session, room)?.requestId !== requestId) return;
       submission.current = null;
-      setDraft("");
+      updateDraft("");
       latest();
       refreshRef.current();
     } catch (issue) {
@@ -252,7 +307,12 @@ export function LiveChat({ session, address, room, onBack, onPickup, showToast, 
   }
 
   return <main className="mobile-page live-chat-page">
-    <CompactHeader title={caseTitle || room?.title || "Recovery chat"} onBack={onBack} />
+    <CompactHeader title={caseTitle || room?.title || "Recovery chat"} onBack={()=>{
+      if (room && live.current && !before && !search && !saved && !closed) {
+        rememberRoomPosition(session,room,live.current);
+      }
+      onBack();
+    }} />
     {subject && <ChatSubject item={subject} onPickup={onPickup} />}
     <div className="live-chat-toolbar">
       <p>{room ? <><UsersRound size={16} aria-hidden="true" /> Campus members</> : <><ShieldCheck size={16} aria-hidden="true" /> Owner & finder</>}
@@ -262,13 +322,24 @@ export function LiveChat({ session, address, room, onBack, onPickup, showToast, 
         <fieldset disabled={settingsBusy || !current} aria-label="Chat settings">
           {(Object.keys(preferenceLabels) as (keyof ChatPreferences)[]).filter(option => kind !== "room" || option !== "readReceipts").map(option =>
             <label key={option}><input type="checkbox" checked={preferences[option]} onChange={event => void changePreference(option, event.target.checked)} /> {preferenceLabels[option]}</label>)}
-          <label>Search this page<input type="search" value={search} onChange={e=>setSearch(e.target.value)}/></label>
+          <button type="button" className="secondary-app-button" onClick={event => {
+            const settings = event.currentTarget.closest("details");
+            if (settings) settings.open=false;
+            showSearch();
+          }}>Search this page</button>
           {room && <label><input type="checkbox" checked={saved} onChange={e=>setSaved(e.target.checked)}/> Saved on this page</label>}
           <small>Profile links follow your campus visibility setting.</small>
         </fieldset>
       </details>}
     </div>
     <section className="live-chat-panel" aria-label={room ? room.title + " messages" : "Private messages"}>
+      {searching && <div className={styles.chatSearch}>
+        <input ref={searchBox} type="search" aria-label="Search this page" placeholder="Search this page" value={search}
+          onChange={e=>setSearch(e.target.value)} onKeyDown={event=>{
+            if(event.key==="Escape"){setSearch("");setSearching(false);live.current?.focus();}
+          }}/>
+        <button type="button" onClick={()=>{setSearch("");setSearching(false);live.current?.focus();}}>Done</button>
+      </div>}
       {(before || current?.meta.hasMore) && <nav className="chat-history-controls" aria-label="Message history">
         {current?.meta.hasMore && messages[0] && <button type="button" className="secondary-app-button" onClick={() => {
           setBefore(messages[0]); setNearBottom(false); live.current?.scrollTo({ top: 0, behavior: "instant" });
@@ -276,19 +347,23 @@ export function LiveChat({ session, address, room, onBack, onPickup, showToast, 
         {before && <button type="button" className="secondary-app-button" onClick={latest}>Back to latest</button>}
       </nav>}
       <div ref={live} className="live-chat-messages" role="log" aria-label="Messages" tabIndex={0}
-        onScroll={event => { const list = event.currentTarget; setNearBottom(list.scrollHeight - list.scrollTop - list.clientHeight < 60); }}>
+        onScroll={event => {
+          const list = event.currentTarget;
+          followLatest.current = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+          setNearBottom(followLatest.current);
+        }}>
         {!current && !loadIssue && <p className="workflow-note" role="status">Loading messages…</p>}
         {current && !messages.length && <div className="chat-empty"><MessageCircle size={23} aria-hidden="true" />
           <p>{room ? room.description : "Use this chat to arrange collection for your approved claim."}</p></div>}
-        {messages.map((message, index) => {
-          if((saved&&!message.saved)||!message.body.toLowerCase().includes(search.trim().toLowerCase()))return null;
+        {current && !!messages.length && !filtered.length && <p className="workflow-note" role="status">No matching messages on this page.</p>}
+        {filtered.map((message, index) => {
           const time = new Date(message.createdAt);
-          const previous = messages[index - 1];
+          const previous = filtered[index - 1];
           const newDay = !previous || day.format(new Date(previous.createdAt)) !== day.format(time);
           const newSender = newDay || previous.mine !== message.mine || previous.sender.label !== message.sender.label;
-          return <div className="live-chat-entry" key={message._id}>
+          return <div className="live-chat-entry" key={message._id} data-message={message._id}>
             {newDay && <p className="chat-day"><time dateTime={message.createdAt}>{day.format(time)}</time></p>}
-            <article className={message.mine ? "chat-bubble mine" : "chat-bubble"}>
+            <article className={message.mine ? "chat-bubble mine" : "chat-bubble"} {...(room ? roomActions : {})}>
               {!message.mine && newSender && <small>{message.sender.profileId
                 ? <a className="chat-member-link" href={campusProfileLink(message.sender.profileId)} target="_blank" rel="noreferrer">{message.sender.label}</a>
                 : message.sender.label}</small>}
@@ -296,22 +371,30 @@ export function LiveChat({ session, address, room, onBack, onPickup, showToast, 
               {message.replyTo && <blockquote>{messages.find(m=>m._id===message.replyTo)?.body??"Original unavailable"}</blockquote>}
               <p>{message.body}</p>
               {message.editedAt && <small>Edited</small>}
-              {room && <details className={styles.menu}>
-                <summary>Actions {message.reactions?" · ♥ "+message.reactions:""}</summary>
-                {!readOnly && <button type="button" onClick={()=>{setReply(message._id);document.getElementById("live-chat-draft")?.focus();}}>Reply</button>}
+              {room && <details className={styles.menu} onClick={event=>{
+                if (!(event.target as Element).closest("button")) return;
+                event.currentTarget.open = false;
+                if (event.currentTarget.contains(document.activeElement)) event.currentTarget.querySelector("summary")?.focus();
+              }}>
+                <summary aria-keyshortcuts="Shift+F10">Actions {message.reactions?" · ♥ "+message.reactions:""}</summary>
+                {!readOnly && <button type="button" disabled={sendBusy} onClick={()=>{updateDraft(draft,message._id);document.getElementById("live-chat-draft")?.focus();}}>Reply</button>}
                 <button type="button" onClick={()=>manage(message,"react",!message.reacted)}>{message.reacted?"Remove reaction":"React"}</button>
                 <button type="button" onClick={()=>manage(message,"save",!message.saved)}>{message.saved?"Unsave":"Save"}</button>
                 <button type="button" onClick={()=>manage(message,"copy")}>Copy</button>
+                <button type="button" onClick={showSearch}>Search this page</button>
+                <button type="button" disabled={settingsBusy} onClick={()=>void changePreference("muted",!preferences.muted)}>
+                  {preferences.muted?"Unmute":"Mute"} conversation
+                </button>
+                {!message.mine && <button type="button" disabled={flagged.includes(message._id)}
+                  onClick={()=>{setActionIssue("");setFlagging(message);}}><Flag size={14} aria-hidden="true"/>Report message</button>}
                 {session.user.role==="admin" && <button type="button" onClick={()=>manage(message,"pin",!message.pinned)}>{message.pinned?"Unpin":"Pin"}</button>}
-                {message.mine && <button type="button" onClick={()=>manage(message,"edit")}>Edit</button>}
+                {message.mine && !readOnly && <button type="button" onClick={()=>manage(message,"edit")}>Edit</button>}
                 <button type="button" onClick={()=>manage(message,"hide")}>Delete for me</button>
-                {message.mine && <button type="button" onClick={()=>manage(message,"delete")}>Delete for everyone</button>}
+                {message.mine && !readOnly && <button type="button" onClick={()=>manage(message,"delete")}>Delete for everyone</button>}
               </details>}
               <div className="chat-bubble-meta">
                 <time dateTime={message.createdAt}>{clock.format(time)}</time>
                 {kind !== "room" && message._id === lastOwn?._id && <span>{seen && comparePosition(seen, message) >= 0 ? "Seen" : "Sent"}</span>}
-                {kind === "room" && !message.mine && <button type="button" aria-label="Report message" disabled={flagged.includes(message._id)}
-                  onClick={() => { setActionIssue(""); setFlagging(message); }}><Flag size={14} aria-hidden="true" /></button>}
               </div>
             </article>
           </div>;
@@ -330,7 +413,7 @@ export function LiveChat({ session, address, room, onBack, onPickup, showToast, 
       </form>}
       {readOnly && <p className="workflow-note">Only administrators can publish to this channel.</p>}
       {!closed && !flagging && !readOnly && <div className="live-chat-input">
-        {reply && <p>Replying to {messages.find(m=>m._id===reply)?.body.slice(0,60)??"unavailable message"} <button type="button" onClick={()=>setReply(undefined)}>Cancel reply</button></p>}
+        {reply && <p>Replying to {messages.find(m=>m._id===reply)?.body.slice(0,60)??"unavailable message"} <button type="button" disabled={sendBusy} onClick={()=>updateDraft(draft)}>Cancel reply</button></p>}
         <p className="chat-typing" role="status">{typingCount > 0 && (room ? (typingCount === 1 ? "Someone is typing…" : `${typingCount} people are typing…`) : `${subject?.peerRole || "Someone"} is typing…`)}</p>
         {subject && <div className="chat-quick-replies" aria-label="Quick replies">
           {(subject.deskPickup ? [["At the desk", "I’m at the desk."], ["Opening hours?", "When is the desk open?"]]
@@ -346,7 +429,7 @@ export function LiveChat({ session, address, room, onBack, onPickup, showToast, 
         <form className="chat-compose" onSubmit={event => void send(event)}>
           <label className="sr-only" htmlFor="live-chat-draft">Write a message</label>
           <textarea id="live-chat-draft" rows={2} maxLength={2000} value={draft} onBlur={typing.stop}
-            onChange={event => { setDraft(event.target.value); typing.update(preferences.typing && Boolean(event.target.value.trim())); }}
+            onChange={event => { updateDraft(event.target.value,reply); typing.update(preferences.typing && Boolean(event.target.value.trim())); }}
             placeholder="Write a message…" required disabled={sendBusy} />
           <button type="submit" className="primary-app-button" aria-label="Send message" disabled={sendBusy || !draft.trim()}>
             {sendBusy ? "Sending…" : <Send size={18} aria-hidden="true" />}

@@ -97,8 +97,8 @@ export function AlertsView({
         <button type="button" className="secondary-app-button" onClick={onSavedSearches}>Saved searches</button>
         <button type="button" className="secondary-app-button" onClick={onSettings}>Alert settings</button>
       </div>
-      <div className="segmented-tools" aria-label="Filter alerts">{(["claim", "chat", "match", "forum", "all", "watched", "lost", "found", "handover", "system"] as const).map((kind, index) =>
-        <button type="button" key={kind} aria-pressed={feed.kind === kind} onClick={() => feed.changeKind(kind)}>{["Needs action", "Messages", "Matches", "Community", "All", "Watched", "Lost on campus", "Found on campus", "Collection", "System"][index]}</button>)}</div>
+      <div className="segmented-tools" aria-label="Filter alerts">{(["tasks","chat","match","forum","all","watched","lost","found","claim","handover","system"] as const).map((kind, index) =>
+        <button type="button" key={kind} aria-pressed={feed.kind === kind} onClick={() => feed.changeKind(kind)}>{["Needs action","Messages","Matches","Community","All","Watched","Lost on campus","Found on campus","Claims","Collection","System"][index]}</button>)}</div>
       {feed.error && (
         <div className="workflow-note">
           <p role="alert">{feed.error}</p>

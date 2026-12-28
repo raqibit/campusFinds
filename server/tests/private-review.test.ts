@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { quietTime } from "../src/config/push-preferences.js";
+
+test("Quiet device hours use Lagos time on a UTC server", () => {
+  assert.equal(quietTime(new Date("2026-01-01T20:59:00Z")), false);
+  assert.equal(quietTime(new Date("2026-01-01T21:00:00Z")), true);
+  assert.equal(quietTime(new Date("2026-01-02T05:59:00Z")), true);
+  assert.equal(quietTime(new Date("2026-01-02T06:00:00Z")), false);
+});
 import { compareAccounts } from "../src/services/evidence-review.js";
 import { chooseWording, shape } from "../src/services/public-wording.js";
 
@@ -30,7 +38,9 @@ test("Wording has a strict, text-free input and safe fallback", async () => {
 test("Staff comparisons keep public, missing and contradictory evidence distinct", () => {
   const a = "Two green stitches inside the left card slot";
   const b = "Two green threads repair the left inside pocket";
-  assert.ok(compareAccounts(a,b,"Black wallet with a patch and green stitching").every(x=>x.result!=="agrees"));
+  assert.ok(
+    compareAccounts(a, b, "Black wallet with a patch and green stitching").every((x) => x.result !== "agrees"),
+  );
   assert.ok(compareAccounts(a, b).some((x) => x.field === "feature" && x.result === "agrees"));
   assert.ok(
     compareAccounts(a, "red stitching on the right").some((x) => x.field === "side" && x.result === "conflicts"),

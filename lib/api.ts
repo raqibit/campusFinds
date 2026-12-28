@@ -34,6 +34,7 @@ export interface ApiSession {
 
 export interface ApiReport {
   isSample?: boolean;
+  reserved?: boolean;
   moderationDecision?: { reason: string; action: string; at: string };
   appealPending?: boolean;
   _id: string;
@@ -100,6 +101,7 @@ type ApiAdminReport = Pick<ApiReport, "_id" | "title" | "category" | "publicDesc
 };
 
 export interface ApiAdminClaim {
+  updatedAt: string;
   assessment?: { version: string; clueAgreement: string; categoryAgreement: boolean; privateMark?: string; hasAttachment: boolean };
   competing?: { id: string; status: string; privateDetail: string; privateMark?: string }[];
   _id: string;
@@ -641,6 +643,7 @@ export async function reviewClaim(
   token: string,
   claimId: string,
   input: {
+    expectedUpdatedAt: string;
     status: Exclude<ClaimStatus, "pending">;
     reviewNote: string;
     handoverPoint?: string;
@@ -990,8 +993,8 @@ export async function reviewAdminForumFlag(token: string, flagId: string, input:
   return response.data;
 }
 
-export function listNotifications(token: string, page = 1, kind = "all") {
-  return request<{ data: ApiNotification[]; meta: ApiPageMeta & { unread: number; chime?: { personal: string; reports: string } } }>(`/notifications?page=${page}&kind=${encodeURIComponent(kind)}`, {}, token);
+export function listNotifications(token: string, page = 1, kind = "all", signal?: AbortSignal) {
+  return request<{ data: ApiNotification[]; meta: ApiPageMeta & { unread: number; chime?: { personal: string; reports: string } } }>(`/notifications?page=${page}&kind=${encodeURIComponent(kind)}`, {signal}, token);
 }
 
 export interface RecoveryCase {
@@ -1029,7 +1032,7 @@ export async function getCaseAttention(token: string) {
   return (await request<{ data: { needsAttention: boolean } }>("/cases/attention", {}, token)).data.needsAttention;
 }
 
-export type AlertPreferences = Record<"lost" | "found" | "match" | "claim" | "handover" | "chat" | "forum", boolean>;
+export type AlertPreferences = Record<"lost" | "found" | "match" | "claim" | "handover" | "chat" | "forum" | "quietHours", boolean>;
 
 export async function getAlertPreferences(token: string) {
   const response = await request<{ data: { preferences: AlertPreferences; pushPublicKey: string | null; deviceEnabled: boolean } }>("/notifications/preferences", {}, token);

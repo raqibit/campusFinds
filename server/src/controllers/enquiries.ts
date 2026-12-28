@@ -8,6 +8,14 @@ import { Enquiry, ContactBlock, blocked, type Recovery } from "../models/enquiry
 import { Report } from "../models/report.js";
 import { Match } from "../models/match.js";
 import { User } from "../models/user.js";
+import {
+  activeDirectClaim,
+  activeMatchedClaim,
+  involvedInRecovery,
+  reviewExclusions,
+  recoveryTransaction,
+} from "../services/recovery-scope.js";
+import { ChatMember } from "../models/chat-member.js";
 
 import { compareAccounts } from "../services/evidence-review.js";
 import { flushNotices, queueNotice } from "../services/enquiry-notices.js";
@@ -54,6 +62,8 @@ const command = z
     mark: text.optional(),
     place: text.optional(),
     when: z.coerce.date().optional(),
+    noticedAt: z.coerce.date().optional(),
+    foundAt: z.coerce.date().optional(),
     proof: z.string().max(500).optional(),
     staffCheck: z.boolean().optional(),
     linked: id.optional(),
@@ -89,10 +99,20 @@ const live = {
 const reviewer = (c: Recovery, a: Actor) => staff(a) && !participant(c, a.userId) && c.reviewer?.equals(a.userId);
 const queue: Recovery["claim"][] = ["pending", "more", "disputed", "approved"];
 
+async function canAccess(c: Recovery, a: Actor, session: mongoose.ClientSession | null = null) {
+  if (participant(c, a.userId)) return true;
+  return (
+    staff(a) &&
+    c.outcome === "open" &&
+    queue.includes(c.claim) &&
+    !(await involvedInRecovery(c.university, refs(c), a.userId, session))
+  );
+}
+
 export async function readCase(request: Request) {
   const a = request.auth!;
   const c = await Enquiry.findOne({ _id: id.parse(request.params.id), university: a.universityId });
-  if (!c || (!participant(c, a.userId) && !(staff(a) && queue.includes(c.claim)))) throw unavailable();
+  if (!c || !(await canAccess(c, a))) throw unavailable();
   return c;
 }
 
@@ -129,6 +149,7 @@ function summary(c: Recovery, a: Actor) {
     staff: !participant(c, u),
     assigned: Boolean(reviewer(c, a)),
     taken: Boolean(c.reviewer),
+    reviewSince: staff(a) && !participant(c, u) ? c.reviewSince : undefined,
     claimant: !!c.claimant?.equals(u),
     finder: !!c.finder?.equals(u),
     witness: !!c.witness?.equals(u),
@@ -151,13 +172,19 @@ async function present(c: Recovery, a: Actor) {
   const member = participant(c, a.userId);
   const canContact = member && (await contactAllowed(c));
   const facts = c.evidence.filter((e) => inspect || e.author.equals(a.userId));
+  const newest = [...facts].reverse();
   const last = (author?: Types.ObjectId | null) =>
-    [...facts].reverse().find((e) => author && e.author.equals(author) && e.source!=="previous report" && (e.detail || e.mark));
+    newest.find(
+      (e) => author && e.author.equals(author) && e.source !== "previous report" && (e.detail || e.mark),
+    );
   const owner = last(c.claimant),
     finder = last(c.finder);
   const known = facts.map((e) => e.publicFacts).join(" ");
   const shared = c.messages.map((m) => m.body).join(" ");
-  const source = [owner,finder].map(e=>e?"#"+(facts.indexOf(e)+1):"—").join(" / ");
+  const source = [owner, finder].map((e) => (e ? "#" + (facts.indexOf(e) + 1) : "—")).join(" / ");
+  const lastSeen = newest.find((e) => e.when && c.claimant?.equals(e.author));
+  const noticed = newest.find((e) => e.noticedAt && c.claimant?.equals(e.author));
+  const found = newest.find((e) => e.foundAt);
   const retained = c.messages.filter((m) => !m.expiresAt || m.expiresAt > new Date());
   return {
     ...summary(c, a),
@@ -172,6 +199,8 @@ async function present(c: Recovery, a: Actor) {
       detail: e.detail,
       place: e.place,
       when: e.when,
+      noticedAt: e.noticedAt,
+      foundAt: e.foundAt,
       mark: e.mark,
       party: e.author.equals(c.claimant) ? "Owner" : "Finder",
       hasProof: !!e.proof,
@@ -181,14 +210,21 @@ async function present(c: Recovery, a: Actor) {
       ...(inspect && { publicFacts: e.publicFacts, photoCount: e.publicPhotos.length }),
     })),
     comparison: inspect
-      ? compareAccounts(
-          [owner?.detail, owner?.mark].join(" "),
-          [finder?.detail, finder?.mark].join(" "),
-          known,
-          shared,
-        ).map(row=>({...row, source,
-          // Photos require visual review. Text alone cannot establish that a mark was hidden.
-          result:row.result==="agrees" && facts.some(e=>e.publicPhotos.length) ? "unclear" : row.result,
+      ? compareAccounts(owner?.detail ?? "", finder?.detail ?? "", known, shared, {
+          ownerMark: owner?.mark,
+          finderMark: finder?.mark,
+          shared: !!(owner?.shared || finder?.shared),
+          visible: facts.some((e) => e.publicPhotos.length > 0),
+          lastSeenAt: lastSeen?.when,
+          noticedAt: noticed?.noticedAt,
+          foundAt: found?.foundAt,
+        }).map((row) => ({
+          ...row,
+          source: row.field.startsWith("Last seen")
+            ? [lastSeen, row.field.endsWith("discovery") ? found : noticed]
+                .map((e) => (e ? "#" + (facts.indexOf(e) + 1) : "—"))
+                .join(" / ")
+            : source,
         }))
       : undefined,
     history: c.history
@@ -199,15 +235,18 @@ async function present(c: Recovery, a: Actor) {
 
 export const list = asyncRoute(async (req, res) => {
   const a = req.auth!;
-  const filter =
-    req.query.review === "true" && staff(a)
-      ? {
-          claim: { $in: queue },
-          outcome: "open" as const,
-          poster: { $ne: a.userId },
-          respondent: { $ne: a.userId },
-        }
-      : { $or: [{ poster: a.userId }, { respondent: a.userId }] };
+  const review = req.query.review === "true";
+  if (review && !staff(a)) throw unavailable();
+  const excluded = review ? await reviewExclusions(a.universityId, a.userId) : [];
+  const filter = review
+    ? {
+        $and: [{ report: { $nin: excluded } }, { linked: { $nin: excluded } }],
+        claim: { $in: queue },
+        outcome: "open" as const,
+        poster: { $ne: a.userId },
+        respondent: { $ne: a.userId },
+      }
+    : { $or: [{ poster: a.userId }, { respondent: a.userId }] };
   const rows = await Enquiry.find({
     ...filter,
     university: a.universityId,
@@ -216,7 +255,32 @@ export const list = asyncRoute(async (req, res) => {
     .select("-messages -outbox -history -evidence -codeDigest")
     .sort({ updatedAt: req.query.review === "true" ? 1 : -1 })
     .limit(60);
-  res.json({ data: rows.map((c) => summary(c, a)) });
+  const conversations = rows.filter(
+    (c) => c.contact === "accepted" && c.outcome === "open" && participant(c, a.userId),
+  );
+  const reads = conversations.length
+    ? await ChatMember.find({
+        university: a.universityId,
+        user: a.userId,
+        kind: "case",
+        conversation: { $in: conversations.map((c) => chatScope(c).conversation) },
+      })
+        .select("conversation readAt")
+        .lean()
+    : [];
+  const lastRead = new Map(reads.map((r) => [r.conversation, r.readAt?.getTime() ?? 0]));
+  res.json({
+    data: rows.map((c) => ({
+      ...summary(c, a),
+      unread:
+        c.contact === "accepted" &&
+        c.outcome === "open" &&
+        participant(c, a.userId) &&
+        !!c.lastMessageAt &&
+        !c.lastSender?.equals(a.userId) &&
+        c.lastMessageAt.getTime() > (lastRead.get(chatScope(c).conversation) ?? 0),
+    })),
+  });
 });
 export const get = asyncRoute(async (req, res) => {
   const c = await readCase(req);
@@ -276,7 +340,7 @@ async function apply(c: Recovery, a: Actor, input: Input, session: mongoose.Clie
       requireState(
         meta.contentLength &&
           meta.contentLength <= maxUploadBytes &&
-          /^(image\/jpeg|application\/pdf)$/.test(meta.contentType ?? ""),
+          /^(image\/(jpeg|png|webp)|application\/pdf)$/.test(meta.contentType ?? ""),
       );
     }
     const shared = c.messages.some((m) =>
@@ -289,7 +353,9 @@ async function apply(c: Recovery, a: Actor, input: Input, session: mongoose.Clie
       detail: input.detail,
       mark: input.mark,
       place: input.place,
-      when: input.when,
+      when: owner ? input.when : undefined,
+      noticedAt: owner ? input.noticedAt : undefined,
+      foundAt: finder ? input.foundAt : undefined,
       proof: input.proof,
       publicFacts: [report.title, report.publicDescription, report.location?.label].join(" "),
       publicPhotos: report.imageUrls,
@@ -300,7 +366,9 @@ async function apply(c: Recovery, a: Actor, input: Input, session: mongoose.Clie
   record(c, u, input);
   switch (action) {
     case "request": {
-      requireState(member && !poster && c.contact === "none" && input.message && (await contactAllowed(c)));
+      requireState(
+        member && !poster && c.contact === "none" && input.message && !input.proof && (await contactAllowed(c)),
+      );
       requireState(
         await User.exists({ _id: c.poster, allowRequests: { $ne: false } }),
         "The poster has turned off requests.",
@@ -319,7 +387,10 @@ async function apply(c: Recovery, a: Actor, input: Input, session: mongoose.Clie
           c.desk = input.desk;
         } else c.custodian = uid;
       }
-      if (input.detail || input.proof) await saveEvidence("observation");
+      if (input.detail) {
+        requireState(c.finder?.equals(u) && !c.witness);
+        await saveEvidence("observation");
+      }
       c.messages.push({
         sender: uid,
         body: input.message,
@@ -380,8 +451,25 @@ async function apply(c: Recovery, a: Actor, input: Input, session: mongoose.Clie
         }).session(session);
         if (match) c.match = match._id;
       }
+      if (c.claim === "none") {
+        const parties = { claimant: uid, finder: c.finder };
+        requireState(
+          !(await activeMatchedClaim(c.university, refs(c), session, parties)) &&
+            !(await activeDirectClaim(c.university, refs(c), parties).session(session)),
+          "You already have a claim for this item. Open it in Activity.",
+        );
+      }
       await saveEvidence(input.staffCheck ? "staff check" : "claim");
+      // Serialize submission with edits, closure, competing approval and linked
+      // report changes in the same Atlas transaction as the evidence.
+      const guarded = await Report.updateMany(
+        { _id: { $in: refs(c) }, university: c.university, ...live, handoverClaim: null },
+        { $inc: { editRevision: 1 } },
+        { session: session ?? undefined },
+      );
+      requireState(guarded.matchedCount === refs(c).length, "A linked report changed. Refresh before submitting.");
       c.claim = "pending";
+      c.reviewSince = now;
       queueNotice(c, u, "Claim submitted", "Track case");
       notice("A claim is under review", "View case");
       if (c.reviewer) queueNotice(c, String(c.reviewer), "Claim updated", "Review update");
@@ -407,7 +495,9 @@ async function apply(c: Recovery, a: Actor, input: Input, session: mongoose.Clie
     case "wrong":
     case "withdraw":
       requireState(member && !c.released && !c.received && c.claim !== "approved" && !report.handoverClaim);
+      requireState(c.claim === "none" || (action === "withdraw" && owner && c.claim !== "disputed"));
       c.outcome = action === "wrong" ? "wrong" : "withdrawn";
+      c.reviewSince = undefined;
       notice("Enquiry closed", "View outcome");
       break;
     case "block":
@@ -425,6 +515,8 @@ async function apply(c: Recovery, a: Actor, input: Input, session: mongoose.Clie
     case "report":
       requireState(member && c.claim !== "disputed" && (action !== "appeal" || (owner && c.claim === "rejected")));
       c.claim = "disputed";
+      c.reviewSince = now;
+      c.reminderAt = undefined;
       c.codeDigest = undefined;
       c.codeUntil = undefined;
       c.reviewer = undefined;
@@ -440,6 +532,11 @@ async function apply(c: Recovery, a: Actor, input: Input, session: mongoose.Clie
       requireState(reviewer(c, a) && reason && reason.length >= 5);
       requireState((!c.released && !c.received) || (action === "release" && c.claim === "disputed"));
       // A partial receipt requires an explicit, audited staff reset after a dispute.
+      if (c.released || c.received) {
+        c.custody = "unknown";
+        c.custodian = undefined;
+        c.desk = undefined;
+      }
       c.released = undefined;
       c.received = undefined;
       requireState(action === "release" ? !!report.handoverClaim : ["pending", "disputed"].includes(c.claim));
@@ -453,6 +550,8 @@ async function apply(c: Recovery, a: Actor, input: Input, session: mongoose.Clie
       c.scheduled = undefined;
       c.point = undefined;
       c.claim = action === "reject" ? "rejected" : action === "more" ? "more" : "pending";
+      c.reviewSince = action === "release" ? now : undefined;
+      c.reminderAt = undefined;
       if (c.claimant)
         queueNotice(
           c,
@@ -502,9 +601,12 @@ async function apply(c: Recovery, a: Actor, input: Input, session: mongoose.Clie
           university: c.university,
           outcome: "open",
           $or: [{ report: { $in: refs(c) } }, { linked: { $in: refs(c) } }],
-          claim: { $in: ["pending", "approved", "disputed"] },
+          claim: { $in: ["pending", "approved", "disputed", "more"] },
         }).session(session);
-        requireState(!competing, "Resolve other active claims before authorising collection.");
+        requireState(
+          !competing && !(await activeMatchedClaim(c.university, refs(c), session)),
+          "Resolve other active claims before authorising collection.",
+        );
         const lock = await Report.updateMany(
           {
             _id: { $in: refs(c) },
@@ -520,6 +622,10 @@ async function apply(c: Recovery, a: Actor, input: Input, session: mongoose.Clie
       c.claim = "approved";
       c.point = input.point;
       c.scheduled = input.scheduled;
+      c.reviewSince = undefined;
+      // A short-notice appointment already delivers the schedule alert.
+      const reminderAt = new Date(input.scheduled.getTime() - 30 * 60000);
+      c.reminderAt = reminderAt > now ? reminderAt : undefined;
       c.codeDigest = undefined;
       c.codeUntil = undefined;
       c.failures = 0;
@@ -538,6 +644,10 @@ async function apply(c: Recovery, a: Actor, input: Input, session: mongoose.Clie
         "Ask staff to check the collection schedule.",
       );
       if (action === "code" || action === "collect") {
+        requireState(
+          c.scheduled.getTime() <= now.getTime() + 15 * 60000,
+          "Desk collection opens 15 minutes before your appointment.",
+        );
         requireState(c.custody === "desk" && c.failures < 5, "Ask staff to reschedule collection.");
         if (action === "code") {
           requireState(owner);
@@ -552,6 +662,7 @@ async function apply(c: Recovery, a: Actor, input: Input, session: mongoose.Clie
         );
         if (digest(c, input.code) !== c.codeDigest) {
           c.failures++;
+          c.history.at(-1)!.invalidCode = true;
           return { invalid: true };
         }
         c.codeDigest = undefined;
@@ -568,9 +679,20 @@ async function apply(c: Recovery, a: Actor, input: Input, session: mongoose.Clie
           c.received = now;
         }
       }
+      c.reminderAt = undefined;
       if (c.received && c.released) {
         c.outcome = "returned";
         c.completedAt = now;
+        if (c.linked && !c.match) {
+          const later = await Match.findOne({
+            university: c.university,
+            lostReport: c.linked,
+            foundReport: c.report,
+          })
+            .select("_id")
+            .session(session);
+          if (later) c.match = later._id;
+        }
         const done = await Report.updateMany(
           { _id: { $in: refs(c) }, university: c.university, handoverClaim: c._id },
           { $set: { status: "returned" } },
@@ -617,6 +739,15 @@ export const mutate = asyncRoute(async (req, res) => {
       const key = { report: report._id, respondent: a.userId, university: a.universityId };
       c = await Enquiry.findOne(key).session(session);
       if (!c) {
+        if (
+          staff(a) &&
+          (await Enquiry.exists({
+            university: a.universityId,
+            reviewer: a.userId,
+            $or: [{ report: report._id }, { linked: report._id }],
+          }).session(session))
+        )
+          throw unavailable();
         const lost = report.type === "lost";
         c = new Enquiry({
           ...key,
@@ -642,10 +773,12 @@ export const mutate = asyncRoute(async (req, res) => {
             afterContact: false,
           });
         }
-        if (report.privateDetails)
+        if (report.privateDetails || report.happenedAt)
           c.evidence.push({
             author: report.reporter,
             detail: report.privateDetails,
+            when: lost ? report.happenedAt : undefined,
+            foundAt: lost ? undefined : report.happenedAt,
             source: "report",
             at: report.updatedAt,
             publicFacts: [report.title, report.publicDescription, report.location?.label].join(" "),
@@ -659,15 +792,19 @@ export const mutate = asyncRoute(async (req, res) => {
         return { c };
     } else {
       c = await Enquiry.findOne({ _id: id.parse(req.params.id), university: a.universityId }).session(session);
-      if (!c || (!participant(c, a.userId) && !(staff(a) && queue.includes(c.claim)))) throw unavailable();
-      if (c.history.some((h) => h.command === input.command && h.actor.equals(a.userId))) return { c };
+      if (!c || !(await canAccess(c, a, session))) throw unavailable();
+      const previous = c.history.find((h) => h.command === input.command && h.actor.equals(a.userId));
+      if (previous) {
+        requireState(previous.action === input.action);
+        return { c, invalid: previous.invalidCode };
+      }
       requireState(input.revision === c.__v, "This case changed. Refresh to see the latest update.");
     }
     const result = await apply(c, a, input, session);
     await c.save({ session: session ?? undefined });
     return { c, ...result };
   };
-  const run = () => (env.NODE_ENV === "test" ? execute(null) : mongoose.connection.transaction(execute));
+  const run = () => recoveryTransaction(execute);
   const result = await run().catch(async (error: unknown) => {
     if (error && typeof error === "object" && "code" in error && error.code === 11000 && req.params.report)
       return run();

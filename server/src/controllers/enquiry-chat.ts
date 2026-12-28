@@ -62,6 +62,8 @@ export const send = asyncRoute(async (req, res) => {
     await checkChatText(input.body, user);
     if (c.messages.length >= 400) throw new AppError(409, "Contact staff for further help.", "CHAT_LIMIT");
     const now = new Date();
+    c.lastSender = new Types.ObjectId(user);
+    c.lastMessageAt = now;
     c.messages.push({
       body: input.body,
       clientMessageId: key,
@@ -72,7 +74,12 @@ export const send = asyncRoute(async (req, res) => {
     row = c.messages.at(-1)!;
     c.history.push({ actor: row.sender, action: "message", at: now });
     const pref = await ChatMember.findOne({ ...scope, user: other }).lean();
-    if (!pref?.muted && (!pref?.readAt || now.getTime() - pref.readAt.getTime() > 10000)) {
+    const previous = c.messages.at(-2);
+    const sameBurst =
+      previous?.sender.equals(user) &&
+      now.getTime() - previous.createdAt.getTime() < 60000 &&
+      (!pref?.readAt || pref.readAt < previous.createdAt);
+    if (!sameBurst && !pref?.muted && (!pref?.readAt || now.getTime() - pref.readAt.getTime() > 10000)) {
       queueNotice(c, other, "Private case message", "Open chat", "chat");
     }
     await c.save();

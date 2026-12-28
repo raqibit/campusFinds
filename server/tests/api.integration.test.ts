@@ -1291,6 +1291,12 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     assert.equal((await call(path + "/read", finder, "PUT", { messageId: "1234567890abcdef12345678" })).response.status, 404);
     await User.updateOne({ _id: owner.userId }, { $set: { "profile.visibility": "private" } });
     assert.deepEqual((await transcript(finder)).data[0]?.sender, { label: "Owner" });
+    const {ContactBlock}=await import("../src/models/enquiry.js");
+    const university=(await User.findById(owner.userId).orFail()).university;
+    await ContactBlock.create({university,actor:owner.userId,target:finder.userId});
+    assert.equal((await call(messages,finder)).response.status,403);
+    assert.equal((await call(messages,owner,"POST",{body:"Blocked"})).response.status,403);
+    assert.equal((await call(path+"/typing",finder,"PUT",{active:true})).response.status,403);
   });
 
   test("campus rooms count unread messages, protect profiles and send reports to moderation", async () => {
@@ -1319,6 +1325,8 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     assert.equal((await rooms()).find(room => room.id === "study")!.muted, true);
 
     const channel=path+"/announcements/messages";
+    assert.equal((await call(path+"/announcements/typing",owner,"PUT",{active:true})).response.status,403);
+    assert.equal((await call(path+"/announcements/typing",admin,"PUT",{active:true})).response.status,204);
     assert.equal((await call(channel,owner,"POST",sent)).response.status,403);
     assert.equal((await call(channel,admin,"POST",sent)).response.status,201);
     const messagePath=messages+"/"+id;
@@ -1330,6 +1338,8 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     const reply=await call(messages,finder,"POST",{body:"I will join",replyTo:id});
     const replyPath=messages+"/"+(reply.body?.data as {_id:string})._id;
     assert.equal((await call(replyPath,owner,"PATCH",{action:"hide"})).response.status,204);
+    assert.equal((await call(path+"/study/read",owner,"PUT",{messageId:replyPath.split("/").at(-1)})).response.status,404);
+    assert.equal((await call(replyPath+"/report",owner,"POST",{reason:"spam"})).response.status,404);
     assert.ok(!JSON.stringify((await call(messages,owner)).body).includes("I will join"));
     assert.equal((await call(replyPath,finder,"PATCH",{action:"delete"})).response.status,204);
     assert.ok(!JSON.stringify((await call(path,finder)).body).includes("I will join"));
@@ -1883,6 +1893,10 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     const path="report/"+report.id;
     const body={action:"request",message:"I may have found it.",possession:"held",detail:"Two green threads repair the left pocket"};
     let {data:row}=await direct(finder,path,body);
+    const tasks=async()=> (await request("/api/notifications?kind=tasks",{headers:auth(owner)})).body?.data as {actionPath:string}[];
+    assert.equal((await tasks()).length,1);
+    await request("/api/notifications/read-all",{method:"PATCH",headers:auth(owner)});
+    assert.equal((await tasks()).length,1,"Reading does not resolve a request");
     assert.equal((await direct(finder,path,body)).data.id,row.id);
     assert.equal(await Notification.countDocuments({user:owner.userId,actionPath:"/cases/direct/"+row.id}),1);
     assert.equal(await Report.countDocuments(),total);
@@ -1895,9 +1909,20 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     await advance(owner,lead,"claim",{staffCheck:true},409);
     await advance(outsider,lead,"wrong");
     row=(await advance(owner,row,"accept")).data;
+    assert.equal((await tasks()).length,0);
     await direct(finder,row.id+"/messages");
     row=(await advance(owner,row,"claim",{detail:"Two green stitches inside left slot"})).data;
+    await advance(finder,row,"withdraw",{},409);
+    await advance(finder,row,"wrong",{},409);
+    const reportPath="/api/reports/"+report.id;
+    assert.equal((await request(reportPath,{method:"DELETE",headers:auth(owner)})).response.status,409);
+    assert.equal((await request(reportPath+"/resolve",{method:"POST",headers:auth(owner),body:"{}"})).response.status,409);
     assert.deepEqual((await direct(admin,row.id)).data.evidence,[]);
+    await direct(admin,path,{action:"request",possession:"sighting",message:"I saw the wallet."});
+    await direct(admin,row.id,undefined,404);
+    await advance(admin,row,"assign",{},404);
+    const reviewerQueue=await direct(admin,"?review=true");
+    assert.ok(!JSON.stringify(reviewerQueue.data).includes(row.id));
     row=(await advance(security,row,"assign")).data;
     assert.ok(row.evidence.length>=3);
     await advance(admin,row,"approve",appointment,404);
@@ -1909,6 +1934,10 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     const command=crypto.randomUUID();
     const returned=(await advance(owner,row,"received",{command})).data;
     assert.equal(returned.outcome,"returned");
+    const {recoveryCohort}=await import("../src/services/recovery-cohort.js");
+    const cohort=await recoveryCohort(mongoose.connection.db!,report.university,
+      new Date(report.createdAt.getTime()+14*86400000),new Date(report.createdAt.getTime()+14*86400000+1));
+    assert.equal(cohort.recovered,1);
     assert.equal((await advance(owner,row,"received",{command})).data.revision,returned.revision);
     assert.equal(await Notification.countDocuments({user:owner.userId,title:"Return confirmed",actionPath:"/cases/direct/"+row.id}),1);
     assert.equal((await Report.findById(report.id).orFail()).status,"returned");
@@ -1937,15 +1966,181 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     row=(await advance(security,row,"assign")).data;
     row=(await advance(security,row,"approve",appointment)).data;
     await advance(finder,row,"code",{},409);
+    const reserved=await request("/api/reports/"+report.id);
+    assert.equal((reserved.body?.data as {reserved?:boolean}).reserved,true);
+    assert.ok(!JSON.stringify(reserved.body).includes(row.id));
+    await advance(outsider,row,"code",{},409);
+    const imminent={...appointment,scheduled:new Date(Date.now()+300000).toISOString()};
+    row=(await advance(security,row,"schedule",imminent)).data;
+    const previous=await advance(outsider,row,"code");
+    row=(await advance(security,previous.data,"schedule",imminent)).data;
+    await advance(security,row,"collect",{code:previous.pin},409);
     const issued=await advance(outsider,row,"code");
     assert.match(issued.pin!,/^\d{6}$/);
     assert.ok(!JSON.stringify((await direct(security,row.id)).data).includes(issued.pin!));
     const wrong=issued.pin==="111111"?"222222":"111111";
-    await advance(security,issued.data,"collect",{code:wrong},422);
+    const attempt={code:wrong,command:crypto.randomUUID()};
+    await advance(security,issued.data,"collect",attempt,422);
+    await advance(security,issued.data,"collect",attempt,422);
     row=(await direct(outsider,row.id)).data;
+    assert.equal(row.revision,issued.data.revision+1);
     row=(await advance(security,row,"collect",{code:issued.pin})).data;
     assert.equal(row.outcome,"returned");
     await advance(security,row,"collect",{code:issued.pin},404);
     assert.equal(await Report.countDocuments({reporter:outsider.userId}),0);
+  });
+
+  test("A linked existing pair shares one case, private upload and disputed handover",async()=>{
+    const {owner,finder,security,admin,outsider,matchId}=await createFixture();
+    const pair=await Match.findById(matchId).orFail();
+    const path="report/"+pair.foundReport;
+    const bytes="%PDF-1.4\nSynthetic proof fixture\n%%EOF\n";
+    const form=new FormData();
+    form.append("file",new Blob([bytes],{type:"application/pdf"}),"test-proof.pdf");
+    form.append("purpose","claim-evidence");
+    const upload=await fetch(baseUrl+"/api/uploads",{method:"POST",headers:auth(owner),body:form});
+    assert.equal(upload.status,201);
+    const {data:{key}}=await upload.json() as {data:{key:string}};
+    const body={action:"claim",proof:key,linked:String(pair.lostReport)};
+    await direct(outsider,path,body,409);
+    const prior=await Report.countDocuments();
+    const {data:initial}=await direct(owner,path,{action:"request",message:"Could we verify it privately?"});
+    let row=(await direct(owner,path,body)).data;
+    assert.equal(initial.id,row.id);
+    assert.equal(await Report.countDocuments(),prior);
+    const duplicate = await request("/api/claims", {
+      method: "POST", headers: auth(owner),
+      body: JSON.stringify({matchId, privateDetail:"A small scratch beside the card slot."}),
+    });
+    assert.equal(duplicate.response.status,409);
+    assert.equal(await Claim.countDocuments({match:matchId}),0);
+    const proof=(row.evidence as {ref:string;hasProof:boolean}[]).find(e=>e.hasProof)!;
+    const download=row.id+"/evidence/"+proof.ref;
+    await direct(finder,download,undefined,404);
+    await direct(outsider,download,undefined,404);
+    await direct(admin,download,undefined,404);
+    assert.equal((await request("/api/uploads/release",{method:"POST",headers:auth(owner),body:JSON.stringify({purpose:"claim-evidence",key})})).response.status,409);
+    row=(await advance(security,row,"assign")).data;
+    const signed=await request("/api/cases/direct/"+download,{headers:auth(security)});
+    const url=(signed.body?.data as {url:string}).url;
+    assert.ok(url.startsWith(storage.base));
+    assert.equal(await (await fetch(url)).text(),bytes);
+    storage.setClockOffset(61);
+    try{assert.equal((await fetch(url)).status,403);}finally{storage.setClockOffset(0);}
+    row=(await advance(finder,row,"custody")).data;
+    row=(await advance(security,row,"approve",appointment)).data;
+    row=(await advance(finder,row,"handed")).data;
+    row=(await advance(owner,row,"dispute")).data;
+    const {deliverCollectionReminders}=await import("../src/services/enquiry-notices.js");
+    await deliverCollectionReminders(new Date(Date.parse(appointment.scheduled)-60000));
+    assert.equal(await Notification.countDocuments({actionPath:"/cases/direct/"+row.id,title:"Collection coming up"}),0);
+    await advance(owner,row,"withdraw",{},409);
+    await advance(owner,row,"received",{},409);
+    row=(await advance(admin,row,"assign")).data;
+    row=(await advance(admin,row,"release",{reason})).data;
+    await advance(admin,row,"approve",appointment,409);
+    row=(await advance(finder,row,"custody")).data;
+    row=(await advance(admin,row,"approve",appointment)).data;
+    row=(await advance(owner,row,"received")).data;
+    assert.equal(row.outcome,"open");
+    row=(await advance(finder,row,"handed")).data;
+    assert.equal(row.outcome,"returned");
+    assert.equal(await Report.countDocuments({_id:{$in:[pair.lostReport,pair.foundReport]},status:"returned"}),2);
+  });
+
+  test("An active matched claim stays authoritative after a separate message",async()=>{
+    const {owner,finder,matchId}=await createFixture();
+    const pair=await Match.findById(matchId).orFail();
+    const claim=await request("/api/claims",{
+      method:"POST",headers:auth(owner),body:JSON.stringify({matchId,privateDetail:"A mark inside the pocket"})
+    });
+    assert.equal(claim.response.status,201);
+    const path="report/"+pair.foundReport;
+    const {data:row}=await direct(owner,path,{action:"request",message:"Could you check with staff?"});
+    await advance(owner,row,"claim",{detail:"Extra detail to avoid a duplicate"},409);
+    await advance(finder,row,"accept");
+    assert.equal(await Claim.countDocuments({match:matchId}),1);
+    assert.equal((await direct(owner,row.id)).data.claim,"none");
+  });
+
+  test("A matched review cannot approve an unseen resubmission or reveal staff notes",async()=>{
+    const {owner,security,matchId}=await createFixture();
+    const send=(privateDetail:string)=>request("/api/claims",{
+      method:"POST",headers:auth(owner),body:JSON.stringify({matchId,privateDetail}),
+    });
+    const first=await send("An unusual mark inside the pocket");
+    assert.equal(first.response.status,201);
+    const id=(first.body?.data as {id:string}).id;
+    const saved=await Claim.findById(id).orFail();
+    const reviewNote="Internal reason for staff audit only";
+    const decide=(status:string,expectedUpdatedAt:Date)=>request("/api/admin/claims/"+id,{
+      method:"PATCH",headers:auth(security),body:JSON.stringify({
+        status,reviewNote,expectedUpdatedAt,handoverPoint:"Library desk",scheduledFor:appointment.scheduled,
+      }),
+    });
+    assert.equal((await decide("more_evidence",saved.updatedAt)).response.status,200);
+    const before=await Claim.findById(id).orFail();
+    const inbox=await request("/api/notifications",{headers:auth(owner)});
+    assert.ok(!JSON.stringify(inbox.body).includes(reviewNote));
+    assert.ok(!JSON.stringify((await request("/api/claims/"+id,{headers:auth(owner)})).body).includes(reviewNote));
+    assert.equal((await send("Two initials inside the left pocket")).response.status,200);
+    assert.equal((await decide("approved",before.updatedAt)).response.status,409);
+    assert.equal(await Handover.countDocuments({claim:id}),0);
+    const latest=await Claim.findById(id).orFail();
+    assert.equal(latest.status,"pending");
+    assert.equal((await decide("approved",latest.updatedAt)).response.status,200);
+    assert.equal(await Handover.countDocuments({claim:id}),1);
+  });
+
+  test("Two simultaneous staff decisions leave exactly one reservation",async()=>{
+    const {owner,finder,security}=await createFixture();
+    const found=await wallet(finder,"found");
+    const {data:first}=await direct(owner,"report/"+found.id,{action:"claim",staffCheck:true});
+    const held=(await advance(finder,first,"custody")).data;
+    const row=(await advance(security,held,"assign")).data;
+    const decisions=await Promise.all([0,1].map(()=>fetch(baseUrl+"/api/cases/direct/"+row.id,{
+      method:"POST",headers:{...auth(security),"content-type":"application/json"},
+      body:JSON.stringify({...appointment,command:crypto.randomUUID(),action:"approve",revision:row.revision}),
+    })));
+    assert.deepEqual(decisions.map(r=>r.status).sort(),[200,409]);
+    const saved=await Report.findById(found.id).select("+handoverClaim").orFail();
+    assert.equal(String(saved.handoverClaim),row.id);
+    assert.equal(await Notification.countDocuments({user:owner.userId,title:"Collection arranged",actionPath:"/cases/direct/"+row.id}),1);
+    const {deliverCollectionReminders}=await import("../src/services/enquiry-notices.js");
+    const due=new Date(Date.parse(appointment.scheduled)-60000);
+    const filter={actionPath:"/cases/direct/"+row.id,title:"Collection coming up"};
+    await deliverCollectionReminders();
+    assert.equal(await Notification.countDocuments(filter),0);
+    await Promise.all([deliverCollectionReminders(due),deliverCollectionReminders(due)]);
+    await deliverCollectionReminders(due);
+    assert.equal(await Notification.countDocuments(filter),2);
+    assert.equal(await Notification.countDocuments({...filter,user:owner.userId}),1);
+    const approved=(await direct(security,row.id)).data;
+    const rescheduled=(await advance(security,approved,"schedule",{...appointment,scheduled:new Date(Date.now()+7200000).toISOString()})).data;
+    const changed=(await advance(security,rescheduled,"schedule",{...appointment,scheduled:new Date(Date.now()+10800000).toISOString()})).data;
+    await deliverCollectionReminders(new Date(Date.now()+6600000));
+    assert.equal(await Notification.countDocuments(filter),2);
+    const handed=(await advance(finder,changed,"handed")).data;
+    await advance(owner,handed,"received");
+    await deliverCollectionReminders(new Date(Date.now()+10200000));
+    assert.equal(await Notification.countDocuments(filter),2);
+  });
+
+  test("Blocking ends accepted contact and preserves independent review",async()=>{
+    const {finder,owner,security}=await createFixture();
+    const found=await wallet(finder,"found");
+    const body={action:"request",message:"Could this be mine?"};
+    const settings="/api/cases/direct/settings";
+    const preference=async(allowRequests:boolean)=>request(settings,{method:"PATCH",headers:auth(finder),body:JSON.stringify({allowRequests})});
+    await preference(false);
+    await direct(owner,"report/"+found.id,body,409);
+    const {data:initial}=await direct(owner,"report/"+found.id,{action:"claim",staffCheck:true});
+    await preference(true);
+    let row=(await advance(owner,initial,"request",{message:body.message})).data;
+    row=(await advance(finder,row,"accept")).data;
+    row=(await advance(owner,row,"block")).data;
+    await direct(finder,row.id+"/messages",undefined,403);
+    await direct(owner,row.id+"/messages",undefined,403);
+    assert.equal((await advance(security,row,"assign")).data.claim,"pending");
   });
 }

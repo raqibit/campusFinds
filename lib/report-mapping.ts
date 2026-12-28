@@ -31,6 +31,7 @@ export function mapApiReport(report: ApiReport): ItemReport {
     id: report._id,
     ownerId: reportOwnerId(report) ?? undefined,
     isSample: report.isSample,
+    reserved:report.reserved,
     type: report.type,
     title,
     category,

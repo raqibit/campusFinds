@@ -7,6 +7,8 @@ const evidence = new Schema({
   mark: String,
   place: String,
   when: Date,
+  noticedAt: Date,
+  foundAt: Date,
   proof: String,
   source: { type: String, required: true },
   publicFacts: String,
@@ -28,6 +30,7 @@ const event = new Schema({
   at: { type: Date, required: true },
   reason: String,
   command: String,
+  invalidCode: Boolean,
   version: Number,
 });
 const notice = new Schema({
@@ -67,6 +70,8 @@ const enquiry = new Schema(
     outcome: { type: String, enum: ["open", "withdrawn", "wrong", "closed", "returned"], default: "open" },
     point: String,
     scheduled: Date,
+    reminderAt: Date,
+    reviewSince: Date,
     released: Date,
     received: Date,
     completedAt: Date,
@@ -76,6 +81,8 @@ const enquiry = new Schema(
     history: [event],
     evidence: [evidence],
     messages: [message],
+    lastSender: Types.ObjectId,
+    lastMessageAt: Date,
     outbox: [notice],
   },
   { timestamps: true, optimisticConcurrency: true },
@@ -88,6 +95,7 @@ enquiry.index({ university: 1, claim: 1, outcome: 1, updatedAt: 1 });
 enquiry.index({ linked: 1, outcome: 1 });
 enquiry.index({ "evidence.proof": 1 }, { sparse: true });
 enquiry.index({ "outbox.user": 1 }, { sparse: true });
+enquiry.index({ reminderAt: 1 }, { sparse: true });
 export type Recovery = HydratedDocument<InferSchemaType<typeof enquiry>>;
 export const Enquiry = model("Enquiry", enquiry);
 

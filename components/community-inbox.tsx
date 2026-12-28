@@ -72,6 +72,8 @@ export function CommunityInbox({ session, onDiscussions, onCase, showToast }: Pr
   const [selected, setSelected] = useState<ApiChatRoom>();
   const [issue, setIssue] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  // Unsent text lives only until this signed-in inbox unmounts.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   useEffect(() => {
     if (tab === "Private") return;
     const controller = new AbortController();
@@ -188,6 +190,8 @@ export function CommunityInbox({ session, onDiscussions, onCase, showToast }: Pr
           session={session}
           address={{ kind: "room", id: selected.id }}
           room={selected}
+          initialDraft={drafts[selected.id]}
+          onDraft={(value) => setDrafts((previous) => ({ ...previous, [selected.id]: value }))}
           onBack={() => setSelected(undefined)}
           showToast={showToast}
         />

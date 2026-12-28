@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { Types, type PipelineStage } from "mongoose";
+import { Types, type ClientSession, type PipelineStage } from "mongoose";
 import { z } from "zod";
 import { asyncRoute, AppError } from "../lib/errors.js";
+import { activeDirectClaim, involvedInRecovery, reviewExclusions, recoveryTransaction } from "../services/recovery-scope.js";
 import { Claim } from "../models/claim.js";
 import { CampusStatus } from "../models/campus-status.js";
 import { AuditEvent } from "../models/audit-event.js";
@@ -72,15 +73,15 @@ async function upsertNotification(input: {
   message: string;
   actionPath: string;
   dedupeKey: string;
-}) {
+}, session:ClientSession|null) {
   try {
     await Notification.updateOne(
       { user: input.user, dedupeKey: input.dedupeKey },
       { $setOnInsert: input },
-      { upsert: true },
+      { upsert: true, session:session ?? undefined },
     );
   } catch (error) {
-    if (!(error && typeof error === "object" && "code" in error && error.code === 11000)) throw error;
+    if (session || !(error && typeof error === "object" && "code" in error && error.code === 11000)) throw error;
   }
 }
 
@@ -200,11 +201,13 @@ export const listClaims = asyncRoute(async (request, response) => {
     page: z.coerce.number().int().positive().max(500).default(1),
     limit: z.coerce.number().int().min(1).max(50).default(25),
   }).parse(request.query);
+  const excludedReports=await reviewExclusions(request.auth!.universityId,request.auth!.userId);
   const scopePipeline: PipelineStage[] = [
     { $match: status ? { status } : { status: { $in: ["pending", "more_evidence"] } } },
     { $lookup: { from: Match.collection.name, localField: "match", foreignField: "_id", as: "case" } },
     { $unwind: "$case" },
     { $match: { "case.university": new Types.ObjectId(request.auth!.universityId),
+      "case.foundReport": {$nin:excludedReports}, "case.lostReport": {$nin:excludedReports},
       claimant: { $ne: new Types.ObjectId(request.auth!.userId) } } },
     { $lookup: { from: Report.collection.name, localField: "case.foundReport", foreignField: "_id",
       pipeline: [{ $project: { reporter: 1 } }], as: "deposit" } },
@@ -254,10 +257,13 @@ export const getClaimEvidence = asyncRoute(async (request, response) => {
   const index = z.coerce.number().int().min(0).max(4).parse(request.params.index);
   const claim = await Claim.findById(request.params.claimId).select("claimant match +proofKeys").lean();
   if (!claim) throw new AppError(404, "Claim not found.", "CLAIM_NOT_FOUND");
-  const match = await Match.findOne({ _id: claim.match, university: request.auth!.universityId }).select("foundReport").lean();
+  const match = await Match.findOne({ _id: claim.match, university: request.auth!.universityId }).select("foundReport lostReport").lean();
   if (!match) throw new AppError(404, "Claim not found in your university.", "CLAIM_NOT_FOUND");
   if (String(claim.claimant) === request.auth!.userId ||
       await Report.exists({ _id:match.foundReport,reporter:request.auth!.userId })) {
+    throw new AppError(403, "Ask an uninvolved reviewer to handle this case.", "FORBIDDEN");
+  }
+  if (await involvedInRecovery(request.auth!.universityId, [match.lostReport, match.foundReport], request.auth!.userId)) {
     throw new AppError(403, "Ask an uninvolved reviewer to handle this case.", "FORBIDDEN");
   }
   const key = claim.proofKeys?.[index];
@@ -281,6 +287,7 @@ export const getClaimEvidence = asyncRoute(async (request, response) => {
 });
 
 const reviewSchema = z.object({
+  expectedUpdatedAt: z.coerce.date().optional(),
   status: z.enum(["approved", "rejected", "more_evidence"]),
   reviewNote: z.string().trim().min(3).max(1000),
   handoverPoint: z.string().trim().min(3).max(150).optional(),
@@ -290,7 +297,7 @@ const reviewSchema = z.object({
 export const reviewClaim = asyncRoute(async (request, response) => {
   const input = reviewSchema.parse(request.body);
   const university = request.auth!.universityId;
-  const claim = await Claim.findById(request.params.claimId).select("+privateDetail +reviewNote");
+  const claim = await Claim.findById(request.params.claimId).select("+reviewNote +evidenceHistory");
   if (!claim) throw new AppError(404, "Claim not found.", "CLAIM_NOT_FOUND");
   if (claim.status !== "pending" && claim.status !== "more_evidence") {
     throw new AppError(409, "This claim already has a final decision.", "CLAIM_ALREADY_REVIEWED");
@@ -301,7 +308,14 @@ export const reviewClaim = asyncRoute(async (request, response) => {
       await Report.exists({ _id:match.foundReport,reporter:request.auth!.userId })) {
     throw new AppError(403, "Ask an uninvolved reviewer to handle this case.", "FORBIDDEN");
   }
+  const reports = [match.lostReport, match.foundReport];
+  if (await involvedInRecovery(university, reports, request.auth!.userId)) {
+    throw new AppError(403, "Ask an uninvolved reviewer to handle this case.", "FORBIDDEN");
+  }
   if (input.status === "approved") {
+    if (await activeDirectClaim(university, reports)) {
+      throw new AppError(409, "Resolve competing claims before authorising collection.", "ITEM_UNAVAILABLE");
+    }
     const other = await Match.exists({ foundReport: match.foundReport, _id: { $ne: match._id }, status: "approved" });
     const openItem = await Report.findOne({ _id: match.foundReport, university, status: { $in: ["open", "matched", "claimed"] } })
       .select("_id +pickupDesk").lean();
@@ -313,109 +327,123 @@ export const reviewClaim = asyncRoute(async (request, response) => {
       throw new AppError(422, "Choose a future time for the handover.", "HANDOVER_TIME_INVALID");
     }
   }
-  const previousClaimStatus = claim.status;
-  const previousMatchStatus = match.status;
-  const reviewedAt = new Date();
-  const reviewedClaim = await Claim.findOneAndUpdate(
-    { _id: claim._id, status: { $in: ["pending", "more_evidence"] } },
-    { $set: { status: input.status, reviewNote: input.reviewNote, reviewer: request.auth!.userId, reviewedAt } },
-    { returnDocument: "after" },
-  );
-  if (!reviewedClaim) throw new AppError(409, "Another reviewer has already updated this claim.", "CLAIM_ALREADY_REVIEWED");
-
-  const nextMatchStatus = input.status === "approved" ? "approved" : input.status === "rejected" ? "rejected" : "reviewing";
-  const reviewedMatch = await Match.findOneAndUpdate(
-    { _id: match._id, university: request.auth!.universityId, status: { $in: ["suggested", "reviewing"] } },
-    { $set: { status: nextMatchStatus } },
-    { returnDocument: "after" },
-  );
-  if (!reviewedMatch) {
-    await Claim.updateOne(
-      { _id: claim._id, status: input.status, reviewer: request.auth!.userId },
-      { $set: { status: previousClaimStatus }, $unset: { reviewer: 1, reviewedAt: 1, reviewNote: 1 } },
-    );
-    throw new AppError(409, "This possible match has already been decided.", "MATCH_ALREADY_DECIDED");
+  // Keep the reviewed snapshot outside any transaction retry. A resubmission
+  // or another decision must force a new review of the original evidence.
+  if (input.expectedUpdatedAt
+    ? input.expectedUpdatedAt.getTime() !== claim.updatedAt.getTime()
+    : claim.evidenceHistory?.length) {
+    throw new AppError(409, "Evidence changed. Reload the claim before deciding.", "STALE_EVIDENCE");
   }
+  const feedback = input.status==="more_evidence" ? "Please add another detail that was not visible in the post."
+    : input.status==="rejected" ? "Staff could not confirm ownership. You may request a further review."
+    : "Ownership review complete.";
+  const data = await recoveryTransaction(async session => {
+    const previousClaimStatus = claim.status;
+    const previousMatchStatus = match.status;
+    const reviewedAt = new Date();
+    const options = { session:session ?? undefined };
+    const reviewedClaim = await Claim.findOneAndUpdate(
+      { _id: claim._id, status: previousClaimStatus, updatedAt:claim.updatedAt },
+      { $set: { status: input.status, reviewNote: feedback, reviewer: request.auth!.userId, reviewedAt } },
+      { ...options, returnDocument: "after" },
+    );
+    if (!reviewedClaim) throw new AppError(409, "Another reviewer has already updated this claim.", "CLAIM_ALREADY_REVIEWED");
 
-  const existingHandover = input.status === "approved" ? await Handover.exists({ claim: claim._id }) : null;
-  const noticeKeys: string[] = [];
-  let deskPickup = false;
-  try {
-    if (input.status === "approved") {
-      const reserved = await Report.updateMany({
-        _id: { $in: [match.foundReport, match.lostReport] }, university: request.auth!.universityId,
-        status: { $in: ["open", "matched", "claimed"] }, handoverClaim: null,
-      }, { $set: { handoverClaim: claim._id } });
-      if (reserved.modifiedCount !== 2) throw new AppError(409, "A report is closed or assigned to another handover.", "ITEM_UNAVAILABLE");
-      const foundReport = await Report.findOne({ _id: match.foundReport, university }).select("reporter +pickupDesk").lean();
-      const desk = foundReport?.pickupDesk;
-      deskPickup = Boolean(desk);
-      const handover = await Handover.findOneAndUpdate(
-        { claim: claim._id },
-        {
-          $setOnInsert: {
-            claim: claim._id,
-            foundReport: match.foundReport,
-            handoverPoint: desk?.location ?? input.handoverPoint,
-            scheduledFor: desk ? reviewedAt : input.scheduledFor,
-            ...(desk && { pickupHours: desk.hours, pickupReceivedAt: desk.receivedAt }),
-            auditCode: `CF-${randomBytes(4).toString("hex").toUpperCase()}`,
-          },
-        },
-        { upsert: true, returnDocument: "after", includeResultMetadata: false },
-      );
-      if (!handover) throw new Error("Handover could not be created.");
-      const recipients = new Set([claim.claimant.toString(), foundReport?.reporter.toString()].filter((value): value is string => Boolean(value)));
-      for (const user of recipients) {
-        const dedupeKey = `handover:${handover.id}:${user}`;
-        noticeKeys.push(dedupeKey);
-        await upsertNotification({
-          user,
-          kind: "handover",
-          title: desk ? "Campus pickup approved" : "A handover has been scheduled",
-          message: desk ? (user === String(claim.claimant)
-            ? `Collect your item at ${desk.location} during ${desk.hours}. Open this alert for your pickup code.`
-            : `Campus staff will return the item from ${desk.location}.`)
-            : `Meet at ${handover.handoverPoint} on ${handover.scheduledFor.toISOString()}. Confirm the transfer in CampusFind after it happens.`,
-          actionPath: `/handovers/${handover.id}`,
-          dedupeKey,
-        });
-      }
-    } else {
-      const dedupeKey = `claim:${claim.id}:${input.status}:${reviewedAt.toISOString()}`;
-      noticeKeys.push(dedupeKey);
-      await upsertNotification({
-        user: claim.claimant,
-        kind: "claim",
-        title: input.status === "rejected" ? "Claim not approved" : "More evidence is needed",
-        message: input.reviewNote,
-        actionPath: `/claims/${claim._id}`,
-        dedupeKey,
-      });
-    }
-    await AuditEvent.create({
-      university: request.auth!.universityId,
-      actor: request.auth!.userId,
-      action: `claim.${input.status}`,
-      targetType: "claim",
-      targetId: claim.id,
-      metadata: { previousState: previousClaimStatus, newState: input.status, reviewNote: input.reviewNote,
-        ...(input.status === "approved" && (deskPickup ? { deskPickup } : { handoverPoint: input.handoverPoint, scheduledFor: input.scheduledFor })) },
-      ipAddress: request.ip,
-    });
-  } catch (error) {
-    await Promise.allSettled([
-      Claim.updateOne(
+    const nextMatchStatus = input.status === "approved" ? "approved" : input.status === "rejected" ? "rejected" : "reviewing";
+    const reviewedMatch = await Match.findOneAndUpdate(
+      { _id: match._id, university: request.auth!.universityId, status: { $in: ["suggested", "reviewing"] } },
+      { $set: { status: nextMatchStatus } },
+      { ...options, returnDocument: "after" },
+    );
+    if (!reviewedMatch) {
+      if(!session) await Claim.updateOne(
         { _id: claim._id, status: input.status, reviewer: request.auth!.userId },
         { $set: { status: previousClaimStatus }, $unset: { reviewer: 1, reviewedAt: 1, reviewNote: 1 } },
-      ),
-      Match.updateOne({ _id: match._id, university: request.auth!.universityId, status: nextMatchStatus }, { $set: { status: previousMatchStatus } }),
-      Notification.deleteMany({ dedupeKey: { $in: noticeKeys } }),
-      ...(input.status === "approved" ? [Report.updateMany({ handoverClaim: claim._id }, { $unset: { handoverClaim: 1 } })] : []),
-      ...(existingHandover ? [] : [Handover.deleteOne({ claim: claim._id })]),
-    ]);
-    if (error && typeof error === "object" && "code" in error && error.code === 11000) throw new AppError(409, "Another claim was approved for this item.", "ITEM_UNAVAILABLE");
-    throw error;
-  }
-  response.json({ data: { id: reviewedClaim.id, status: reviewedClaim.status, reviewedAt: reviewedClaim.reviewedAt, deskPickup } });
+      );
+      throw new AppError(409, "This possible match has already been decided.", "MATCH_ALREADY_DECIDED");
+    }
+
+    const existingHandover = input.status === "approved" ? await Handover.exists({ claim: claim._id }).session(session) : null;
+    const noticeKeys: string[] = [];
+    let deskPickup = false;
+    try {
+      if (input.status === "approved") {
+        const reserved = await Report.updateMany({
+          _id: { $in: [match.foundReport, match.lostReport] }, university: request.auth!.universityId,
+          status: { $in: ["open", "matched", "claimed"] }, handoverClaim: null,
+        }, { $set: { handoverClaim: claim._id } }, options);
+        if (reserved.modifiedCount !== 2) throw new AppError(409, "A report is closed or assigned to another handover.", "ITEM_UNAVAILABLE");
+        if (await activeDirectClaim(university, reports).session(session)) {
+          throw new AppError(409, "An enquiry changed during approval. Review again.", "ITEM_UNAVAILABLE");
+        }
+        const foundReport = await Report.findOne({ _id: match.foundReport, university }).select("reporter +pickupDesk").session(session).lean();
+        const desk = foundReport?.pickupDesk;
+        deskPickup = Boolean(desk);
+        const handover = await Handover.findOneAndUpdate(
+          { claim: claim._id },
+          {
+            $setOnInsert: {
+              claim: claim._id,
+              foundReport: match.foundReport,
+              handoverPoint: desk?.location ?? input.handoverPoint,
+              scheduledFor: desk ? reviewedAt : input.scheduledFor,
+              ...(desk && { pickupHours: desk.hours, pickupReceivedAt: desk.receivedAt }),
+              auditCode: `CF-${randomBytes(4).toString("hex").toUpperCase()}`,
+            },
+          },
+          { ...options, upsert: true, returnDocument: "after", includeResultMetadata: false },
+        );
+        if (!handover) throw new Error("Handover could not be created.");
+        const recipients = new Set([claim.claimant.toString(), foundReport?.reporter.toString()].filter((value): value is string => Boolean(value)));
+        for (const user of recipients) {
+          const dedupeKey = `handover:${handover.id}:${user}`;
+          noticeKeys.push(dedupeKey);
+          await upsertNotification({
+            user,
+            kind: "handover",
+            title: desk ? "Campus pickup approved" : "A handover has been scheduled",
+            message: "View collection",
+            actionPath: `/handovers/${handover.id}`,
+            dedupeKey,
+          }, session);
+        }
+      } else {
+        const dedupeKey = `claim:${claim.id}:${input.status}:${reviewedAt.toISOString()}`;
+        noticeKeys.push(dedupeKey);
+        await upsertNotification({
+          user: claim.claimant,
+          kind: "claim",
+          title: input.status === "rejected" ? "Claim not approved" : "More evidence is needed",
+          message: feedback,
+          actionPath: `/claims/${claim._id}`,
+          dedupeKey,
+        }, session);
+      }
+      await new AuditEvent({
+        university: request.auth!.universityId,
+        actor: request.auth!.userId,
+        action: `claim.${input.status}`,
+        targetType: "claim",
+        targetId: claim.id,
+        metadata: { previousState: previousClaimStatus, newState: input.status, reviewNote: input.reviewNote,
+          ...(input.status === "approved" && (deskPickup ? { deskPickup } : { handoverPoint: input.handoverPoint, scheduledFor: input.scheduledFor })) },
+        ipAddress: request.ip,
+      }).save(options);
+    } catch (error) {
+      if (!session) await Promise.allSettled([
+        Claim.updateOne(
+          { _id: claim._id, status: input.status, reviewer: request.auth!.userId },
+          { $set: { status: previousClaimStatus }, $unset: { reviewer: 1, reviewedAt: 1, reviewNote: 1 } },
+        ),
+        Match.updateOne({ _id: match._id, university: request.auth!.universityId, status: nextMatchStatus }, { $set: { status: previousMatchStatus } }),
+        Notification.deleteMany({ dedupeKey: { $in: noticeKeys } }),
+        ...(input.status === "approved" ? [Report.updateMany({ handoverClaim: claim._id }, { $unset: { handoverClaim: 1 } })] : []),
+        ...(existingHandover ? [] : [Handover.deleteOne({ claim: claim._id })]),
+      ]);
+      if (error && typeof error === "object" && "code" in error && error.code === 11000) throw new AppError(409, "Another claim was approved for this item.", "ITEM_UNAVAILABLE");
+      throw error;
+    }
+    return { id: reviewedClaim.id, status: reviewedClaim.status, reviewedAt: reviewedClaim.reviewedAt, deskPickup };
+  });
+  response.json({ data });
 });

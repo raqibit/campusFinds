@@ -35,16 +35,19 @@ function getRoom(request: Request) {
 
 export const controls = makeChatControls(
   async (request) => getRoom(request).scope,
-  (scope, id) =>
-    RoomMessage.findOne({
+  async (scope, id, userId) => {
+    const { visible } = await visibility(scope, userId);
+    return RoomMessage.findOne({
       university: scope.university,
       room: z.enum(campusRoomIds).parse(scope.conversation),
       hiddenAt: null,
-      _id: id,
+      ...visible,
+      $and: [{ _id: id }],
     })
       .select("createdAt")
       .lean()
-      .exec(),
+      .exec();
+  },
 );
 
 async function visibility(scope: ChatScope, user: string) {
@@ -105,7 +108,7 @@ export const listMessages = asyncRoute(async (request, response) => {
       .sort({ createdAt: direction, _id: direction })
       .limit(query.limit + 1)
       .lean(),
-    chatState(scope, userId),
+    chatState(scope, userId, undefined, visible.sender.$nin.map(String)),
   ]);
   const page = rows.slice(0, query.limit);
   const data = await chatMessagesForViewer(scope, query.after ? page : page.reverse(), userId, (sender) =>
@@ -176,7 +179,12 @@ export const reportMessage = asyncRoute(async (request, response) => {
     .object({ reason: z.enum(forumFlagReasons) })
     .strict()
     .parse(request.body);
-  const message = await RoomMessage.findOne({ ...filter, _id: id, sender: { $ne: userId } })
+  const { visible } = await visibility(scope, userId);
+  const message = await RoomMessage.findOne({
+    ...filter,
+    ...visible,
+    $and: [{ _id: id, sender: { $ne: userId } }],
+  })
     .select("_id")
     .lean();
   if (!message) throw new AppError(404, "Message could not be found.", "CHAT_MESSAGE_NOT_FOUND");

@@ -1,4 +1,5 @@
 import { flushNotices } from "../services/enquiry-notices.js";
+import { pendingActions } from "../services/pending-actions.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { asyncRoute, AppError } from "../lib/errors.js";
@@ -16,18 +17,18 @@ export const getPreferences = asyncRoute(async (request, response) => {
   ]);
   response.set("Cache-Control", "private, no-store");
   response.json({ data: {
-    preferences: { ...defaultPushPreferences, ...user?.pushPreferences },
+    preferences: { ...defaultPushPreferences, quietHours:false, ...user?.pushPreferences },
     pushPublicKey,
     deviceEnabled: Boolean(device),
   } });
 });
 
 export const updatePreferences = asyncRoute(async (request, response) => {
-  const input = z.partialRecord(z.enum(pushKinds), z.boolean()).parse(request.body);
+  const input = z.partialRecord(z.enum([...pushKinds,"quietHours"]), z.boolean()).parse(request.body);
   const changes = Object.fromEntries(Object.entries(input).map(([kind, enabled]) => ["pushPreferences." + kind, enabled]));
   const user = await User.findByIdAndUpdate(request.auth!.userId, { $set: changes }, { returnDocument: "after" })
     .select("_id +pushPreferences").lean();
-  response.json({ data: { ...defaultPushPreferences, ...user?.pushPreferences } });
+  response.json({ data: { ...defaultPushPreferences, quietHours:false, ...user?.pushPreferences } });
 });
 
 export const subscribe = asyncRoute(async (request, response) => {
@@ -56,12 +57,13 @@ export const listNotifications = asyncRoute(async (request, response) => {
   const query = z.object({
     page: z.coerce.number().int().positive().max(500).default(1),
     limit: z.coerce.number().int().min(1).max(50).default(25),
-    kind: z.enum(["all", "watched", "lost", "found", "match", "handover", "system", "claim", "chat", "forum"]).default("all"),
+    kind: z.enum(["all", "tasks", "watched", "lost", "found", "match", "handover", "system", "claim", "chat", "forum"]).default("all"),
     unreadOnly: z.enum(["true", "false"]).default("false"),
   }).parse(request.query);
   const user = request.auth!.userId;
   await flushNotices({"outbox.user":user}).catch(()=>undefined);
-  const filter = { user, ...(query.kind === "watched" ? { watched: true } : query.kind !== "all" ? { kind: query.kind } : {}),
+  const filter = { user, ...(query.kind === "tasks" ? { _id:{$in:await pendingActions(user,request.auth!.universityId)}} :
+    query.kind === "watched" ? { watched: true } : query.kind !== "all" ? { kind: query.kind } : {}),
     ...(query.unreadOnly === "true" ? { readAt: null } : {}) };
   const unreadTotal = Notification.countDocuments({ user, readAt: null }).exec();
   const totalCount = query.kind === "all" && query.unreadOnly === "true"

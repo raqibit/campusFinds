@@ -653,9 +653,10 @@ export function DetailView({
           </section>
 
           {mine && <div className={directStyles.list}><button type="button" onClick={onResponses}>View responses</button><button type="button" onClick={onManage}>Edit or manage report</button></div>}
-          {report.status==="returned" || report.status==="archived" ? <p>This report is closed. New cases are unavailable.</p>:null}
-          {!mine && onDirect && !report.isSample && !["returned","archived"].includes(report.status) && <div className={directStyles.actions}>
-            {existing ? <button type="button" className="primary-app-button" onClick={()=>onDirect(existing.contact==="accepted" && existing.claim==="none"?"chat":"track",existing.id)}>{existing.claim!=="none"?"Track claim":existing.contact==="accepted"?"Continue chat":"Track case"}</button>:
+          {report.reserved ? <p>Collection is pending. New requests are paused.</p> :
+            ["returned","archived","rejected"].includes(report.status) ? <p>This report is closed. New cases are unavailable.</p>:null}
+          {!mine && onDirect && !report.isSample && (existing || (!report.reserved && ["open","matched","claimed"].includes(report.status))) && <div className={directStyles.actions}>
+            {existing ? <button type="button" className="primary-app-button" onClick={()=>onDirect(existing.outcome==="open" && existing.contact==="accepted" && existing.claim==="none"?"chat":"track",existing.id)}>{existing.outcome!=="open"?"View history":existing.claim!=="none"?"Track claim":existing.contact==="accepted"?"Continue chat":"Track case"}</button>:
               <button type="button" className="primary-app-button" onClick={()=>onDirect(report.type==="found"?"claim":"request")}>{report.type==="found"?"This may be mine":"I found this"}</button>}
             {!existing && <>
               <button type="button" className="secondary-app-button" onClick={()=>onDirect("request")}>{report.type==="found"?"Message finder":"Message poster"}</button>
@@ -670,7 +671,7 @@ export function DetailView({
             </details>
           )}
 
-          {!onDirect && !mine && !report.isSample && report.status !== "returned" && report.status !== "archived" && (
+          {!onDirect && !mine && !report.isSample && !report.reserved && ["open","matched","claimed"].includes(report.status) && (
             <div className="detail-action">
               <button type="button" className="primary-app-button" onClick={onClaim}>
                 {report.type === "lost" ? <MessageCircle size={18} aria-hidden /> : <LockKeyhole size={18} aria-hidden />}

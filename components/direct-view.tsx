@@ -2,7 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronRight, LockKeyhole, RefreshCw } from "lucide-react";
 import { CompactHeader } from "./campusfind-ui";
 import { LiveChat } from "./chat-view";
-import { getPublicReport, listMyReports, uploadFile, type ApiReport, type ApiSession } from "@/lib/api";
+import {
+  ApiRequestError,
+  getPublicReport,
+  listMyReports,
+  uploadFile,
+  type ApiReport,
+  type ApiSession,
+} from "@/lib/api";
 import {
   caseProof,
   caseTime,
@@ -61,7 +68,10 @@ export function DirectList({
   const rows = items?.filter(
     (item) =>
       item.title.toLowerCase().includes(query.toLowerCase()) &&
-      (!unread || (item.mine && item.contact === "pending") || item.claim === "more"),
+      (!unread ||
+        item.unread ||
+        (item.mine && item.contact === "pending") ||
+        (item.claimant && item.claim === "more")),
   );
   return (
     <section className={styles.list} aria-label={review ? "Staff review queue" : "Private cases"}>
@@ -79,7 +89,11 @@ export function DirectList({
           <button key={row.id} type="button" onClick={() => onOpen(row.id)}>
             <span>
               <strong>{row.title}</strong>
-              <small>{nextStep(row)}</small>
+              {review && row.reviewSince && <small>In review since {caseTime(row.reviewSince)}</small>}
+              <small>
+                {row.unread ? "Unread message · " : ""}
+                {nextStep(row)}
+              </small>
               <small>
                 {caseTime(row.updated)} · #{row.id.slice(-6)}
               </small>
@@ -122,6 +136,19 @@ export function DirectView({ session, destination, onBack, changed, showToast }:
   const [proof, setProof] = useState<File>();
   const [links, setLinks] = useState<ApiReport[]>();
   const [pin, setPin] = useState("");
+  const uploaded = useRef<{ file: File; key: string } | null>(null);
+  useEffect(() => {
+    if (!pin) return;
+    const timer = window.setTimeout(() => setPin(""), 600000);
+    const clear = () => {
+      if (document.hidden) setPin("");
+    };
+    document.addEventListener("visibilitychange", clear);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", clear);
+    };
+  }, [pin]);
   const lock = useRef(false);
   const command = useRef<{ action: string; id: string } | undefined>(undefined);
   const token = session.token;
@@ -130,6 +157,8 @@ export function DirectView({ session, destination, onBack, changed, showToast }:
   const tracking = mode === "track";
   const verifying = mode === "claim" || mode === "observation";
   const open = (next: Mode) => {
+    // Sending chat messages advances the version used for a private submission.
+    if (mode === "chat") setRefresh((n) => n + 1);
     setMode(next);
     setError("");
     setNote("");
@@ -147,9 +176,11 @@ export function DirectView({ session, destination, onBack, changed, showToast }:
       }
       if (target) {
         const c = (await readDirect(token, target, signal)).data;
-        if (signal.aborted) return;
-        setItem(c);
+        if (signal.aborted || lock.current) return;
+        setItem((current) => (current && current.revision > c.revision ? current : c));
+        if (c.claim !== "approved" || c.outcome !== "open") setPin("");
         setMode((previous) => {
+          if (previous === "chat" && (!c.canContact || c.contact !== "accepted")) return "track";
           if (c.outcome !== "open") return "track";
           if (previous === "claim" && (!c.claimant || !["none", "more"].includes(c.claim))) return "track";
           if ((previous === "request" || previous === "lead") && c.contact !== "none") return "track";
@@ -189,18 +220,23 @@ export function DirectView({ session, destination, onBack, changed, showToast }:
     setPin("");
     if (command.current?.action !== action) command.current = { action, id: crypto.randomUUID() };
     try {
-      const upload =
-        proof && ["claim", "observation"].includes(action)
-          ? await uploadFile(token, proof, "claim-evidence")
-          : undefined;
+      let proofKey: string | undefined;
+      if (proof && ["claim", "observation"].includes(action)) {
+        if (uploaded.current?.file !== proof) {
+          const { key } = await uploadFile(token, proof, "claim-evidence");
+          uploaded.current = { file: proof, key };
+        }
+        proofKey = uploaded.current.key;
+      }
       const result = await changeDirect(token, currentId ?? "report/" + report!.id, {
         command: command.current.id,
         revision: item?.revision,
         action,
         ...fields,
-        proof: upload?.key,
+        proof: proofKey,
       });
       command.current = undefined;
+      uploaded.current = null;
       setItem(result.data);
       setMode(action === "accept" ? "chat" : "track");
       setProof(undefined);
@@ -210,6 +246,13 @@ export function DirectView({ session, destination, onBack, changed, showToast }:
       if (action === "claim") setNote("Claim submitted. Track this case in Activity.");
       changed();
     } catch (e) {
+      if (e instanceof ApiRequestError && (e.status === 422 || e.status === 409)) {
+        command.current = undefined;
+        if ((action === "collect" || e.status === 409) && currentId) {
+          const latest = await readDirect(token, currentId).catch(() => null);
+          if (latest) setItem(latest.data);
+        }
+      }
       setError(e instanceof Error ? e.message : "Try again.");
     } finally {
       setBusy(false);
@@ -239,7 +282,6 @@ export function DirectView({ session, destination, onBack, changed, showToast }:
         address={{ kind: "direct", id: item.id }}
         onBack={() => {
           open("track");
-          setRefresh((n) => n + 1);
         }}
         showToast={showToast}
         caseTitle={item.title}
@@ -285,7 +327,15 @@ export function DirectView({ session, destination, onBack, changed, showToast }:
         <p role="status" className="workflow-note">
           {note}{" "}
           {note.startsWith("Claim submitted") && (
-            <button type="button" onClick={() => open("track")}>
+            <button
+              type="button"
+              className="secondary-app-button"
+              onClick={() => {
+                open("track");
+                setRefresh((n) => n + 1);
+                document.getElementById("case-progress")?.focus();
+              }}
+            >
               Track case
             </button>
           )}
@@ -375,11 +425,15 @@ export function DirectView({ session, destination, onBack, changed, showToast }:
           onSubmit={(e) => {
             e.preventDefault();
             const form = new FormData(e.currentTarget);
-            const when = String(form.get("when") || "");
+            const date = (field: string) =>
+              form.get(field) ? new Date(String(form.get(field))).toISOString() : undefined;
             void act(mode, {
               detail,
               place: form.get("place") || undefined,
-              when: when ? new Date(when).toISOString() : undefined,
+              when: date("when"),
+              noticedAt: date("noticedAt"),
+              foundAt: date("foundAt"),
+              mark: form.get("mark") || undefined,
               linked: form.get("linked") || undefined,
               staffCheck: form.has("staffCheck"),
             });
@@ -406,6 +460,24 @@ export function DirectView({ session, destination, onBack, changed, showToast }:
               onChange={(e) => setProof(e.target.files?.[0])}
             />
           </label>
+          <details>
+            <summary>Additional private details (optional)</summary>
+            <label>
+              Distinctive mark
+              <input name="mark" maxLength={150} />
+            </label>
+            {mode === "claim" ? (
+              <label>
+                First noticed missing
+                <input name="noticedAt" type="datetime-local" />
+              </label>
+            ) : (
+              <label>
+                When you found it
+                <input name="foundAt" type="datetime-local" />
+              </label>
+            )}
+          </details>
           {mode === "claim" && (
             <>
               <label>
@@ -456,20 +528,24 @@ export function DirectView({ session, destination, onBack, changed, showToast }:
         item && (
           <>
             <div className={styles.line}>
-              <h2>{nextStep(item)}</h2>
+              <h2 id="case-progress" tabIndex={-1}>
+                {nextStep(item)}
+              </h2>
               <button type="button" aria-label="Refresh case" onClick={() => setRefresh((n) => n + 1)}>
                 <RefreshCw size={18} />
               </button>
             </div>
             <small>
-              {caseTime(item.updated)} ·{" "}
-              {item.custody === "reported"
-                ? "Desk receipt unconfirmed"
-                : item.custody === "desk"
-                  ? "At campus desk"
-                  : item.custody === "held"
-                    ? "With finder"
-                    : "Custody unconfirmed"}
+              {caseTime(item.completed ?? item.updated)} ·{" "}
+              {item.outcome === "returned"
+                ? "Collected · receipt #" + item.id.slice(-6)
+                : item.custody === "reported"
+                  ? "Desk receipt unconfirmed"
+                  : item.custody === "desk"
+                    ? "At campus desk"
+                    : item.custody === "held"
+                      ? "With finder"
+                      : "Custody unconfirmed"}
             </small>
             {item.request && <blockquote>{item.request}</blockquote>}
             {item.staff && !item.taken && btn("Assign to me", "assign", true)}
@@ -573,8 +649,10 @@ export function DirectView({ session, destination, onBack, changed, showToast }:
                     btn(item.claim === "approved" ? "Something went wrong" : "Report a concern", "dispute")}
                   {!item.released && !item.received && !item.point && (
                     <>
-                      {btn("Wrong item", "wrong")}
-                      {btn("Withdraw", "withdraw")}
+                      {item.claim === "none" && btn("Wrong item", "wrong")}
+                      {(item.claim === "none" ||
+                        (item.claimant && item.claim !== "disputed" && item.claim !== "approved")) &&
+                        btn("Withdraw", "withdraw")}
                     </>
                   )}
                 </details>
@@ -625,8 +703,10 @@ function StaffReview({
                     {e.detail || "No detail"} {e.mark}
                   </p>
                   <p>
-                    {e.place} {e.when && caseTime(e.when)}
+                    {e.place} {e.when && "Last seen · " + caseTime(e.when)}
                   </p>
+                  {e.noticedAt && <p>Noticed missing · {caseTime(e.noticedAt)}</p>}
+                  {e.foundAt && <p>Found · {caseTime(e.foundAt)}</p>}
                   <small>
                     {e.shared ? "Shared wording" : e.afterContact ? "After contact" : "Before contact"} · Public at
                     submission · {e.publicFacts} · {e.photoCount} photos

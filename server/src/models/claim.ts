@@ -18,7 +18,13 @@ const claimSchema = new Schema(
     privateDetail: { type: String, required: true, trim: true, select: false },
     proofUrls: [{ type: String, trim: true, select: false }],
     proofKeys: [{ type: String, trim: true, select: false }],
-    assessment: { type: new Schema({ version: String, clueAgreement: String, categoryAgreement: Boolean, hasAttachment: Boolean, privateMark: String }, { _id: false }), select: false },
+    assessment: {
+      type: new Schema({
+        version: String, clueAgreement: String, detailAgrees: Boolean, markAgrees: Boolean,
+        categoryAgreement: Boolean, hasAttachment: Boolean, privateMark: String,
+      }, { _id: false }),
+      select: false,
+    },
     evidenceHistory: { type: [evidenceVersionSchema], default: [], select: false },
     status: {
       type: String,

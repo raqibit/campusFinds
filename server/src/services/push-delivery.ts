@@ -1,4 +1,5 @@
 import { env } from "../config/env.js";
+import { quietTime } from "../config/push-preferences.js";
 import { defaultPushPreferences, isSupportedPushEndpoint, pushKinds, type PushKind } from "../config/push-preferences.js";
 import { Notification } from "../models/notification.js";
 import { PushDevice } from "../models/push-device.js";
@@ -48,7 +49,9 @@ export async function deliverNextPush(send: DeliverPush = sendPush) {
   const delivered = new Set((notice.pushDeliveredTo || []).map((device) => device.toString()));
   let retry = false;
   let permanentFailure = false;
-  if (account && preferences[notice.kind as PushKind]) {
+  // Quiet hours silence the device only. Keep the durable inbox entry and
+  // avoid a burst of old alerts when quiet hours end.
+  if (account && !(preferences.quietHours && quietTime(now)) && preferences[notice.kind as PushKind]) {
     const devices = await PushDevice.find({ user: notice.user, enabledAt: { $lte: notice.createdAt } }).lean();
     const sessionIds = await UserSession.find({
       _id: { $in: devices.map((device) => device.session) }, user: notice.user, revokedAt: null, expiresAt: { $gt: now },

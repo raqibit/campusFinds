@@ -5,7 +5,7 @@ import { enableAlertAudio, getAlertSound, playAlertChime } from "@/lib/alert-sou
 import { seedNotifications } from "@/lib/demo-data";
 import type { NotificationItem } from "@/lib/types";
 
-type AlertFilter = "all" | "watched" | NotificationItem["kind"];
+type AlertFilter = "all" | "tasks" | "watched" | NotificationItem["kind"];
 type NotificationFeed = {
   kind: AlertFilter;
   accountId: string;
@@ -39,6 +39,7 @@ export function useNotifications(session: ApiSession | null, connectionRevision:
   const pageFeed = currentFeed?.meta.page === page && currentFeed.kind === kind ? currentFeed : null;
   const error = remoteSession && failure?.accountId === remoteSession.user.id && failure.page === page && failure.kind === kind ? failure.message : "";
   const accountId = remoteSession?.user.id;
+  const channel = useRef<BroadcastChannel | null>(null);
 
   useEffect(() => {
     if (!accountId) return;
@@ -53,6 +54,7 @@ export function useNotifications(session: ApiSession | null, connectionRevision:
   useEffect(() => {
     if (!remoteSession) return;
     const { token, user } = remoteSession;
+    const controller = new AbortController();
     let active = true;
     let refreshing = false;
 
@@ -60,7 +62,7 @@ export function useNotifications(session: ApiSession | null, connectionRevision:
       if (refreshing) return;
       refreshing = true;
       try {
-        const result = await listNotifications(token, page, kind);
+        const result = await listNotifications(token, page, kind, controller.signal);
         if (active) {
           const next = result.meta.chime;
           const previous = lastChime.current;
@@ -90,10 +92,17 @@ export function useNotifications(session: ApiSession | null, connectionRevision:
       if (!document.hidden) void refresh();
     }, 15_000);
     const reconcile=()=>{if(!document.hidden)void refresh();};
+    // Broadcast only invalidation. Every tab must reload its own permitted rows.
+    const alerts = typeof BroadcastChannel === "function" ? new BroadcastChannel("campusfind-alerts") : null;
+    channel.current = alerts;
+    if (alerts) alerts.onmessage = reconcile;
     window.addEventListener("online",reconcile);
     window.addEventListener("focus",reconcile);
     document.addEventListener("visibilitychange",reconcile);
     return () => { active = false; window.clearInterval(timer);
+      controller.abort();
+      alerts?.close();
+      channel.current = null;
       window.removeEventListener("online",reconcile);
       window.removeEventListener("focus",reconcile);
       document.removeEventListener("visibilitychange",reconcile);
@@ -108,6 +117,7 @@ export function useNotifications(session: ApiSession | null, connectionRevision:
     if (item.read) return;
     if (remoteSession) {
       await markNotificationRead(remoteSession.token, item.id);
+      channel.current?.postMessage("read");
       reload();
     } else {
       setLocalItems((items) => items.map((notice) => notice.id === item.id ? { ...notice, read: true } : notice));
@@ -117,6 +127,7 @@ export function useNotifications(session: ApiSession | null, connectionRevision:
   async function markAllRead() {
     if (remoteSession) {
       await markAllNotificationsRead(remoteSession.token);
+      channel.current?.postMessage("read");
       reload();
     } else {
       setLocalItems((items) => items.map((item) => ({ ...item, read: true })));
@@ -137,7 +148,7 @@ export function useNotifications(session: ApiSession | null, connectionRevision:
   }
 
   return {
-    items: remoteSession ? pageFeed?.items ?? [] : localItems.filter(item => kind === "all" || (kind === "watched" ? item.watched : item.kind === kind)),
+    items: remoteSession ? pageFeed?.items ?? [] : localItems.filter(item => kind === "all" || (kind === "watched" ? item.watched : kind==="tasks"? item.kind==="claim":item.kind === kind)),
     kind,
     changeKind: (next: AlertFilter) => { setPage(1); setKind(next); },
     unread: remoteSession ? currentFeed?.meta.unread ?? 0 : localItems.filter((item) => !item.read).length,

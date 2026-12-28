@@ -31,6 +31,11 @@ const migrations = [
     assertLease();
     await ContactBlock.createIndexes();
   } },
+  // Review databases may already have run 005 before reminders were added.
+  { id: "006-collection-reminders", apply: async (assertLease: () => void) => {
+    assertLease();
+    await Enquiry.collection.createIndex({ reminderAt: 1 }, { sparse: true });
+  } },
 ];
 const leaseId = "lease";
 const leaseMs = 5 * 60_000;

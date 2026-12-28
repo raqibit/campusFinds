@@ -63,7 +63,7 @@ const userSchema = new Schema(
     profileBanner: { type: Buffer, select: false },
     studyGoalMinutes: { type: Number, min: 5, max: 480, select: false },
     pushPreferences: {
-      type: new Schema({ lost: Boolean, found: Boolean, match: Boolean, claim: Boolean, handover: Boolean, chat: Boolean, forum: Boolean }, { _id: false }),
+      type: new Schema({ lost: Boolean, found: Boolean, match: Boolean, claim: Boolean, handover: Boolean, chat: Boolean, forum: Boolean, quietHours:Boolean }, { _id: false }),
       default: undefined,
       select: false,
     },

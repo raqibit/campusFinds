@@ -12,14 +12,17 @@ export type CaseRow = {
   type: "lost" | "found";
   created: string;
   updated: string;
+  completed?: string;
   mine: boolean;
   staff: boolean;
   taken: boolean;
+  reviewSince?: string;
   assigned: boolean;
   claimant: boolean;
   finder: boolean;
   witness: boolean;
   lead: boolean;
+  unread?: boolean;
   revision: number;
   claim: "none" | "pending" | "approved" | "rejected" | "more" | "disputed";
   contact: "none" | "pending" | "accepted" | "declined" | "blocked";
@@ -43,6 +46,8 @@ export type DirectCase = CaseRow & {
     mark?: string;
     place?: string;
     when?: string;
+    noticedAt?: string;
+    foundAt?: string;
     source: string;
     afterContact: boolean;
     shared: boolean;
@@ -51,7 +56,7 @@ export type DirectCase = CaseRow & {
     publicFacts?: string;
     photoCount?: number;
   }[];
-  comparison?: { field: string; result: string; source:string }[];
+  comparison?: { field: string; result: string; source: string }[];
   history: { action: string; at: string; reason?: string }[];
 };
 const base = "/cases/direct";
@@ -76,10 +81,11 @@ export function nextStep(row: CaseRow) {
   if (row.outcome === "returned") return "Return confirmed · View receipt";
   if (row.outcome !== "open") return "Enquiry closed";
   if (row.staff && !row.taken) return "Assign to me for review";
+  if (row.staff && !row.assigned) return "Assigned to another reviewer";
+  if (row.claim === "disputed") return "Collection paused for investigation";
   if (row.contact === "pending" && row.mine) return "Review request";
   if (row.claim === "more") return row.claimant ? "Add evidence" : "Waiting for additional information";
   if (row.claim === "pending") return row.staff ? "Review evidence" : "Waiting for campus review";
-  if (row.claim === "disputed") return "Collection paused for investigation";
   if (row.claim === "rejected") return "Claim declined";
   if (row.claim === "approved")
     return row.released ? "Waiting for receipt" : row.received ? "Waiting for handover" : "View collection";

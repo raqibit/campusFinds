@@ -113,10 +113,10 @@ function position(member?: { readAt?: Date | null; readMessage?: Types.ObjectId 
   return member?.readAt && member.readMessage ? { createdAt: member.readAt, _id: member.readMessage } : null;
 }
 
-export async function chatState(scope: ChatScope, userId: string, peerId?: string) {
+export async function chatState(scope: ChatScope, userId: string, peerId?: string, excluded: string[] = []) {
   const [members, typing] = await Promise.all([
     ChatMember.find({ ...scope, user: { $in: peerId ? [userId, peerId] : [userId] } }).lean(),
-    ChatTyping.find({ ...scope, user: peerId || { $ne: userId }, expiresAt: { $gt: new Date() } }).select("_id").limit(99).lean(),
+    ChatTyping.find({ ...scope, user: peerId || { $nin: [userId, ...excluded] }, expiresAt: { $gt: new Date() } }).select("_id").limit(99).lean(),
   ]);
   const own = members.find(member => String(member.user) === userId);
   const peer = peerId && members.find(member => String(member.user) === peerId);
