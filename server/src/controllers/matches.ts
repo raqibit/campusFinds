@@ -1,5 +1,7 @@
 import { memberMatch, memberMatches } from "../services/member-matches.js";
 import { z } from "zod";
+import { createHash } from "node:crypto";
+import { Types } from "mongoose";
 import { asyncRoute, AppError } from "../lib/errors.js";
 import { Match } from "../models/match.js";
 import { Report } from "../models/report.js";
@@ -11,7 +13,7 @@ export const compareReports = asyncRoute(async (request, response) => {
   const id = z.string().regex(/^[a-f\d]{24}$/i);
   const { lostId, foundId } = z.object({ lostId: id, foundId: id }).parse(request.body);
   const { universityId: university, userId } = request.auth!;
-  const available = { university, trashedAt: null, isSample: { $ne: true }, status: { $in: ["open", "matched", "claimed"] as const }, handoverClaim: null };
+  const available = { university, privateClaimFor: null, trashedAt: null, isSample: { $ne: true }, status: { $in: ["open", "matched", "claimed"] as const }, handoverClaim: null };
   const [lost, found] = await Promise.all([
     Report.findOne({ _id: lostId, reporter: userId, type: "lost", ...available }).lean(),
     Report.findOne({ _id: foundId, reporter: { $ne: userId }, type: "found", ...available }).lean(),
@@ -24,6 +26,38 @@ export const compareReports = asyncRoute(async (request, response) => {
   const match = await Match.findOneAndUpdate(pair, { $setOnInsert: { ...pair, ...score, scoringVersion: "member-selected",
     reasons: ["The owner selected these reports to compare."], imageCompared: false, status: "suggested" } }, { upsert: true, returnDocument: "after" }).lean();
   if (!match || match.status === "rejected") throw new AppError(409, "This comparison has already been closed.", "MATCH_CLOSED");
+  response.json({ data: { id: match._id } });
+});
+
+// A direct claim uses a private case record, not a public lost report. Deterministic
+// identifiers make repeated requests safe without creating duplicate cases.
+export const startDirectClaim = asyncRoute(async (request, response) => {
+  const { foundId } = z.object({ foundId: z.string().regex(/^[a-f\d]{24}$/i) }).strict().parse(request.body);
+  const { universityId: university, userId } = request.auth!;
+  const found = await Report.findOne({ _id: foundId, university, reporter: { $ne: userId }, type: "found",
+    privateClaimFor: null, isSample: { $ne: true }, trashedAt: null,
+    status: { $in: ["open", "matched", "claimed"] }, handoverClaim: null }).lean();
+  if (!found) throw new AppError(404, "This item is not accepting claims.", "CLAIM_REPORT_UNAVAILABLE");
+  const existing = await Claim.find({ claimant: userId, status: { $in: ["pending", "more_evidence", "approved"] } }).distinct("match");
+  const linked = await Match.findOne({ _id: { $in: existing }, university, foundReport: found._id, status: { $in: ["reviewing", "approved"] } }).select("_id").lean();
+  if (linked) { response.json({ data: { id: linked._id } }); return; }
+  const lostId = new Types.ObjectId(createHash("sha256").update(["campusfind/direct-claim/v1", university, userId, String(found._id)].join(":")).digest().subarray(0, 12));
+  const own = await Report.findOne({ _id: lostId, university, reporter: userId, privateClaimFor: found._id }).lean();
+  if (!own) {
+    try {
+      await Report.create({ _id: lostId, university, reporter: userId, privateClaimFor: found._id, type: "lost",
+        title: "Claim for " + found.title, category: found.category, publicDescription: "Private ownership inquiry.",
+        location: { label: "Location unknown", unknown: true }, happenedAt: null, status: "open" });
+    } catch (issue) {
+      if (!(issue instanceof Error && "code" in issue && issue.code === 11000 && await Report.exists({ _id: lostId, university, reporter: userId, privateClaimFor: found._id }))) throw issue;
+    }
+  }
+  const pair = { university, lostReport: lostId, foundReport: found._id };
+  const match = await Match.findOneAndUpdate(pair, { $setOnInsert: { ...pair,
+    score: 0, factors: { image: 0, text: 0, attributes: 0, location: 0, date: 0 },
+    scoringVersion: "direct-claim", reasons: ["Ownership claim initiated by a campus member."], imageCompared: false,
+    status: "suggested" } }, { upsert: true, returnDocument: "after" }).lean();
+  if (!match || match.status === "rejected") throw new AppError(409, "This claim case has closed.", "MATCH_CLOSED");
   response.json({ data: { id: match._id } });
 });
 

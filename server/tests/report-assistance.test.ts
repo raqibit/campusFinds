@@ -51,3 +51,34 @@ test("report assistance exposes only public fields, checks model output and fall
   assert.deepEqual(await suggestDescription(facts, deps), fallback);
   assert.equal(calls, 1);
 });
+
+test("photo suggestions enforce consent and bounded, private output; quota fallback avoids provider calls", async t => {
+  const { photoDescriptionInput, suggestFromPhoto, parsePhotoSuggestion } = await import("../src/services/report-assistance.js");
+  const { default: sharp } = await import("sharp");
+  const previous = { FEATURE_AI_DESCRIPTIONS: env.FEATURE_AI_DESCRIPTIONS, CLOUDFLARE_ACCOUNT_ID: env.CLOUDFLARE_ACCOUNT_ID,
+    CLOUDFLARE_AI_TOKEN: env.CLOUDFLARE_AI_TOKEN, CLOUDFLARE_AI_MODEL: env.CLOUDFLARE_AI_MODEL };
+  t.after(() => Object.assign(env, previous));
+  Object.assign(env, { FEATURE_AI_DESCRIPTIONS: true, CLOUDFLARE_ACCOUNT_ID: "fixture", CLOUDFLARE_AI_TOKEN: "fixture", CLOUDFLARE_AI_MODEL: "@cf/meta/llama-4-scout-17b-16e-instruct" });
+  const image = "data:image/jpeg;base64," + (await sharp({ create: { width: 64, height: 64, channels: 3, background: "#273733" } }).jpeg().toBuffer()).toString("base64");
+  assert.equal(photoDescriptionInput.safeParse({ type: "found", image, consent: false }).success, false);
+  const input = photoDescriptionInput.parse({ type: "found", image, consent: true });
+  const suggestion = { category: "Wallet", title: "Black wallet", description: "A plain folding wallet.", colour: "Black", personalTextVisible: false };
+  assert.equal(parsePhotoSuggestion(JSON.stringify({ ...suggestion, personalTextVisible: true })), null);
+  assert.equal(parsePhotoSuggestion(JSON.stringify({ ...suggestion, description: "Email me at a@b.com." })), null);
+  assert.equal(parsePhotoSuggestion(JSON.stringify({ ...suggestion, category: "Identity card" })), null);
+  let calls = 0;
+  const fetcher: typeof fetch = async (_url, init) => {
+    calls++;
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.model, env.CLOUDFLARE_AI_MODEL);
+    assert.ok(body.messages[1].content[1].image_url.url.startsWith("data:image/jpeg;base64,"));
+    assert.equal(body.messages[1].content.length, 2);
+    return Response.json({ choices: [{ message: { content: JSON.stringify(suggestion) } }] });
+  };
+  assert.equal(await suggestFromPhoto(input, { reserve: async () => false, fetch: fetcher }), null);
+  assert.equal(calls, 0);
+  assert.deepEqual(await suggestFromPhoto(input, { reserve: async () => true, fetch: fetcher }), {
+    category: suggestion.category, title: suggestion.title, description: suggestion.description, colour: suggestion.colour,
+  });
+  assert.equal(calls, 1);
+});

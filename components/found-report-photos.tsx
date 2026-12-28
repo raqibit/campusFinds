@@ -62,8 +62,8 @@ export function FoundReportPhotos({ photos, previews, tool, onTool, onPhotos, on
 
   return <section className={styles.photos} aria-label="Found item photos">
     <p className={styles.hint}>{photo ? "Cover names, numbers and faces before sharing." :
-      "Keep names, ID numbers and faces out of the frame. Photos stay on this device until you publish."}</p>
-    {tool === "camera" ? <FoundCamera onCancel={() => onTool(null)}
+      "Keep names, ID numbers and faces out of the frame."}</p>
+    {tool === "camera" ? <FoundCamera onGallery={canAdd ? () => document.getElementById("found-report-gallery")?.click() : undefined} onCancel={() => onTool(null)}
       onCapture={file => select([file], replace)}
       onError={message => { onTool(null); setError(message); }} />
       : photo ? <PhotoTray urls={previews} active={active} alt="Found item photo" onActive={setActive}
@@ -72,18 +72,18 @@ export function FoundReportPhotos({ photos, previews, tool, onTool, onPhotos, on
         : <button type="button" disabled={preparing} className={styles.open} onClick={() => openCamera(false)}>
         <span><Camera aria-hidden size={32} /></span>Open camera
       </button>}
-    {canAdd && <PhotoSources label="Choose from gallery" slots={MAX_REPORT_PHOTOS - photos.length}
+    {canAdd && <PhotoSources cameraOpen={tool === "camera" && canAdd} galleryId="found-report-gallery" label="Choose from gallery" slots={MAX_REPORT_PHOTOS - photos.length}
       nativeLabel={tool === "camera" || photo ? undefined : "Use phone camera"}
-      busy={preparing} onBusy={busy => { if (busy) onTool(null); setPreparing(busy); }} onSelect={select} onError={setError}>
+      busy={preparing} onBusy={busy => { if (busy) onTool(null); setPreparing(busy); }} onSelect={files => select(files, tool === "camera" && replace)} onError={setError}>
       {photo && tool !== "camera" && <button type="button" disabled={preparing} onClick={() => openCamera(false)}>
         <Camera size={20} aria-hidden />Add photo
       </button>}
     </PhotoSources>}
     {error && <p className="workflow-error" role="alert">{error}</p>}
+    {!tool && photo && !preparing && children}
     {tool !== "camera" && photo && <button type="button" disabled={preparing} className="primary-app-button" onClick={onNext}>
       {photos.length === 1 ? "Use photo" : "Use photos"} <ArrowRight size={18} aria-hidden />
     </button>}
-    {!tool && photo && !preparing && children}
     {!photo && <small>Choose up to three photos. Large photos are resized on this device.</small>}
     {!photo && <button type="button" disabled={preparing} className={styles.skip} onClick={onNext}>Continue without a photo</button>}
   </section>;

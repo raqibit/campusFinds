@@ -84,3 +84,10 @@
 @media (max-width: 340px) {
   .lost-categories { grid-template-columns: 1fr; }
 }
+
+@media (min-width: 860px) {
+  .phone-stage .mobile-page.create-page.lost-wizard { display: flex; flex-direction: column; max-width: 720px; gap: 12px; }
+  .lost-wizard > * { width: 100%; }
+  .lost-wizard > .lost-stage-indicator { margin: 0; padding: 0; border: 0; }
+  .lost-wizard .lost-progress-bars { display: flex; }
+}

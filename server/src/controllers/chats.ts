@@ -16,11 +16,14 @@ async function getCaseChat(request: Request) {
   const matchId = String(request.params.matchId);
   const { userId, universityId } = request.auth!;
   if (!Types.ObjectId.isValid(matchId)) throw new AppError(404, "Match not found.", "MATCH_NOT_FOUND");
-  const match = await Match.findOne({ _id: matchId, university: universityId, status: "approved" }).select("lostReport foundReport").lean();
-  if (!match) throw new AppError(404, "Private chat opens after claim approval.", "CHAT_NOT_AVAILABLE");
+  const match = await Match.findOne({ _id: matchId, university: universityId, $or: [
+    { status: { $in: ["reviewing", "approved"] } },
+    { status: "suggested", notifiedAt: { $type: "date" }, scoringVersion: { $nin: ["direct-claim", "member-selected"] } },
+  ] }).select("lostReport foundReport status").lean();
+  if (!match) throw new AppError(404, "Open a match alert or submit a claim to start a private chat.", "CHAT_NOT_AVAILABLE");
   const [lost, found] = await Promise.all([
-    Report.findOne({ _id: match.lostReport, university: universityId }).select("reporter").lean(),
-    Report.findOne({ _id: match.foundReport, university: universityId }).select("reporter title category type imageUrls").lean(),
+    Report.findOne({ _id: match.lostReport, university: universityId, trashedAt: null }).select("status reporter").lean(),
+    Report.findOne({ _id: match.foundReport, university: universityId, trashedAt: null }).select("status reporter title category type imageUrls").lean(),
   ]);
   if (!lost || !found) throw new AppError(404, "The reports for this case could not be found.", "REPORTS_NOT_FOUND");
 
@@ -28,18 +31,20 @@ async function getCaseChat(request: Request) {
   const finderId = String(found.reporter);
   if (userId !== ownerId && userId !== finderId) throw new AppError(403, "Only the match participants can use this chat.", "FORBIDDEN");
 
-  const claim = await Claim.exists({ match: match._id, status: "approved" });
-  const handover = claim && await Handover.findOne({ claim: claim._id, completedAt: null }).select("pickupHours handoverPoint").lean();
-  if (!handover) throw new AppError(409, "This chat is closed.", "CHAT_CLOSED");
+  if ([lost.status, found.status].some(status => !["open", "matched", "claimed"].includes(status))) throw new AppError(409, "This chat is closed.", "CHAT_CLOSED");
+  const claim = await Claim.findOne({ match: match._id, status: { $in: ["pending", "more_evidence", "approved"] } }).select("status").lean();
+  if (!claim && match.status !== "suggested") throw new AppError(409, "This chat is closed.", "CHAT_CLOSED");
+  const handover = claim?.status === "approved" ? await Handover.findOne({ claim: claim._id, completedAt: null }).select("pickupHours handoverPoint").lean() : null;
+  if (claim?.status === "approved" && !handover) throw new AppError(409, "This chat is closed.", "CHAT_CLOSED");
 
   const scope: ChatScope = { university: universityId, kind: "case", conversation: String(match._id) };
   const peerId = userId === ownerId ? finderId : ownerId;
-  const role = (sender: string) => sender === ownerId ? "Owner" : "Finder";
+  const role = (sender: string) => sender === ownerId ? handover ? "Owner" : claim ? "Claimant" : "Lost item reporter" : "Finder";
   return {
     scope, peerId, role, handover, userId,
     subject: {
       id: found._id, title: found.title, category: found.category, type: found.type, images: found.imageUrls,
-      point: handover.handoverPoint, handoverId: handover._id, deskPickup: Boolean(handover.pickupHours), peerRole: role(peerId),
+      point: handover?.handoverPoint ?? "Private ownership conversation", handoverId: handover?._id, deskPickup: Boolean(handover?.pickupHours), peerRole: role(peerId),
     },
   };
 }
@@ -68,12 +73,18 @@ export const postMessage = asyncRoute(async (request, response) => {
   const input = chatMessageSchema.parse(request.body);
   await checkChatText(input.body, chat.userId);
   const filter = { match: chat.scope.conversation, sender: chat.userId, clientMessageId: input.clientMessageId ?? randomUUID() };
-  const message = await ChatMessage.findOneAndUpdate(filter, { $setOnInsert: { ...filter, body: input.body } },
-    { upsert: true, returnDocument: "after" }).lean();
+  const result = await ChatMessage.findOneAndUpdate(filter, { $setOnInsert: { ...filter, body: input.body } },
+    { upsert: true, returnDocument: "after", includeResultMetadata: true });
+  const message = result.value?.toObject();
+  if (!message) throw new AppError(503, "Message could not be saved.", "CHAT_UNAVAILABLE");
 
-  if (!await Handover.exists({ _id: chat.handover._id, completedAt: null })) {
-    const closed = await Handover.findById(chat.handover._id).select("completedAt").lean();
-    if (closed?.completedAt && message.createdAt >= closed.completedAt) await ChatMessage.deleteOne({ _id: message._id });
+  try {
+    // A dismissal, closed claim or completed handover can race the write.
+    await getCaseChat(request);
+  } catch (issue) {
+    if (!(issue instanceof AppError)) throw issue;
+    // Never delete an older idempotently replayed message.
+    if (result.lastErrorObject?.updatedExisting === false) await ChatMessage.deleteOne({ _id: message._id, sender: chat.userId });
     throw new AppError(409, "This chat is closed.", "CHAT_CLOSED");
   }
 

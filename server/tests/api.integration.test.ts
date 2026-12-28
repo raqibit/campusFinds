@@ -484,7 +484,8 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     const notifications = await request("/api/notifications?page=1&limit=10", { headers: auth(fixture.finder) });
     assert.equal(notifications.response.status, 200);
     assert.equal((notifications.body?.data as Array<unknown>).length >= 1, true);
-    assert.equal((notifications.body?.meta as Record<string, unknown>).unread, 2);
+    assert.equal((notifications.body?.meta as Record<string, unknown>).unread, 3);
+    assert.ok((notifications.body?.data as Array<Record<string, unknown>>).some(item => item.actionPath === "/chats/" + fixture.matchId));
 
     const handovers = await request("/api/handovers/my", { headers: auth(fixture.owner) });
     assert.equal(handovers.response.status, 200);
@@ -1041,6 +1042,12 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
       assert.equal((await request("/api" + path, { headers: auth(fixture.outsider) })).response.status, 403);
       const detail = await request("/api" + path, { headers: auth(fixture.owner) });
       assert.ok(JSON.stringify(detail.body).includes("Both reports mention Kenneth Dike Library"));
+      const thread = "/api/chats/" + pair.id + "/messages";
+      assert.equal((await request(thread, { headers: auth(fixture.outsider) })).response.status, 403);
+      assert.equal((await send(thread, "POST", fixture.owner, { body: "Could we compare the keys?", clientMessageId: "before-claim-keys" })).response.status, 201);
+      const finderMessages = await request(thread, { headers: auth(fixture.finder) });
+      assert.equal(finderMessages.response.status, 200);
+      assert.equal(JSON.stringify(finderMessages.body).includes("silver bead"), false);
       const claim = await send("/api/claims", "POST", fixture.owner, { matchId: pair.id, privateDetail: input.privateDetails });
       assert.equal(claim.response.status, 201);
       const claimId = (claim.body!.data as { id: string }).id;
@@ -1242,6 +1249,46 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     const claim = await request("/api/claims", { method: "POST", headers: auth(fixture.owner), body: JSON.stringify({ matchId: id, privateDetail: "A small repair inside the lining." }) });
     assert.equal(claim.response.status, 201);
     assert.equal((claim.body?.data as { status: string }).status, "pending");
+  });
+
+  test("direct claims never create a public loss, open private negotiation and expose only aggregate progress", async () => {
+    const fixture = await createFixture();
+    const match = await Match.findById(fixture.matchId).orFail();
+    const foundId = String(match.foundReport);
+    const call = (route: string, who: Session, method = "GET", body?: object) =>
+      request(route, { method, headers: auth(who), ...(body && { body: JSON.stringify(body) }) });
+    const before = await request("/api/reports?limit=50");
+    const start = () => call("/api/matches/direct-claim", fixture.outsider, "POST", { foundId });
+    assert.equal((await call("/api/matches/direct-claim", fixture.finder, "POST", { foundId })).response.status, 404);
+    const results = await Promise.all([start(), call("/api/matches/direct-claim", fixture.outsider, "POST", { foundId: foundId.toUpperCase() })]);
+    assert.ok(results.every(result => result.response.status === 200));
+    const id = (results[0].body?.data as { id: string }).id;
+    assert.equal((results[1].body?.data as { id: string }).id, id);
+    const direct = await Match.findById(id).orFail();
+    assert.equal(await Report.countDocuments({ privateClaimFor: foundId, reporter: fixture.outsider.userId }), 1);
+    assert.equal((await request("/api/reports/" + direct.lostReport)).response.status, 404);
+    assert.equal((await call("/api/reports/" + direct.lostReport + "/manage", fixture.outsider)).response.status, 404);
+    const after = await request("/api/reports?limit=50");
+    assert.equal(after.body?.meta?.total, before.body?.meta?.total);
+    assert.equal((await call("/api/chats/" + id + "/messages", fixture.outsider)).response.status, 404);
+    assert.equal((await call("/api/matches/" + id, fixture.finder)).response.status, 404);
+    const claim = await call("/api/claims", fixture.outsider, "POST", { matchId: id, privateDetail: "Small scratch inside the inner lining." });
+    assert.equal(claim.response.status, 201);
+    assert.equal(await Notification.countDocuments({ user: fixture.finder.userId, kind: "claim", actionPath: "/chats/" + id }), 1);
+    const path = "/api/chats/" + id + "/messages";
+    assert.equal((await call(path, fixture.owner)).response.status, 403);
+    assert.equal((await call(path, fixture.outsider, "POST", { body: "Can you confirm a visible feature?", clientMessageId: "direct-case-message" })).response.status, 201);
+    const transcript = await call(path, fixture.finder);
+    assert.equal(transcript.response.status, 200);
+    assert.equal((transcript.body?.data as unknown[]).length, 1);
+    assert.equal(JSON.stringify(transcript.body).includes("Small scratch inside the inner lining."), false);
+    const publicItem = await request("/api/reports/" + foundId);
+    assert.deepEqual((publicItem.body?.data as Record<string, unknown>).recoverySummary, { claimants: 1, phase: "negotiating" });
+    const claimId = (claim.body?.data as {id: string}).id;
+    const approval = await call("/api/admin/claims/" + claimId, fixture.security, "PATCH", { status: "approved", reviewNote: "Verified with reviewer",
+      handoverPoint: "Library desk", scheduledFor: new Date(Date.now() + 3600000).toISOString() });
+    assert.equal(approval.response.status, 200);
+    assert.deepEqual(((await request("/api/reports/" + foundId)).body?.data as Record<string, unknown>).recoverySummary, { claimants: 1, phase: "awaiting_delivery" });
   });
 
   test("case chat keeps identities private, respects mute and typing, and records mutual read receipts", async () => {

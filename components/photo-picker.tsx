@@ -14,10 +14,12 @@ interface SourceProps {
   onError: (message: string) => void;
   status?: boolean;
   nativeLabel?: string;
+  galleryId?: string;
+  cameraOpen?: boolean;
   children?: ReactNode;
 }
 
-export function PhotoSources({ label, slots, busy, disabled, onBusy, onSelect, onError, status, nativeLabel, children }: SourceProps) {
+export function PhotoSources({ label, slots, busy, disabled, onBusy, onSelect, onError, status, nativeLabel, galleryId, cameraOpen, children }: SourceProps) {
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -51,11 +53,11 @@ export function PhotoSources({ label, slots, busy, disabled, onBusy, onSelect, o
     }
   }
 
-  return <div className={styles.sources} aria-busy={busy}>
+  return <div className={styles.sources} aria-busy={busy} style={cameraOpen && !busy ? { display: "none" } : undefined}>
     {children}
     <label>
       <Images size={22} aria-hidden />{label}
-      <input type="file" aria-label={label} accept={GALLERY_ACCEPT} multiple={!status}
+      <input id={galleryId} type="file" aria-label={label} accept={GALLERY_ACCEPT} multiple={!status}
         disabled={busy || disabled} onChange={choose} />
     </label>
     {nativeLabel && <label className={styles.native}>

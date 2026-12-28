@@ -1,6 +1,8 @@
 import { Types } from "mongoose";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { asyncRoute, AppError } from "../lib/errors.js";
+import { Notification } from "../models/notification.js";
 import { Claim } from "../models/claim.js";
 import { Match } from "../models/match.js";
 import { Report } from "../models/report.js";
@@ -41,7 +43,7 @@ export const submitClaim = asyncRoute(async (request, response) => {
     throw new AppError(422, "One or more evidence files are invalid or too large.", "INVALID_EVIDENCE_UPLOAD");
   }
 
-  const found = await Report.findOne({ _id: match.foundReport, university: request.auth!.universityId }).select("category status +privateDetails +handoverClaim").lean();
+  const found = await Report.findOne({ _id: match.foundReport, university: request.auth!.universityId }).select("reporter category status +privateDetails +handoverClaim").lean();
   if (!found || found.handoverClaim || !["open", "matched", "claimed"].includes(found.status)) throw new AppError(409, "This report is closed.", "REPORT_CLOSED");
   const normalize = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const clue = normalize(found.privateDetails || "");
@@ -75,13 +77,23 @@ export const submitClaim = asyncRoute(async (request, response) => {
     return;
   }
 
+  const competingPairs = await Match.find({ university: request.auth!.universityId, foundReport: match.foundReport,
+    _id: { $ne: match._id } }).distinct("_id");
+  if (await Claim.exists({ match: { $in: competingPairs }, claimant: request.auth!.userId, status: { $in: ["pending", "more_evidence", "approved"] } })) {
+    throw new AppError(409, "You already have an active claim for this item. Open Activity to continue it.", "CLAIM_EXISTS");
+  }
+  const canonicalId = new Types.ObjectId(createHash("sha256").update(["campusfind/claim/v1", request.auth!.universityId, request.auth!.userId, String(match.foundReport)].join(":")).digest().subarray(0, 12));
   const claim = await Claim.create({
+    _id: canonicalId,
     assessment,
     match: match._id,
     claimant: request.auth!.userId,
     privateDetail: input.privateDetail,
     proofUrls: input.proofUrls,
     proofKeys: input.proofKeys,
+  }).catch(issue => {
+    if (issue instanceof Error && "code" in issue && issue.code === 11000) throw new AppError(409, "You already have a claim for this item. Open Activity to continue.", "CLAIM_EXISTS");
+    throw issue;
   });
   // A pending claim protects the finder’s report as well as the loss report.
   const foundStillOpen = await Report.updateOne({ _id: match.foundReport, status: { $in: ["open", "matched", "claimed"] }, handoverClaim: null },
@@ -98,6 +110,12 @@ export const submitClaim = asyncRoute(async (request, response) => {
     throw new AppError(409, "This report was closed before the claim could be submitted.", "REPORT_CLOSED");
   }
   await Match.updateOne({ _id: match._id, status: { $in: ["suggested", "reviewing"] } }, { status: "reviewing" });
+  const dedupeKey = "claim-negotiation:" + claim.id;
+  await Notification.updateOne({ user: found.reporter, dedupeKey }, { $setOnInsert: {
+    user: found.reporter, dedupeKey, kind: "claim", title: "Someone claimed your found item",
+    message: "Open the private conversation to compare details. Ownership still requires review.",
+    actionPath: "/chats/" + match._id,
+  } }, { upsert: true });
   response.status(201).json({ data: { id: claim.id, status: claim.status, createdAt: claim.createdAt } });
 });
 

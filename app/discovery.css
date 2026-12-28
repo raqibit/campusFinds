@@ -258,3 +258,12 @@
   .watch-panel .mobile-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .watch-panel .mobile-form > button { justify-self: start; }
 }
+
+/* Aggregate-only case status; stays below the report-kind overlay. */
+.recovery-card-tag { position: absolute; inset-inline: 6px; bottom: 6px; width: fit-content; max-width: calc(100% - 12px); border-radius: 6px; padding: 4px 7px; font-size: .68rem; font-weight: 700; line-height: 1.2; color: #fff; background: #235e70; text-align: start; box-shadow: 0 1px 4px #0003; }
+.recovery-card-tag[data-phase="awaiting_delivery"] { background: #835316; }
+.recovery-card-tag[data-phase="returned"] { background: #206044; }
+
+.detail-labels .recovery-detail-tag { border-radius: 6px; padding: 4px 7px; background: #235e70; color: white; font-size: .75rem; }
+.detail-labels .recovery-detail-tag[data-phase="awaiting_delivery"] { background: #835316; }
+.detail-labels .recovery-detail-tag[data-phase="returned"] { background: #206044; }

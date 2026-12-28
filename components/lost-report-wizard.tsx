@@ -9,6 +9,8 @@ import { CampusLocationField } from "./campus-location-field";
 import { CompactHeader } from "./campusfind-ui";
 import { categories } from "./report-ui";
 import type { CreateViewProps } from "./report-create-view";
+import { FoundCamera } from "./found-camera";
+import { VisionPhotoAssistant } from "./vision-photo-assistant";
 import { LostReportMedia, type LostPhoto } from "./lost-report-media";
 import { LostReportPhotoEditor } from "./lost-report-photo-editor";
 import { usePhotoPreviews } from "./use-photo-previews";
@@ -16,7 +18,7 @@ import "./lost-report-wizard.css";
 import { ReportSuggestions } from "@/components/report-suggestions";
 
 const stages = ["Photo", "Category", "Description", "Place and time", "Review"];
-const headings = ["Do you have a photo of your item?", "What kind of item is it?", "What did you lose?", "Where and when did you last have it?", "Review your lost report"];
+const headings = ["Add a photo of your item", "What kind of item is it?", "What did you lose?", "Where and when did you last have it?", "Review your lost report"];
 const cues: Record<ItemCategory, string> = {
   "Identity card": "Describe the type of card or its holder. Keep names and numbers private.",
   Wallet: "What colour, material or shape would a finder recognise?",
@@ -70,10 +72,12 @@ function stepError(step: number, draft: ReportDraft, selected: LostPhoto[], incl
   return "";
 }
 
-export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublish, publishLabel, onCheckDuplicates, onEditExisting }: CreateViewProps) {
+export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublish, publishLabel, onCheckDuplicates, onEditExisting, openCamera }: CreateViewProps & { openCamera?: boolean }) {
   const [initial] = useState(() => restoreReportDraft(accountId, "lost", prefill));
   const [draft, setDraft] = useState(initial.draft);
+  const [camera, setCamera] = useState(Boolean(openCamera && !initial.restored && initial.draft.step === 1));
   const latestDraft = useRef(initial.draft);
+  const suggested = useRef(new Set<"title" | "category" | "description" | "colour">());
   const [restored, setRestored] = useState(initial.restored);
   const [photos, setPhotos] = useState<LostPhoto[]>([]);
   const [activePhoto, setActivePhoto] = useState(0);
@@ -112,6 +116,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
   useEffect(() => { heading.current?.focus(); }, [step, editPhoto]);
 
   function change(fields: Partial<ReportDraft>) {
+    for (const key of suggested.current) if (key in fields) suggested.current.delete(key);
     const next = { ...latestDraft.current, ...fields };
     latestDraft.current = next;
     setDraft(next);
@@ -122,6 +127,10 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
     setError("");
     setDuplicates([]);
     setCheckFailed(false);
+  }
+
+  function clearPhotoSuggestions() {
+    if (suggested.current.size) change(Object.fromEntries([...suggested.current].map(key => [key, ""])));
   }
 
   function go(next: number) {
@@ -152,6 +161,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
 
   function selectPhotos(selected: File[]) {
     if (!selected.length) return;
+    setCamera(false);
     const result = appendReportPhotos(files, selected);
     if (result.error) { setError(result.error); return; }
     if (result.photos.length === photos.length) { setError("That photo is already in this report."); return; }
@@ -162,6 +172,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
   }
 
   function removePhoto(index: number) {
+    if (index === 0) clearPhotoSuggestions();
     const remaining = photos.filter((_, position) => index !== position);
     setActivePhoto(Math.max(0, index - 1));
     setPhotos(remaining);
@@ -219,10 +230,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
     <aside className="lost-stage-indicator" aria-label="Report progress">
       <span className="lost-count">Step {step} of 5 · {stages[step - 1]}</span>
       <div className="lost-progress-bars" aria-hidden="true">{stages.map((stage, index) => <i key={stage} data-complete={index < step} />)}</div>
-      <ol className="lost-step-list">{stages.map((stage, i) =>
-        <li key={stage} aria-current={step === i + 1 ? "step" : undefined} data-past={step > i + 1}>
-          <span aria-hidden="true">{i + 1}</span>{stage}
-        </li>)}</ol>
+
     </aside>
     {restored && <div className="draft-note"><p><strong>Draft restored.</strong> Your public report details have been recovered.
       {initial.draft.photoChoice === "photos" && " Reselect your photos to include them."}</p>
@@ -233,6 +241,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
     {editPhoto !== null && photos[editPhoto]
       ? <LostReportPhotoEditor file={photos[editPhoto].file} onCancel={() => setEditPhoto(null)} onRemove={() => removePhoto(editPhoto)}
           onApply={file => {
+            if (editPhoto === 0) clearPhotoSuggestions();
             setPhotos(photos.map((photo, index) => index === editPhoto ? { ...photo, file } : photo));
             setIncludeIdPhotos(false);
             setEditPhoto(null);
@@ -240,16 +249,35 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
       : <form noValidate onSubmit={event => { event.preventDefault(); if (step < 5) advance(); }}>
         <section className="create-step lost-step">
           <h2 ref={heading} tabIndex={-1}>{headings[step - 1]}</h2>
-          {step === 1 && <LostReportMedia photos={photos} urls={urls} noPhoto={draft.photoChoice === "none"}
+          {step === 1 && camera && <FoundCamera onGallery={() => document.getElementById("lost-report-gallery")?.click()}
+            onCapture={file => selectPhotos([file])} onCancel={() => setCamera(false)}
+            onError={message => { setCamera(false); setError(message); }} />}
+          {step === 1 && <LostReportMedia camera={camera} onCamera={() => setCamera(true)} photos={photos} urls={urls} noPhoto={draft.photoChoice === "none"}
             identityCard={draft.category === "Identity card"} includeIdPhotos={includeIdPhotos} consent={consent}
             active={activePhoto} onActive={setActivePhoto} preparing={preparing} onBusy={setPreparing} onError={setError}
             onCover={() => {
+              if (activePhoto !== 0) clearPhotoSuggestions();
               setPhotos([photos[activePhoto], ...photos.filter((_, index) => index !== activePhoto)]);
               setActivePhoto(0);
             }}
-            onSelect={selectPhotos} onNone={() => change({ photoChoice: "none" })}
-            onKind={(index, kind) => { setPhotos(photos.map((photo, i) => index === i ? { ...photo, kind } : photo)); setError(""); }}
+            onSelect={selectPhotos} onNone={() => { setCamera(false); change({ photoChoice: "none" }); }}
+            onKind={(index, kind) => { if (index === 0 && kind !== "actual") clearPhotoSuggestions(); setPhotos(photos.map((photo, i) => index === i ? { ...photo, kind } : photo)); setError(""); }}
             onEdit={setEditPhoto} onRemove={removePhoto} onIncludeIdPhotos={v => { setIncludeIdPhotos(v); setError(""); }} onConsent={setConsent} />}
+          {step === 1 && !camera && photos[0]?.kind === "actual" && urls[0] && draft.category !== "Identity card" &&
+            <VisionPhotoAssistant key={urls[0]} url={urls[0]} type="lost" onAccept={hint => {
+              if (draft.category && draft.category !== hint.category) {
+                setError("The suggested category differs from your selection. Check the item details manually.");
+                return;
+              }
+              const fields = {
+                ...(!draft.title && hint.title && { title: hint.title }),
+                ...(!draft.category && hint.category && { category: hint.category }),
+                ...(!draft.description && !draft.detailsUnknown && hint.description && { description: hint.description }),
+                ...(!draft.colour && hint.colour && { colour: hint.colour }),
+              };
+              change(fields);
+              for (const key of ["title", "category", "description", "colour"] as const) if (key in fields) suggested.current.add(key);
+            }} />}
           {step === 2 && <div className="lost-fields">
             <div className="lost-categories" role="group" aria-label="Item category">
               {categories.map(({ label, icon: Icon }) => label === "All" ? null : <button key={label} type="button"

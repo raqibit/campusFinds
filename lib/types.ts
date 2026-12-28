@@ -58,7 +58,10 @@ export interface CreatePrefill {
   stationId?: string;
 }
 
+export type RecoverySummary = { claimants: number; phase: "negotiating" | "awaiting_delivery" | "returned" | "none" };
+
 export interface ItemReport {
+  recoverySummary?: RecoverySummary;
   ownerId?: string;
   id: string;
   photoKinds?: PhotoKind[];

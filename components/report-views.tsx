@@ -456,6 +456,10 @@ function BrowseCard({ report, selected, onClick }: { report: ItemReport; selecte
           <ReportKind report={report} />
           {!report.isSample && <ReportStatusBadge status={report.status} />}
         </div>
+        {report.recoverySummary && report.recoverySummary.phase !== "none" && <span className="recovery-card-tag" data-phase={report.recoverySummary.phase}>
+          {report.recoverySummary.phase === "returned" ? "Returned" : report.recoverySummary.phase === "awaiting_delivery" ? "Awaiting pickup" : "In talks"}
+          {report.recoverySummary.claimants > 0 && <> · {report.recoverySummary.claimants} {report.recoverySummary.claimants === 1 ? "claim" : "claims"}</>}
+        </span>}
       </div>
       <h3>{report.title}</h3>
       <p><MapPin size={13} aria-hidden="true" /><span>{displayReportLocation(report)}</span></p>
@@ -572,6 +576,10 @@ export function DetailView({
             <ReportKind report={report} />
             <span>{report.category}</span>
             {!report.isSample && <ReportStatusBadge status={report.status} />}
+            {report.recoverySummary && report.recoverySummary.phase !== "none" && <span className="recovery-detail-tag" data-phase={report.recoverySummary.phase}>
+              {report.recoverySummary.phase === "returned" ? "Returned" : report.recoverySummary.phase === "awaiting_delivery" ? "Awaiting pickup" : "Negotiating"}
+              {report.recoverySummary.claimants > 0 && <> · {report.recoverySummary.claimants} {report.recoverySummary.claimants === 1 ? "claim" : "claims"}</>}
+            </span>}
           </div>
           <h1 id="report-detail-title">{report.title}</h1>
           <div className="detail-meta">
