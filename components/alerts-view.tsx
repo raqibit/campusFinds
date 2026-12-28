@@ -28,6 +28,7 @@ export function AlertsView({
   onHandover,
   onChat,
   onForum,
+  onDirect,
   onSignIn,
 }: {
   feed: ReturnType<typeof useNotifications>;
@@ -41,6 +42,7 @@ export function AlertsView({
   onClaim: (actionPath?: string) => void;
   onHandover: (actionPath?: string) => void;
   onChat: (actionPath?: string) => void;
+  onDirect:(id:string,chat:boolean)=>void;
   onForum: (actionPath?: string) => void;
   onSignIn: () => void;
 }) {
@@ -70,6 +72,8 @@ export function AlertsView({
     } catch {
       showToast("This alert could not be marked as read. Please try again.");
     }
+    const direct = item.actionPath?.match(/^\/cases\/direct\/([a-f\d]{24})$/);
+    if (direct) { onDirect(direct[1],item.kind==="chat"); return; }
     if (item.kind === "found" || item.kind === "lost") onFound(item.actionPath);
     if (item.kind === "match") onMatch(item.actionPath);
     if (item.kind === "claim") onClaim(item.actionPath);
@@ -93,8 +97,8 @@ export function AlertsView({
         <button type="button" className="secondary-app-button" onClick={onSavedSearches}>Saved searches</button>
         <button type="button" className="secondary-app-button" onClick={onSettings}>Alert settings</button>
       </div>
-      <div className="segmented-tools" aria-label="Filter alerts">{(["all", "watched", "lost", "found", "match", "handover", "system"] as const).map((kind, index) =>
-        <button type="button" key={kind} aria-pressed={feed.kind === kind} onClick={() => feed.changeKind(kind)}>{["All", "Watched", "Lost on campus", "Found on campus", "Matches", "Handovers", "System"][index]}</button>)}</div>
+      <div className="segmented-tools" aria-label="Filter alerts">{(["tasks","chat","match","forum","all","watched","lost","found","claim","handover","system"] as const).map((kind, index) =>
+        <button type="button" key={kind} aria-pressed={feed.kind === kind} onClick={() => feed.changeKind(kind)}>{["Needs action","Messages","Matches","Community","All","Watched","Lost on campus","Found on campus","Claims","Collection","System"][index]}</button>)}</div>
       {feed.error && (
         <div className="workflow-note">
           <p role="alert">{feed.error}</p>

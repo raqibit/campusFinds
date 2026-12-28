@@ -1,0 +1,162 @@
+.page,
+.list,
+.staff {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.page {
+  max-width: 660px;
+  margin-inline: auto;
+  width: 100%;
+  padding-bottom: calc(48px + env(safe-area-inset-bottom));
+}
+.page p,
+.page h1,
+.page h2,
+.list h2 {
+  margin: 0;
+  line-height: 1.45;
+}
+.page h1 {
+  font-size: 1.3rem;
+}
+.page h2,
+.list h2 {
+  font-size: 1.08rem;
+}
+.page small,
+.list small {
+  display: block;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.subject,
+.list button,
+.page blockquote {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  background: var(--mint);
+  border-radius: 18px;
+  margin: 0;
+}
+.subject svg,
+.list svg {
+  color: var(--green);
+  flex: none;
+}
+.line {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.page button,
+.page summary,
+.list button {
+  min-height: 44px;
+  cursor: pointer;
+}
+.line button {
+  min-width: 44px;
+  display: grid;
+  place-items: center;
+}
+.page summary {
+  display: flex;
+  align-items: center;
+  font-weight: 650;
+  color: var(--green);
+}
+.page details button {
+  margin-top: 8px;
+}
+.list {
+  margin: 14px 0;
+  gap: 8px;
+}
+.list button {
+  text-align: left;
+  width: 100%;
+  color: var(--ink);
+  justify-content: space-between;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.choices {
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  border: 0;
+  gap: 6px;
+}
+.choices legend {
+  font-weight: 650;
+  margin-bottom: 10px;
+}
+.choices button {
+  color: var(--ink);
+  padding: 8px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+}
+.choices button[aria-pressed="true"] {
+  background: var(--mint);
+  border-color: var(--green);
+  color: var(--green);
+  font-weight: 650;
+}
+.page :global(.mobile-form) label.check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.page .check input {
+  width: 20px;
+  min-height: 20px;
+}
+.page input,
+.page form,
+.page label,
+.page fieldset,
+.page select,
+.page textarea,
+.page button {
+  min-width: 0;
+  max-width: 100%;
+}
+.accounts {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+.accounts article {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.actions {
+  display: grid;
+  gap: 10px;
+  margin-block: 14px 28px;
+}
+.progress {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  background: #102b24e8;
+  color: white;
+  padding: 6px 12px;
+  border-radius: 14px;
+  font-size: 0.84rem;
+}
+.progress button {
+  min-height: 44px;
+  color: inherit;
+}

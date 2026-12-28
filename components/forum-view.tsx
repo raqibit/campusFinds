@@ -485,7 +485,6 @@ export default function ForumView({
                 <span className="forum-topic-icon studies"><MessageCircle size={21} aria-hidden="true" /></span>
                 <h3>{page > 1 ? "No more discussions" : "Start the first discussion"}</h3>
                 {page === 1 && <p>Ask a question or invite other students to study.</p>}
-                {page === 1 && !composeOpen && <button type="button" className="secondary-app-button" onClick={openComposer}><Plus size={17} aria-hidden="true" />New discussion</button>}
               </div>}
             {!loading && !currentFeed?.error && <Pagination label="Discussion pages" page={page} pageCount={Math.min(500, Math.ceil(total / forumPageSize))} onPage={setPage} />}
           </section>

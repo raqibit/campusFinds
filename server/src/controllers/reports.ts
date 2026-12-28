@@ -18,12 +18,12 @@ import { Notification } from "../models/notification.js";
 import { activeCampusId } from "../services/campus-workspace.js";
 import { deletePrivateObject, publicReportImageUrl } from "../services/object-storage.js";
 import { enqueueMatchingJob } from "../services/matching-queue.js";
+import { activeDirectClaim, activeMatchedClaim } from "../services/recovery-scope.js";
 
 const editableStatuses = ["open", "matched"] as const;
 
 async function findActiveReportClaim(reportId: Types.ObjectId, universityId: string) {
-  const matchIds = await Match.find({ university: universityId, $or: [{ lostReport: reportId }, { foundReport: reportId }] }).distinct("_id");
-  return Claim.exists({ match: { $in: matchIds }, status: { $in: ["pending", "more_evidence", "approved"] } });
+  return await activeDirectClaim(universityId, [reportId]) || activeMatchedClaim(universityId, [reportId]);
 }
 
 export const listReports = asyncRoute(async (request, response) => {
@@ -115,7 +115,7 @@ export const getManagedReport = asyncRoute(async (request, response) => {
     category: report.category,
     publicDescription: report.publicDescription,
     ...(report.attributes ? { attributes: report.attributes } : {}),
-    ...(report.type === "found" ? { privateDetails: report.privateDetails } : {}),
+    privateDetails: report.privateDetails,
     location: report.location,
     happenedAt: report.happenedAt,
     timeWindow: report.timeWindow,
@@ -142,7 +142,7 @@ export const getReport = asyncRoute(async (request, response) => {
 export const updateReport = asyncRoute(async (request, response) => {
   const { revision, retainedPhotoUrls, imageKeys, photoKinds, consentImageAnalysis, ...fields } = reportEditSchema.parse(request.body);
   const report = await Report.findOne({ _id: request.params.reportId, university: request.auth!.universityId })
-    .select("+editRevision +imageKeys +matchingConsentAt");
+    .select("+editRevision +imageKeys +matchingConsentAt +privateDetails");
   if (!report) throw new AppError(404, "Report not found.", "REPORT_NOT_FOUND");
   if (report.reporter.toString() !== request.auth!.userId && request.auth!.role !== "admin") {
     throw new AppError(403, "You cannot edit this report.", "FORBIDDEN");
@@ -162,7 +162,12 @@ export const updateReport = asyncRoute(async (request, response) => {
     || (imageKeys?.length ?? previousImageKeys.length) + remainingLegacy.length > 3)) {
     throw new AppError(422, "Keep up to three photos that belong to this report.", "INVALID_REPORT_MEDIA");
   }
-  if (report.type !== "found") delete fields.privateDetails;
+  if (!report.reporter.equals(request.auth!.userId)) delete fields.privateDetails;
+  const previous = {
+    savedAt: report.updatedAt, detail: report.privateDetails, photos: report.imageUrls,
+    facts: [report.title, report.publicDescription, report.location?.label, report.location?.noticedAt,
+      report.attributes?.colour, report.attributes?.brand, report.attributes?.model].join(" "),
+  };
   Object.assign(report, fields);
   checkEvent(report.type, report.happenedAt, report.location);
   const photosChanged = imageKeys !== undefined || retainedPhotoUrls !== undefined || photoKinds !== undefined;
@@ -202,6 +207,7 @@ export const updateReport = asyncRoute(async (request, response) => {
     ? { $or: [{ editRevision: 0 }, { editRevision: { $exists: false } }] }
     : { editRevision: currentRevision };
   const changes = report.$getChanges();
+  changes.$push = { verificationHistory: previous };
   if (Object.keys(clear).length) changes.$unset = { ...changes.$unset, ...clear };
   const saved = await Report.updateOne({
     _id: report._id,
@@ -300,7 +306,9 @@ export const trashReport = asyncRoute(async (request, response) => {
   }
   const matchIds = await Match.find({ university: request.auth!.universityId, $or: [{ lostReport: report._id }, { foundReport: report._id }] }).distinct("_id");
   const claimExists = await Claim.exists({ match: { $in: matchIds } });
-  if (claimExists) throw new AppError(409, "Reports with claim records cannot be deleted.", "REPORT_DELETE_NOT_ALLOWED");
+  if (claimExists || await activeDirectClaim(request.auth!.universityId,[report._id])) {
+    throw new AppError(409, "Reports with claim records cannot be deleted.", "REPORT_DELETE_NOT_ALLOWED");
+  }
   const moved = await Report.updateOne({ _id: report._id, status: report.status, updatedAt: report.updatedAt, trashedAt: null, handoverClaim: null, pickupDesk: null,
     $expr: { $eq: [{ $ifNull: ["$editRevision", 0] }, report.editRevision ?? 0] },
     "moderationHistory.0": { $exists: false } }, {

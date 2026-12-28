@@ -1,3 +1,4 @@
+import { Enquiry } from "../models/enquiry.js";
 import { findActiveCampus } from "../services/campus-workspace.js";
 import { Belonging } from "../models/belonging.js";
 import { canManageBelongings } from "../services/belongings-access.js";
@@ -58,7 +59,7 @@ export const releaseFile = asyncRoute(async (request, response) => {
     input.purpose === "status-media" ? CampusStatus.exists({ imageKey: input.key }) : null,
     input.purpose.startsWith("belonging-") ? Belonging.exists({ $or: [{ photoKey: input.key }, { proofKey: input.key }] }) : null,
   ]);
-  if (reportReference || activeClaimReference || previousClaimReference || statusReference || belongingReference) {
+  if (await Enquiry.exists({ 'evidence.proof': input.key }) || reportReference || activeClaimReference || previousClaimReference || statusReference || belongingReference) {
     throw new AppError(409, "This file is attached to CampusFind content and cannot be removed.", "UPLOAD_IN_USE");
   }
   await deletePrivateObject(input.key);

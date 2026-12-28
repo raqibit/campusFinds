@@ -1,5 +1,7 @@
 "use client";
 
+import { CommunityInbox } from "./community-inbox";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -9,6 +11,8 @@ import { AlertSettingsView } from "@/components/alert-settings-view";
 import { AuthSheet, type AuthReason } from "@/components/auth-sheet";
 import { CampusCardView } from "@/components/campus-card-view";
 import { CampusHeader, OnboardingScreen, SplashScreen, WelcomeScreen } from "@/components/campusfind-shell";
+import { directEnabled, type Destination } from "@/lib/direct";
+import { DirectView } from "./direct-view";
 import { ClaimStartView } from "@/components/claim-start-view";
 import ForumView from "@/components/forum-view";
 import { MyReportsView } from "@/components/my-reports-view";
@@ -95,10 +99,6 @@ const ChatView = dynamic(
   () => import("@/components/chat-view").then(module => module.ChatView, () => ViewUnavailable),
   { loading: ViewLoading },
 );
-const CampusRoomsView = dynamic(
-  () => import("@/components/chat-view").then(module => module.CampusRoomsView, () => ViewUnavailable),
-  { loading: ViewLoading },
-);
 const BelongingsView = dynamic(
   () => import("@/components/belongings-view").then(module => module.BelongingsView, () => ViewUnavailable),
   { loading: ViewLoading },
@@ -109,6 +109,13 @@ export default function CampusFindApp() {
   const connectionRevision = connection.revision;
   const [entry, setEntry] = useState<EntryPhase>("splash");
   const [slide, setSlide] = useState(0);
+  const [destination,setDestination]=useState<Destination>();
+  const [caseOrigin,setCaseOrigin]=useState<Screen>("cases");
+  function startDirect(next:Destination){
+    setDestination(next);
+    setCaseOrigin(screen);
+    requireAccount("direct","claim");
+  }
   const [screen, setScreen] = useState<Screen>("reports");
   const [session, setSession] = useState<ApiSession | null>(null);
   const [sessionChange, setSessionChange] = useState(0);
@@ -140,6 +147,7 @@ export default function CampusFindApp() {
   const [chatMatchId, setChatMatchId] = useState<string | null>(null);
   const [chatOrigin, setChatOrigin] = useState<"match" | "notifications">("match");
   const [handoverFromChat, setHandoverFromChat] = useState(false);
+  const [discussions,setDiscussions]=useState(false);
   const [forumThreadId, setForumThreadId] = useState<string | null>(null);
   const [forumProfileId, setForumProfileId] = useState<string | null>(null);
   const [studyGroupView, setStudyGroupView] = useState<{ mine: boolean; id?: string; origin: Screen }>({ mine: false, origin: "forum" });
@@ -148,7 +156,7 @@ export default function CampusFindApp() {
   const [detailOrigin, setDetailOrigin] = useState<"home" | "reports" | "my-reports">("home");
   const [editingReportId, setEditingReportId] = useState<string | null>(null);
   const [reportListVersion, setReportListVersion] = useState(0);
-  const [casesOrigin, setCasesOrigin] = useState<"home" | "profile" | "my-reports">("home");
+  const [casesOrigin, setCasesOrigin] = useState<"home" | "profile" | "my-reports" | "notifications">("home");
   const [caseReportId, setCaseReportId] = useState<string>();
   const [recoveryFromCases, setRecoveryFromCases] = useState(false);
   const [alertSettingsOrigin, setAlertSettingsOrigin] = useState<"notifications" | "settings">("notifications");
@@ -438,7 +446,6 @@ export default function CampusFindApp() {
   const foundReport = activeMatch
     ? mapApiReport(activeMatch.foundReport)
     : demoMode ? reports.find((item) => item.id === featuredMatch.foundReportId) : undefined;
-  const matchScore = activeMatch?.score ?? featuredMatch.score;
   const matchFactors = activeMatch?.factors ?? featuredMatch.factors;
   const hasMatch = Boolean(lostReport && foundReport);
   const canClaim = demoMode || Boolean(session && activeMatch && reportOwnerId(activeMatch.lostReport) === session.user.id);
@@ -452,6 +459,7 @@ export default function CampusFindApp() {
       setLinkedMatch(null);
     }
     if (next !== "forum") {
+      setDiscussions(false);
       setForumThreadId(null);
       setForumProfileId(null);
     }
@@ -549,6 +557,7 @@ export default function CampusFindApp() {
     if (session) clearReportDraft(session.user.id);
     removeSession();
     setSession(null);
+    setDestination(undefined);
     setProfileResult(undefined);
     setCaseAttention(undefined);
     notifications.reset();
@@ -726,6 +735,9 @@ export default function CampusFindApp() {
   }
 
   function openClaimNotification(actionPath?: string) {
+    if(actionPath?.startsWith("/cases/report/")){
+      setCaseReportId(actionPath.split("/").at(-1));setCasesOrigin("notifications");navigate("cases");return;
+    }
     if (!session || demoMode) {
       openMatch();
       return;
@@ -844,7 +856,7 @@ export default function CampusFindApp() {
           category: report.category,
           publicDescription: report.description,
           ...(hasAttributes ? { attributes: cleanAttributes } : {}),
-          ...(report.type === "found" && privateDetails.trim() ? { privateDetails: privateDetails.trim() } : {}),
+          ...(privateDetails.trim() ? { privateDetails: privateDetails.trim() } : {}),
           consentImageAnalysis,
           location: { label: report.location, latitude: report.latitude, longitude: report.longitude, unknown: report.locationUnknown, noticedAt: report.noticedAt },
           happenedAt,
@@ -920,6 +932,7 @@ export default function CampusFindApp() {
                 if (id) void getPublicReport(id).then(item => openReport(mapApiReport(item))).catch(() => showToast("This report is no longer available."));
               }}
               onMatch={openMatch}
+              onDirect={(id,chat)=>startDirect({id,intent:chat?"chat":"track"})}
               onClaim={openClaimNotification}
               onHandover={openHandoverNotification}
               onChat={openChatNotification}
@@ -951,14 +964,16 @@ export default function CampusFindApp() {
           />
         {!authReason && <ConnectionStatus connection={connection} />}
         <div className="app-scroll" ref={scrollRef} data-browse-detail={browseDetail || undefined}>
-          {(screen === "reports" || (screen === "detail" && detailOrigin === "reports") || (screen === "saved-searches" && watchOrigin === "reports")) && (
-            <div className="discover-pane" hidden={screen === "saved-searches"}><BrowseView key={browseViewKey} connectionRevision={connectionRevision} initialQuery={browseSearch} initialType={browseType} initialCategory={browseCategory} initialLandmark={browseLandmark} reports={reports} apiMode={apiConfigured} onOpen={openReport} activeReportId={browseDetail ? selectedReport?.id : undefined} onSavedSearches={apiConfigured ? draft => openSavedSearches("reports", draft) : undefined} onActivity={() => { setCaseReportId(undefined); navigate("cases"); }} needsAttention={Boolean(session && caseAttention?.accountId === accountId && caseAttention?.needed)} onReportLost={(prefill) => startCreateReport({ ...prefill, type: "lost", skipTypeStep: true })} /></div>
+          {(screen === "reports" || (screen==="direct" && caseOrigin==="detail" && detailOrigin==="reports") || (screen === "detail" && detailOrigin === "reports") || (screen === "saved-searches" && watchOrigin === "reports")) && (
+            <div className="discover-pane" hidden={screen === "saved-searches" || screen==="direct"}><BrowseView key={browseViewKey} connectionRevision={connectionRevision} initialQuery={browseSearch} initialType={browseType} initialCategory={browseCategory} initialLandmark={browseLandmark} reports={reports} apiMode={apiConfigured} onOpen={openReport} activeReportId={browseDetail ? selectedReport?.id : undefined} onSavedSearches={apiConfigured ? draft => openSavedSearches("reports", draft) : undefined} onActivity={() => { setCaseReportId(undefined); navigate("cases"); }} needsAttention={Boolean(session && caseAttention?.accountId === accountId && caseAttention?.needed)} onReportLost={(prefill) => startCreateReport({ ...prefill, type: "lost", skipTypeStep: true })} /></div>
           )}
           {screen === "saved-searches" && session && <SavedSearchesView key={session.user.id} session={session} initialDraft={watchDraft}
             onBack={() => navigate(watchOrigin)} onOpen={watch => openBrowse(watch.q, watch.category, watch.type, watch.landmark)} showToast={showToast} />}
-          {screen === "forum" && <ForumView key={`${session?.user.id ?? "guest"}:${forumThreadId ?? ""}:${forumProfileId ?? ""}`} session={session} initialThreadId={forumThreadId} initialProfileId={forumProfileId} onSignIn={() => { setProtectedDestination("forum"); setAuthReason("account"); }}
-            onRooms={() => requireAccount("chat-rooms", "account")} onStudyGroups={() => openStudyGroups(false)} onOpenGroup={id => openStudyGroups(false, id)} showToast={showToast} />}
-          {screen === "chat-rooms" && session && <CampusRoomsView key={session.user.id} session={session} onBack={() => navigate("forum")} showToast={showToast} />}
+          {screen === "forum" && (!session || discussions || forumThreadId || forumProfileId || demoMode) && <ForumView key={`${session?.user.id ?? "guest"}:${forumThreadId ?? ""}:${forumProfileId ?? ""}`} session={session} initialThreadId={forumThreadId} initialProfileId={forumProfileId} onSignIn={() => { setProtectedDestination("forum"); setAuthReason("account"); }}
+            onRooms={() => {setDiscussions(false);setForumThreadId(null);setForumProfileId(null);requireAccount("chat-rooms", "account");}} onStudyGroups={() => openStudyGroups(false)} onOpenGroup={id => openStudyGroups(false, id)} showToast={showToast} />}
+          {session && !demoMode && (screen==="chat-rooms" || (screen==="forum" && !discussions && !forumThreadId && !forumProfileId)) &&
+            <CommunityInbox key={session.user.id} session={session} onDiscussions={()=>{setDiscussions(true);navigate("forum");}}
+              onCase={id=>startDirect({id,intent:"track"})} showToast={showToast} />}
           {screen === "study-groups" && session && <StudyGroupsView key={`${session.user.id}:${studyGroupView.id ?? ""}:${studyGroupView.mine}`} token={session.token} mine={studyGroupView.mine} initialId={studyGroupView.id}
             onBack={() => navigate(studyGroupView.origin)} showToast={showToast} />}
           {screen === "study-tracker" && session && <StudyTrackerView token={session.token} accountId={session.user.id} onBack={() => navigate("profile")} showToast={showToast} />}
@@ -982,6 +997,8 @@ export default function CampusFindApp() {
                 match.foundReport._id === selectedReport.id && reportOwnerId(match.lostReport) === session.user.id,
               )) || Boolean(demoMode && selectedReport.id === "found-wallet-01")}
               onBack={backFromDetail}
+              onDirect={directEnabled && !demoMode ? (intent,id)=>startDirect({intent,id,report:selectedReport}) : undefined}
+              onResponses={()=>{setCaseReportId(selectedReport.id);setCasesOrigin("my-reports");navigate("cases");}}
               onClaim={() => openClaimMatch(selectedReport)}
             />
           )}
@@ -989,7 +1006,6 @@ export default function CampusFindApp() {
             <MatchView
               lost={lostReport}
               found={foundReport}
-              score={matchScore}
               factors={matchFactors}
               reasons={activeMatch?.reasons}
               imageCompared={activeMatch?.imageCompared}
@@ -1019,6 +1035,8 @@ export default function CampusFindApp() {
               onPublish={addReport}
             />
           )}
+          {screen==="direct" && destination && session && <DirectView key={session.user.id+":"+ (destination.id??destination.report?.id)}
+            session={session} destination={destination} changed={notifications.reload} onBack={()=>navigate(caseOrigin)} showToast={showToast} />}
           {screen === "claim-start" && session && claimTarget && <ClaimStartView key={claimTarget.id} session={session} report={claimTarget}
             onReady={match => { setLinkedMatch(match); setActiveMatchId(match._id); setClaimFromBrowse(true); navigate("claim"); }}
             onNew={() => startCreateReport({ type: "lost", category: claimTarget.category, skipTypeStep: true }, true)}
@@ -1030,7 +1048,7 @@ export default function CampusFindApp() {
               session={session}
               demoMode={demoMode}
               onBack={() => navigate(recoveryFromCases ? "cases" : claimFromBrowse ? "claim-start" : "match")}
-              onDone={() => navigate(recoveryFromCases ? "cases" : "notifications")}
+              onDone={openCases}
               showToast={showToast}
             />
           )}
@@ -1097,7 +1115,7 @@ export default function CampusFindApp() {
               }} showToast={showToast} /></div>
           )}
           {screen === "edit-report" && editingReportId && session && <ReportEditView key={editingReportId} id={editingReportId} session={session} onSaved={reportSaved} onBack={() => { setEditingReportId(null); navigate("my-reports"); }} />}
-          {screen === "cases" && <RecoveryCasesView key={caseReportId ?? "all"} reportId={caseReportId} onReports={() => navigate("my-reports")} onHandover={id => { setRecoveryFromCases(true); openHandoverNotification("/handovers/" + id); }} session={session} onBack={() => navigate(casesOrigin)} onOpen={openCase} onStudyGroups={() => openStudyGroups(true)} onSignIn={() => requireAccount("cases", "account")} onBrowse={() => openBrowse()} />}
+          {screen === "cases" && <RecoveryCasesView onDirect={id=>startDirect({id,intent:"track"})} key={caseReportId ?? "all"} reportId={caseReportId} onReports={() => navigate("my-reports")} onHandover={id => { setRecoveryFromCases(true); openHandoverNotification("/handovers/" + id); }} session={session} onBack={() => navigate(casesOrigin)} onOpen={openCase} onStudyGroups={() => openStudyGroups(true)} onSignIn={() => requireAccount("cases", "account")} onBrowse={() => openBrowse()} />}
           {screen === "alert-settings" && session && <AlertSettingsView session={session} onBack={() => navigate(alertSettingsOrigin)} />}
           {screen === "settings" && session && <AccountSettingsView session={session} profile={profile} onBack={() => navigate("profile")}
             onManageProfile={() => openProfileEditor("settings")}
@@ -1123,7 +1141,7 @@ export default function CampusFindApp() {
           />
         )}
 
-        <div className={toast ? "app-toast" : "sr-only"} role="status">
+        <div className={toast && !["create","direct","detail","chat","forum"].includes(screen) ? "app-toast" : "sr-only"} role="status">
           {toast && <><CheckCircle2 size={17} aria-hidden="true" />{toast.message}</>}
         </div>
       </div>

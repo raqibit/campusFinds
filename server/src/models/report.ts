@@ -18,6 +18,10 @@ const reportSchema = new Schema(
       index: true,
     },
     publicDescription: { type: String, required: true, trim: true },
+    verificationHistory: {
+      type: [{ savedAt: Date, facts: String, photos: [String], detail: String }],
+      select: false, default: undefined,
+    },
     privateDetails: { type: String, trim: true, select: false },
     attributes: {
       colour: { type: String, trim: true, lowercase: true },

@@ -23,6 +23,13 @@ export async function recoveryCohort(db: mongo.Db, university: mongo.ObjectId, s
         { $match: { university } }, { $project: { lostReport: 1 } },
       ], as: "pair" } },
       { $unwind: "$pair" },
+      // Keep the existing lost-report denominator. Found-only enquiries
+      // have no lost report in this cohort, even after a confirmed return.
+      { $unionWith: { coll: "enquiries", pipeline: [
+        { $match: { university, outcome:"returned", completedAt:{ $gte:cohortStart, $lt:end },
+          released:{$type:"date"}, received:{$type:"date"} } },
+        { $project: { completedAt:1, pair:{ lostReport:{ $cond:[{ $eq:["$type","lost"] },"$report","$linked"] } } } },
+      ] } },
       { $lookup: { from: "reports", localField: "pair.lostReport", foreignField: "_id", pipeline: [
         { $match: reports }, { $project: { createdAt: 1 } },
       ], as: "lost" } },

@@ -1,3 +1,4 @@
+import {PublicWording} from "./public-wording";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, MapPin, ShieldCheck } from "lucide-react";
 import { clearReportDraft, newReportDraft, restoreReportDraft, saveReportDraft, type ReportDraft } from "@/lib/report-draft";
@@ -19,11 +20,11 @@ const campusDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Lagos" }
 
 function detailsError(draft: ReportDraft) {
   if (draft.location.trim().length < 2) return "Enter the campus location where you found the item.";
-  if (!draft.date || !Number.isFinite(Date.parse(draft.date)) || draft.date > campusDate.format()) return "Choose today or an earlier date.";
+  if (draft.date && (!Number.isFinite(Date.parse(draft.date)) || draft.date > campusDate.format())) return "Choose today or an earlier date.";
   if (draft.title.trim().length < 3) return "Give the item a name of at least three characters.";
   if (!draft.category) return "Choose an item category.";
   if (draft.description.trim().length < 10) return "Describe a visible feature in at least 10 characters.";
-  if (draft.privateDetails.trim().length < 10) return "Add a private identifying detail of at least 10 characters.";
+  if (draft.privateDetails.trim() && draft.privateDetails.trim().length < 10) return "Add a private identifying detail of at least 10 characters.";
   return "";
 }
 
@@ -146,12 +147,12 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
         ...(draft.model.trim() && { model: draft.model.trim() }),
       },
       location: draft.location.trim(), latitude: draft.latitude, longitude: draft.longitude,
-      date: new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", timeZone: "UTC" }).format(new Date(draft.date)),
+      date: draft.date ? new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", timeZone: "UTC" }).format(new Date(draft.date)) : "Date unknown",
       photoKinds: visiblePhotos.map(() => "actual"), reporter: "You", status: "open", accent: "#e6f7ee",
       initials: draft.title.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase(),
     };
     try {
-      const published = await onPublish(report, new Date(draft.date).toISOString(), draft.privateDetails.trim(),
+      const published = await onPublish(report, draft.date ? new Date(draft.date).toISOString() : null, draft.privateDetails.trim(),
         visiblePhotos, visiblePhotos.length > 0 && consent, draft.submissionId, setProgress);
       if (published !== false) clearReportDraft(accountId, "found", draft.submissionId);
     } catch (issue) {
@@ -188,7 +189,7 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
       <CampusLocationField label="Found at" value={{ label: draft.location, latitude: draft.latitude, longitude: draft.longitude }}
         onChange={place => change({ location: place.label, latitude: place.latitude, longitude: place.longitude })} />
       <div className={styles.pair}>
-        <label><span>Date</span><input type="date" value={draft.date} max={campusDate.format()} required
+        <label><span>Date</span><input type="date" value={draft.date} max={campusDate.format()}
           onChange={event => change({ date: event.target.value })} /></label>
         <label><span>Category</span>
           <select value={draft.category} required onChange={event => {
@@ -210,6 +211,7 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
         <textarea value={draft.description} minLength={10} maxLength={1000} rows={3} required
           placeholder="Colour, size and visible features. Leave out personal details."
           onChange={event => change({ description: event.target.value })} /></label>
+      <PublicWording type="found" title={draft.title} location={draft.location} date={draft.date} onUse={description=>change({description})}/>
       <details><summary>Colour, brand or model (optional)</summary>
         <div className="attribute-fields">
           {(["colour", "brand", "model"] as const).map(field => <label key={field}><span>{field[0].toUpperCase() + field.slice(1)}</span>
@@ -217,9 +219,9 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
         </div>
       </details>
       <label><span>Private identifying detail · reviewer only</span>
-        <textarea value={draft.privateDetails} minLength={10} maxLength={1000} rows={2} required
+        <textarea value={draft.privateDetails} minLength={10} maxLength={1000} rows={2}
           placeholder="A hidden mark or detail only the owner would know" onChange={event => change({ privateDetails: event.target.value })} />
-        <small>Only authorised claim reviewers see this clue.</small>
+        <small>Optional. Only you and assigned reviewers see this clue. You can add it later.</small>
       </label>
       {error && <p className="workflow-error" role="alert">{error}</p>}
       <button type="submit" className="primary-app-button">Review report <ArrowRight size={18} aria-hidden /></button>
@@ -235,9 +237,10 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
         </div>}
         <h3>{draft.title}</h3>
         <p>{draft.description}</p>
-        <p><MapPin size={15} aria-hidden /> {draft.location} · {draft.date}</p>
+        <p><MapPin size={15} aria-hidden /> {draft.location} · {draft.date || "Date unknown"}</p>
         <small>{[draft.category, draft.colour, draft.brand, draft.model].filter(Boolean).join(" · ")}</small>
       </article>
+      <p>Private verification · {draft.privateDetails.trim()?"Clue saved for review":"No private clue yet"}</p>
       <div className={styles.tools}>
         <button type="button" disabled={submitting} onClick={() => go(1)}>{photos.length ? "Edit photos" : "Add a photo"}</button>
         <button type="button" disabled={submitting} onClick={() => go(2)}>Edit details</button>

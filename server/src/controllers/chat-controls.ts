@@ -6,7 +6,7 @@ import { chatPreferencesSchema, markChatRead, openChatStream, parseMessageId, sa
 
 export function makeChatControls(
   resolve: (request: Request) => Promise<ChatScope>,
-  findMessage: (scope: ChatScope, id: string) => Promise<{ _id: Types.ObjectId; createdAt: Date } | null>) {
+  findMessage: (scope: ChatScope, id: string, userId: string) => Promise<{ _id: Types.ObjectId; createdAt: Date } | null>) {
   const events = asyncRoute(async (request, response) => {
     openChatStream(await resolve(request), request.auth!.userId, response);
   });
@@ -20,6 +20,9 @@ export function makeChatControls(
   const typing = asyncRoute(async (request, response) => {
     const scope = await resolve(request);
     const { active } = z.object({ active: z.boolean() }).strict().parse(request.body);
+    if (active && scope.kind === "room" && scope.conversation === "announcements" && request.auth!.role !== "admin") {
+      throw new AppError(403, "Only administrators can publish announcements.", "FORBIDDEN");
+    }
     await setChatTyping(scope, request.auth!.userId, active);
     response.status(204).end();
   });
@@ -27,7 +30,7 @@ export function makeChatControls(
   const read = asyncRoute(async (request, response) => {
     const scope = await resolve(request);
     const id = parseMessageId(request.body?.messageId);
-    const message = await findMessage(scope, id);
+    const message = await findMessage(scope, id, request.auth!.userId);
     if (!message) throw new AppError(404, "Message could not be found.", "CHAT_MESSAGE_NOT_FOUND");
     await markChatRead(scope, request.auth!.userId, message);
     response.status(204).end();

@@ -5,6 +5,7 @@ import { asyncRoute, AppError } from "../lib/errors.js";
 import { Claim } from "../models/claim.js";
 import { ChatMember } from "../models/chat-member.js";
 import { ChatMessage } from "../models/chat-message.js";
+import { blocked } from "../models/enquiry.js";
 import { Handover } from "../models/handover.js";
 import { Match } from "../models/match.js";
 import { Notification } from "../models/notification.js";
@@ -27,6 +28,10 @@ async function getCaseChat(request: Request) {
   const ownerId = String(lost.reporter);
   const finderId = String(found.reporter);
   if (userId !== ownerId && userId !== finderId) throw new AppError(403, "Only the match participants can use this chat.", "FORBIDDEN");
+  // A later approved match must honour existing contact blocks in either direction.
+  if (await blocked(universityId, ownerId, finderId)) {
+    throw new AppError(403, "This private conversation is unavailable.", "CONTACT_REQUIRED");
+  }
 
   const claim = await Claim.exists({ match: match._id, status: "approved" });
   const handover = claim && await Handover.findOne({ claim: claim._id, completedAt: null }).select("pickupHours handoverPoint").lean();

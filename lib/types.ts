@@ -9,6 +9,7 @@ export type Screen =
   | "forum"
   | "match"
   | "claim"
+  | "direct"
   | "claim-start"
   | "handover"
   | "chat"
@@ -68,6 +69,7 @@ export interface ItemReport {
   happenedAt?: string | null;
   resolution?: "self_recovered";
   isSample?: boolean;
+  reserved?: boolean;
   type: ReportType;
   title: string;
   category: ItemCategory;

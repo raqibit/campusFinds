@@ -1,0 +1,42 @@
+.panel {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.panel ul, .panel p {
+  margin: 0;
+  padding: 0;
+}
+
+.panel li {
+  list-style: none;
+  padding-block: 8px;
+  border-block-start: 1px solid var(--line);
+}
+
+.panel small {
+  display: block;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.panel button, .panel a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  max-width: 100%;
+  font-weight: 600;
+}
+
+.panel a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.panel :focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}

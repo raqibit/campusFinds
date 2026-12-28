@@ -19,6 +19,7 @@ addChatControls(router, "/:roomId", actions.controls);
 router.get("/", actions.listRooms);
 router.get("/:roomId/messages", actions.listMessages);
 router.post("/:roomId/messages", roomWrites, actions.postMessage);
+router.patch("/:roomId/messages/:messageId", roomWrites, actions.manageMessage);
 router.post("/:roomId/messages/:messageId/report", roomWrites, actions.reportMessage);
 
 export default router;

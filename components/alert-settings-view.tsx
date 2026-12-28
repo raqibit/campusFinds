@@ -15,6 +15,7 @@ const options = [
   { key: "handover", label: "Handover scheduling and confirmation" },
   { key: "chat", label: "Case messages" },
   { key: "forum", label: "Discussion and study group updates" },
+  { key: "quietHours", label: "Silence device notifications from 10 pm to 7 am (Lagos)" },
 ] as const;
 
 export function AlertSettingsView({ session, onBack }: { session: ApiSession; onBack: () => void }) {

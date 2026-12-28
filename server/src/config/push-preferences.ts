@@ -12,6 +12,12 @@ export const defaultPushPreferences: PushPreferences = {
   forum: false,
 };
 
+const lagosClock = new Intl.DateTimeFormat("en-GB", { timeZone:"Africa/Lagos",hour:"2-digit",hourCycle:"h23" });
+export function quietTime(now: Date) {
+  const hour=Number(lagosClock.format(now));
+  return hour>=22 || hour<7;
+}
+
 const allowedHosts = new Set(["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"]);
 
 export function isSupportedPushEndpoint(value: string) {

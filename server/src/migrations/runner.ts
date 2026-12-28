@@ -1,3 +1,4 @@
+import { Enquiry, ContactBlock } from "../models/enquiry.js";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { mongo } from "mongoose";
@@ -23,6 +24,17 @@ const migrations = [
   { id: "004-student-review", apply: async (assertLease: () => void) => {
     assertLease();
     await User.createIndexes();
+  } },
+  { id: "005-private-enquiries", apply: async (assertLease: () => void) => {
+    assertLease();
+    await Enquiry.createIndexes();
+    assertLease();
+    await ContactBlock.createIndexes();
+  } },
+  // Review databases may already have run 005 before reminders were added.
+  { id: "006-collection-reminders", apply: async (assertLease: () => void) => {
+    assertLease();
+    await Enquiry.collection.createIndex({ reminderAt: 1 }, { sparse: true });
   } },
 ];
 const leaseId = "lease";
@@ -127,7 +139,7 @@ export async function verifyMigrations(db: mongo.Db, campus: string) {
 
   const campusBound = await hasActiveWorkspace(db, campus);
   const missingIndexes: string[] = [];
-  for (const model of workspaceModels) {
+  for (const model of [...workspaceModels,Enquiry,ContactBlock]) {
     const declared = model.schema.indexes();
     if (!declared.length) continue;
     let indexes: mongo.IndexDescriptionInfo[];

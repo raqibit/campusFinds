@@ -11,6 +11,8 @@ const schema = z.object({
   CAMPUS_NAME: z.string().trim().min(1).default("University of Ibadan"),
   CAMPUS_EMAIL_DOMAIN: z.string().trim().toLowerCase().default("ui.edu.ng"),
   CAMPUS_STAFF_EMAILS: z.string().default(""),
+  PUBLIC_WORDING_MODE:z.enum(["off","shadow","local"]).default("off"),
+  FEATURE_DIRECT_RECOVERY: z.enum(["true","false"]).default("false").transform(value=>value==="true"),
   FEATURE_STAFF_ACCESS: z.enum(["true", "false"]).default("false").transform(value => value === "true"),
   FEATURE_STUDENT_REVIEW: z.enum(["true", "false"]).default("false").transform(value => value === "true"),
   STAFF_OWNER_ID: z.string().trim().toLowerCase().default(""),
@@ -109,7 +111,7 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env) {
       if (!isAtlasDatabase(config.MONGODB_URI, config.NODE_ENV === "development")) {
         context.addIssue({ code: "custom", path: ["MONGODB_URI"], message: "Use the TLS connection string for MongoDB Atlas. Development requires a database ending in _dev, for example campusfind_dev." });
       }
-      if (config.NODE_ENV === "development" && !/(?:^|[-_])dev(?:elopment)?$/i.test(config.S3_BUCKET)) {
+      if (source.S3_BUCKET?.trim() && config.NODE_ENV === "development" && !/(?:^|[-_])dev(?:elopment)?$/i.test(config.S3_BUCKET)) {
         context.addIssue({ code: "custom", path: ["S3_BUCKET"], message: "Use a dedicated development bucket ending in -dev." });
       }
       if (!source.S3_BUCKET?.trim()) {

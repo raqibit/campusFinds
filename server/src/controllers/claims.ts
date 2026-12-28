@@ -1,14 +1,16 @@
+import { Notification } from "../models/notification.js";
 import { Types } from "mongoose";
 import { z } from "zod";
 import { asyncRoute, AppError } from "../lib/errors.js";
 import { Claim } from "../models/claim.js";
 import { Match } from "../models/match.js";
 import { Report } from "../models/report.js";
+import { activeDirectClaim, recoveryTransaction } from "../services/recovery-scope.js";
 import { getObjectMetadata } from "../services/object-storage.js";
 import { isSafeUploadKey, maxUploadBytes } from "../services/storage-keys.js";
 
 const claimSchema = z.object({
-  matchId: z.string().min(1),
+  matchId: z.string().regex(/^[a-f0-9]{24}$/i),
   privateMark: z.string().trim().max(200).optional(),
   privateDetail: z.string().trim().min(10).max(1500),
   proofKeys: z.array(z.string().trim().min(1).max(500)).max(5).default([]),
@@ -41,64 +43,73 @@ export const submitClaim = asyncRoute(async (request, response) => {
     throw new AppError(422, "One or more evidence files are invalid or too large.", "INVALID_EVIDENCE_UPLOAD");
   }
 
-  const found = await Report.findOne({ _id: match.foundReport, university: request.auth!.universityId }).select("category status +privateDetails +handoverClaim").lean();
+  const found = await Report.findOne({ _id: match.foundReport, university: request.auth!.universityId }).select("reporter category status +privateDetails +handoverClaim").lean();
   if (!found || found.handoverClaim || !["open", "matched", "claimed"].includes(found.status)) throw new AppError(409, "This report is closed.", "REPORT_CLOSED");
   const normalize = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const clue = normalize(found.privateDetails || "");
-  const mark = normalize(input.privateMark || input.privateDetail);
-  const assessment = { version: "ownership-v1", privateMark: input.privateMark, clueAgreement: clue && clue === mark ? "Exact private clue" : "Compare private clues manually",
-    categoryAgreement: found.category === lostReport.category, hasAttachment: input.proofKeys.length > 0 };
-  const existingClaim = await Claim.findOne({ match: match._id, claimant: request.auth!.userId })
-    .select("+privateDetail +proofUrls +proofKeys +evidenceHistory +reviewNote +assessment");
-  if (existingClaim) {
-    if (existingClaim.status !== "more_evidence") {
+  const mark = normalize(input.privateMark || "");
+  const full = normalize(input.privateDetail);
+  const assessment = {
+    version: "ownership-v1", privateMark: input.privateMark,
+    clueAgreement: clue && (clue === full || clue === mark) ? "Exact private clue" : "Compare private clues manually",
+    detailAgrees: Boolean(clue && clue === full),
+    markAgrees: Boolean(clue && clue === mark),
+    categoryAgreement: found.category === lostReport.category, hasAttachment: input.proofKeys.length > 0,
+  };
+  const university = request.auth!.universityId;
+  const claimant = lostReport.reporter;
+  const reports = [match.lostReport, match.foundReport];
+  const result = await recoveryTransaction(async session => {
+    const options = { session: session ?? undefined };
+    const existing = await Claim.findOne({match: match._id, claimant})
+      .select("+privateDetail +proofUrls +proofKeys +evidenceHistory +reviewNote +assessment").session(session);
+    if (existing && existing.status !== "more_evidence") {
       throw new AppError(409, "You already have a claim for this match.", "CLAIM_EXISTS");
     }
-    existingClaim.evidenceHistory.push({
-      privateDetail: existingClaim.privateDetail,
-      proofUrls: existingClaim.proofUrls,
-      proofKeys: existingClaim.proofKeys,
-      previousAssessment: existingClaim.assessment,
-      submittedAt: existingClaim.updatedAt || existingClaim.createdAt,
-    });
-    existingClaim.assessment = assessment;
-    existingClaim.privateDetail = input.privateDetail;
-    existingClaim.proofUrls = input.proofUrls;
-    existingClaim.proofKeys = input.proofKeys;
-    existingClaim.status = "pending";
-    existingClaim.reviewer = null;
-    existingClaim.reviewedAt = null;
-    existingClaim.reviewNote = undefined;
-    await existingClaim.save();
-    await Match.updateOne({ _id: match._id, status: { $in: ["suggested", "reviewing"] } }, { status: "reviewing" });
-    response.json({ data: { id: existingClaim.id, status: existingClaim.status, createdAt: existingClaim.createdAt } });
-    return;
-  }
-
-  const claim = await Claim.create({
-    assessment,
-    match: match._id,
-    claimant: request.auth!.userId,
-    privateDetail: input.privateDetail,
-    proofUrls: input.proofUrls,
-    proofKeys: input.proofKeys,
+    if (!existing && await activeDirectClaim(university,reports,{claimant,finder:found.reporter}).session(session)) {
+      throw new AppError(409, "Open your existing case in Activity to track this claim.", "CLAIM_EXISTS");
+    }
+    const open = { university, status: { $in: ["open", "matched", "claimed"] as const }, handoverClaim: null, trashedAt:null };
+    // Write both report versions to serialize with direct submissions, edits
+    // and reservations. Abort the whole change if either report is stale.
+    const touched = await Report.updateMany({ _id: { $in: reports }, ...open }, { $inc:{editRevision:1} }, options);
+    if(touched.matchedCount !== 2) throw new AppError(409, "A report has closed.", "REPORT_CLOSED");
+    const reviewing = await Match.updateOne(
+      { _id: match._id, university, status: { $in: ["suggested", "reviewing"] } },
+      { status: "reviewing" }, options,
+    );
+    if(!reviewing.matchedCount) throw new AppError(409, "This match has closed.", "MATCH_CLOSED");
+    const claim = existing ?? new Claim({match:match._id,claimant});
+    if (existing) {
+      claim.evidenceHistory.push({
+        privateDetail: existing.privateDetail, proofUrls: existing.proofUrls,
+        proofKeys: existing.proofKeys, previousAssessment: existing.assessment,
+        submittedAt: existing.updatedAt || existing.createdAt,
+      });
+      claim.reviewer = null;
+      claim.reviewedAt = null;
+      claim.reviewNote = undefined;
+    }
+    claim.assessment = assessment;
+    claim.privateDetail = input.privateDetail;
+    claim.proofUrls = input.proofUrls;
+    claim.proofKeys = input.proofKeys;
+    claim.status = "pending";
+    await claim.save(options);
+    await Report.updateOne({_id:match.lostReport,university}, {status:"claimed"},options);
+    const entries = [
+      { user:claimant, title:"Claim submitted", message:"Track case", actionPath:"/claims/"+claim.id },
+      { user:found.reporter, title:"A claim is under review", message:"View case", actionPath:"/cases/report/"+match.foundReport },
+    ];
+    // A MongoDB session cannot execute parallel operations in a transaction.
+    for (const entry of entries) {
+      const dedupeKey=["review",claim.id,claim.evidenceHistory.length,entry.user].join(":");
+      await Notification.updateOne({user:entry.user,dedupeKey},
+        {$setOnInsert:{...entry,dedupeKey,kind:"claim"}},{upsert:true,...options});
+    }
+    return {created:!existing,data:{id:claim.id,status:claim.status,createdAt:claim.createdAt}};
   });
-  // A pending claim protects the finder’s report as well as the loss report.
-  const foundStillOpen = await Report.updateOne({ _id: match.foundReport, status: { $in: ["open", "matched", "claimed"] }, handoverClaim: null },
-    { $inc: { editRevision: 1 } });
-  if (!foundStillOpen.matchedCount) {
-    await Claim.deleteOne({ _id: claim._id, status: "pending" });
-    throw new AppError(409, "The found report has closed.", "REPORT_CLOSED");
-  }
-  const active = await Report.updateOne({
-    _id: match.lostReport, status: { $in: ["open", "matched", "claimed"] }, handoverClaim: null,
-  }, { status: "claimed" });
-  if (!active.matchedCount) {
-    await Claim.deleteOne({ _id: claim._id, status: "pending" });
-    throw new AppError(409, "This report was closed before the claim could be submitted.", "REPORT_CLOSED");
-  }
-  await Match.updateOne({ _id: match._id, status: { $in: ["suggested", "reviewing"] } }, { status: "reviewing" });
-  response.status(201).json({ data: { id: claim.id, status: claim.status, createdAt: claim.createdAt } });
+  response.status(result.created ? 201 : 200).json({data:result.data});
 });
 
 export const listMyClaims = asyncRoute(async (request, response) => {

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { assertTestDatabase } from "./support/test-database.js";
 
@@ -124,8 +125,28 @@ test("a fresh development checkout reports all missing API settings in one pass"
   assert.throws(() => parseEnv({ NODE_ENV: "development" }), error => {
     assert.ok(error instanceof Error);
     for (const key of ["MONGODB_URI", "JWT_SECRET", "S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]) {
-      assert.ok(error.message.includes(key), key);
+      assert.equal(error.message.split(key + " (").length, 2, key);
     }
     return true;
   });
+});
+
+test("the development launcher checks configuration without starting services or logging credentials", () => {
+  const check = (overrides: NodeJS.ProcessEnv) =>
+    spawnSync(process.execPath, ["scripts/dev.mjs", "--check"], {
+      env: { ...process.env, ...developmentConfig, ...overrides, CI: "true" },
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+  const invalid = check({ MONGODB_URI: productionConfig.MONGODB_URI, S3_BUCKET: "" });
+  assert.equal(invalid.status, 78);
+  assert.match(invalid.stderr, /\.env\.local/);
+  assert.match(invalid.stderr, /MONGODB_URI/);
+  assert.match(invalid.stderr, /S3_BUCKET/);
+  assert.doesNotMatch(invalid.stderr, /example-password|production-signing-key|server[\\/]src[\\/]config/);
+  assert.doesNotMatch(invalid.stdout, /sample preview|Starting the CampusFind API/i);
+  const valid = check({});
+  assert.equal(valid.status, 0);
+  assert.match(valid.stdout, /No provider connections were made/);
+  assert.doesNotMatch(valid.stdout, /fixture.mongodb.net|fixture-secret|production-signing-key/);
 });

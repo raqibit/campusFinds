@@ -43,7 +43,6 @@ function formatAttrs(attrs?: ItemReport["attributes"]) {
 export function MatchView({
   lost,
   found,
-  score,
   factors: matchFactors,
   reasons, imageCompared,
   status,
@@ -56,7 +55,6 @@ export function MatchView({
 }: {
   lost: ItemReport;
   found: ItemReport;
-  score: number;
   factors: ApiMatch["factors"];
   reasons?: string[];
   imageCompared?: boolean;
@@ -89,7 +87,7 @@ export function MatchView({
         <span><GitCompareArrows size={20} /></span>
         <div>
           <p className="micro-label">{status === "suggested" ? "Possible match" : `Case ${status.replace("_", " ")}`}</p>
-          <h1>{score}% match</h1>
+          <h1>Compare these items</h1>
           <p>Compare both reports before making a claim.</p>
         </div>
       </section>
@@ -115,8 +113,7 @@ export function MatchView({
         {Boolean(reasons?.length) && <ul>{reasons?.map(reason => <li key={reason}>{reason}</li>)}</ul>}
         {factorRows.map(([label, value]) => (
           <div className="factor-row" key={label}>
-            <span><b>{label}</b><em>{value === null ? "Not compared" : `${value}%`}</em></span>
-            {value !== null && <div><i style={{ width: `${value}%` }} /></div>}
+            <span><b>{label}</b><em>{value === null ? "Not compared" : value >= 75 ? "Similar" : value > 0 ? "Check details" : "Different"}</em></span>
           </div>
         ))}
       </section>
@@ -196,7 +193,7 @@ export function MatchView({
 }
 
 export function NoMatchView({ onBack }: { onBack: () => void }) {
-  return <main className="mobile-page match-page"><CompactHeader title="Possible matches" onBack={onBack} /><div className="empty-workflow"><span><GitCompareArrows size={24} /></span><h1>No possible matches yet</h1><p>When a report matches one of yours, you will see the details and score here.</p><button type="button" className="primary-app-button" onClick={onBack}>Back to CampusFind</button></div></main>;
+  return <main className="mobile-page match-page"><CompactHeader title="Possible matches" onBack={onBack} /><div className="empty-workflow"><span><GitCompareArrows size={24} /></span><h1>No possible matches yet</h1><p>When a report matches one of yours, you will see the comparison here.</p><button type="button" className="primary-app-button" onClick={onBack}>Back to CampusFind</button></div></main>;
 }
 
 export function ClaimView({ matchId, report, session, demoMode, onBack, onDone, showToast }: {
@@ -268,12 +265,12 @@ export function ClaimView({ matchId, report, session, demoMode, onBack, onDone, 
     }
   }
 
-  if (claim) return <main className="mobile-page claim-success"><span><CheckCircle2 size={39} /></span><p className="micro-label">Claim received</p><h1>Your claim is waiting for review.</h1><p>An administrator will assess your private answer. A match score alone never approves ownership.</p><div><small>Claim reference</small><strong>{claim.id}</strong><small>Status: {claim.status}</small></div><button type="button" className="primary-app-button" onClick={onDone}>View updates</button></main>;
+  if (claim) return <main className="mobile-page claim-success"><span><CheckCircle2 size={39} /></span><p className="micro-label">Claim received</p><h1>Your claim is waiting for review.</h1><p>An administrator will assess your private answer. A match score alone never approves ownership.</p><div><small>Claim reference</small><strong>{claim.id}</strong><small>Status: {claim.status}</small></div><button type="button" className="primary-app-button" onClick={onDone}>Track case</button></main>;
   if (checkingExisting) return <main className="mobile-page claim-page"><CompactHeader title="Verify ownership" onBack={onBack} /><p className="workflow-note">Checking your claim status…</p></main>;
   if (existingClaim && existingClaim.status !== "more_evidence") {
     const title = existingClaim.status === "approved" ? "Your claim was approved." : existingClaim.status === "rejected" ? "Your claim was not approved." : "Your claim is awaiting review.";
     const detail = existingClaim.status === "approved" ? "Check your alerts for the agreed handover point and time." : existingClaim.status === "rejected" ? existingClaim.reviewNote || "Contact your university administrator if you need help with this decision." : "An authorised administrator will review the private information you submitted.";
-    return <main className="mobile-page claim-success"><span><ShieldCheck size={39} /></span><p className="micro-label">Claim status</p><h1>{title}</h1><p>{detail}</p><div><small>Claim reference</small><strong>{existingClaim._id}</strong><small>Status: {existingClaim.status.replace("_", " ")}</small></div><button type="button" className="primary-app-button" onClick={onDone}>View updates</button></main>;
+    return <main className="mobile-page claim-success"><span><ShieldCheck size={39} /></span><p className="micro-label">Claim status</p><h1>{title}</h1><p>{detail}</p><div><small>Claim reference</small><strong>{existingClaim._id}</strong><small>Status: {existingClaim.status.replace("_", " ")}</small></div><button type="button" className="primary-app-button" onClick={onDone}>Track case</button></main>;
   }
   const requestingMoreEvidence = existingClaim?.status === "more_evidence";
   return (

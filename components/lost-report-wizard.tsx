@@ -10,6 +10,7 @@ import { categories } from "./report-ui";
 import type { CreateViewProps } from "./report-create-view";
 import { LostReportMedia, type LostPhoto } from "./lost-report-media";
 import { LostReportPhotoEditor } from "./lost-report-photo-editor";
+import {PublicWording} from "./public-wording";
 import { usePhotoPreviews } from "./use-photo-previews";
 import "./lost-report-wizard.css";
 import { ReportSuggestions } from "@/components/report-suggestions";
@@ -70,6 +71,7 @@ function stepError(step: number, draft: ReportDraft, selected: LostPhoto[], incl
 }
 
 export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublish, publishLabel, onCheckDuplicates, onEditExisting }: CreateViewProps) {
+  const [privateClue,setPrivateClue]=useState("");
   const [initial] = useState(() => restoreReportDraft(accountId, "lost", prefill));
   const [draft, setDraft] = useState(initial.draft);
   const latestDraft = useRef(initial.draft);
@@ -197,7 +199,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
       const date = draft.dateUnknown ? null : new Date(draft.date).toISOString();
       setPending("publishing");
       retrySubmission.current = true;
-      const result = await onPublish(report, date, "", publicPhotos.map(photo => photo.file),
+      const result = await onPublish(report, date, privateClue.trim(), publicPhotos.map(photo => photo.file),
         consent && publicPhotos.some(photo => photo.kind === "actual"), draft.submissionId, setProgress, draft.belongingId);
       if (result !== false) clearReportDraft(accountId, "lost", draft.submissionId);
       else { retrySubmission.current = false; setDuplicates([]); setCheckFailed(false); }
@@ -263,6 +265,8 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
             <label><span>Visible details</span><small>{cues[draft.category || "Other"]}</small>
               <textarea rows={3} maxLength={1000} disabled={draft.detailsUnknown} value={draft.description}
                 onChange={e => change({ description: e.target.value })} /></label>
+            {!draft.detailsUnknown && <PublicWording type="lost" title={draft.title} location={draft.locationUnknown?"":draft.location}
+              date={draft.dateUnknown?"":draft.date} onUse={description=>change({description})}/>}
             <label className="lost-check"><input type="checkbox" checked={draft.detailsUnknown}
               onChange={e => change({ detailsUnknown: e.target.checked })} />I’m not sure of any other visible details</label>
             <details><summary>Colour, brand or model (optional)</summary><div className="attribute-fields">
@@ -304,6 +308,11 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
                 {report.noticedAt && <><br />Noticed missing at {report.noticedAt}</>}</p>
               <p>{[report.date, report.timeWindow].filter(Boolean).join(" · ")}</p>
             </article>
+            <label>Private verification · optional
+              <textarea rows={3} maxLength={1000} value={privateClue} onChange={e=>setPrivateClue(e.target.value)}
+                placeholder="A hidden repair or distinguishing mark" />
+              <small>Only you and assigned reviewers can see this. This clue stays out of the device draft. Never enter passwords or card numbers.</small>
+            </label>
             <div className="lost-actions">{stages.slice(0, 4).map((stage, i) => <button type="button" key={stage} disabled={busy}
               onClick={() => { setEditing(true); go(i + 1); }}>Edit {stage.toLowerCase()}</button>)}</div>
             {draft.category === "Identity card" && photos.length > 0 && !sharingPhotos &&

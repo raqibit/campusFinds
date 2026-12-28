@@ -7,7 +7,8 @@ const roomMessageSchema = new Schema({
   sender: { type: Types.ObjectId, ref: "User", required: true },
   clientMessageId: { type: String, required: true, maxlength: 64 },
   body: { type: String, required: true, maxlength: 2000 },
-  hiddenAt: Date,
+  hiddenAt: Date, editedAt: Date, replyTo: Types.ObjectId,
+  pinned: Boolean, reactions: [Schema.Types.ObjectId],
 }, { timestamps: true });
 roomMessageSchema.index({ university: 1, room: 1, createdAt: -1, _id: -1 });
 roomMessageSchema.index({ university: 1, room: 1, sender: 1, clientMessageId: 1 }, { unique: true });

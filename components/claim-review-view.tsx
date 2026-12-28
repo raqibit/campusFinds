@@ -181,6 +181,7 @@ export function AdminView({
     const scheduledFor = String(form.get("scheduledFor") || "");
     try {
       const decision = await reviewClaim(session.token, claim._id, {
+        expectedUpdatedAt: claim.updatedAt,
         status: reviewing.status,
         reviewNote,
         ...(reviewing.status === "approved" && !claim.match.foundReport.pickupDesk ? { handoverPoint, scheduledFor: new Date(scheduledFor + campusTimeOffset).toISOString() } : {}),
@@ -420,6 +421,7 @@ export function AdminView({
                         </p>
                         <label>
                           <span>Decision reason</span>
+                          <small>For the staff audit record. Students receive a separate status update.</small>
                           <textarea name="reviewNote" minLength={3} maxLength={1000} rows={3} required placeholder="Record the reason for this decision" />
                         </label>
                         {reviewing.status === "approved" && claim.match.foundReport.pickupDesk && <p>

@@ -34,6 +34,7 @@ export interface ApiSession {
 
 export interface ApiReport {
   isSample?: boolean;
+  reserved?: boolean;
   moderationDecision?: { reason: string; action: string; at: string };
   appealPending?: boolean;
   _id: string;
@@ -100,6 +101,7 @@ type ApiAdminReport = Pick<ApiReport, "_id" | "title" | "category" | "publicDesc
 };
 
 export interface ApiAdminClaim {
+  updatedAt: string;
   assessment?: { version: string; clueAgreement: string; categoryAgreement: boolean; privateMark?: string; hasAttachment: boolean };
   competing?: { id: string; status: string; privateDetail: string; privateMark?: string }[];
   _id: string;
@@ -160,6 +162,7 @@ export interface ApiChatPosition {
 }
 
 export interface ApiChatMessage extends ApiChatPosition {
+  editedAt?:string; replyTo?:string; saved?:boolean; pinned?:boolean; reacted?:boolean; reactions?:number;
   body: string;
   mine: boolean;
   sender: { label: string; profileId?: string };
@@ -167,6 +170,7 @@ export interface ApiChatMessage extends ApiChatPosition {
 
 export interface ApiChatRoom {
   id: CampusRoomId;
+  last?:string; time?:string;
   title: string;
   description: string;
   unread: number;
@@ -182,7 +186,7 @@ export interface ApiChatMeta {
   subject?: { id: string; title: string; category: ItemCategory; type: ReportType; images?: string[]; handoverId: string; point: string; deskPickup: boolean; peerRole: string };
 }
 
-export type ChatAddress = { kind: "case" | "room"; id: string };
+export type ChatAddress = { kind: "case" | "direct" | "room"; id: string };
 
 export interface ApiUploadedFile {
   key: string;
@@ -639,6 +643,7 @@ export async function reviewClaim(
   token: string,
   claimId: string,
   input: {
+    expectedUpdatedAt: string;
     status: Exclude<ClaimStatus, "pending">;
     reviewNote: string;
     handoverPoint?: string;
@@ -700,7 +705,7 @@ export function collectDeskItem(token: string, id: string, code: string) {
 }
 
 function chatPath({ kind, id }: ChatAddress) {
-  return (kind === "case" ? "/chats/" : "/chat-rooms/") + encodeURIComponent(id);
+  return (kind === "direct" ? "/cases/direct/" : kind === "case" ? "/chats/" : "/chat-rooms/") + encodeURIComponent(id);
 }
 
 export function chatEvents(address: ChatAddress) {
@@ -712,7 +717,7 @@ export function listChatMessages(token: string, address: ChatAddress, before?: A
   return request<{ data: ApiChatMessage[]; meta: ApiChatMeta }>(chatPath(address) + "/messages?" + query, { signal }, token);
 }
 
-export function sendChatMessage(token: string, address: ChatAddress, input: { body: string; clientMessageId: string }) {
+export function sendChatMessage(token: string, address: ChatAddress, input: { body: string; clientMessageId: string; replyTo?:string }) {
   return request<{ data: ApiChatMessage }>(chatPath(address) + "/messages", { method: "POST", body: JSON.stringify(input) }, token);
 }
 
@@ -730,6 +735,10 @@ export function markChatRead(token: string, address: ChatAddress, messageId: str
 
 export function listCampusRooms(token: string, signal?: AbortSignal) {
   return request<{ data: ApiChatRoom[] }>("/chat-rooms", { signal }, token);
+}
+
+export function changeRoomMessage(token:string,address:ChatAddress,messageId:string,action:string,value?:boolean,body?:string){
+  return request<void>(chatPath(address)+"/messages/"+encodeURIComponent(messageId),{method:"PATCH",body:JSON.stringify({action,value,body})},token);
 }
 
 export function reportRoomMessage(token: string, roomId: string, messageId: string, reason: ApiForumFlag["reason"]) {
@@ -984,8 +993,8 @@ export async function reviewAdminForumFlag(token: string, flagId: string, input:
   return response.data;
 }
 
-export function listNotifications(token: string, page = 1, kind = "all") {
-  return request<{ data: ApiNotification[]; meta: ApiPageMeta & { unread: number; chime?: { personal: string; reports: string } } }>(`/notifications?page=${page}&kind=${encodeURIComponent(kind)}`, {}, token);
+export function listNotifications(token: string, page = 1, kind = "all", signal?: AbortSignal) {
+  return request<{ data: ApiNotification[]; meta: ApiPageMeta & { unread: number; chime?: { personal: string; reports: string } } }>(`/notifications?page=${page}&kind=${encodeURIComponent(kind)}`, {signal}, token);
 }
 
 export interface RecoveryCase {
@@ -1023,7 +1032,7 @@ export async function getCaseAttention(token: string) {
   return (await request<{ data: { needsAttention: boolean } }>("/cases/attention", {}, token)).data.needsAttention;
 }
 
-export type AlertPreferences = Record<"lost" | "found" | "match" | "claim" | "handover" | "chat" | "forum", boolean>;
+export type AlertPreferences = Record<"lost" | "found" | "match" | "claim" | "handover" | "chat" | "forum" | "quietHours", boolean>;
 
 export async function getAlertPreferences(token: string) {
   const response = await request<{ data: { preferences: AlertPreferences; pushPublicKey: string | null; deviceEnabled: boolean } }>("/notifications/preferences", {}, token);

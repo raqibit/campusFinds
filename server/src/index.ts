@@ -7,6 +7,7 @@ import { env } from "./config/env.js";
 import { startMatchingWorker } from "./services/matching-queue.js";
 import { startCampusNotices } from "./services/campus-notices.js";
 import { startPushDelivery } from "./services/push-delivery.js";
+import { startCaseNotices } from "./services/enquiry-notices.js";
 import { startPickupFinalization } from "./services/handover-completion.js";
 
 const launchedAt = Date.now();
@@ -38,6 +39,7 @@ async function start() {
   const stopMatchingWorker = startMatchingWorker();
   const stopCampusNotices = startCampusNotices();
   const stopPushDelivery = startPushDelivery();
+  const stopCaseNotices = startCaseNotices();
   const stopPickupFinalization = startPickupFinalization();
   started = true;
   console.info(JSON.stringify({ event: "api_ready", elapsedMs: Date.now() - launchedAt }));
@@ -61,7 +63,7 @@ async function start() {
     const drained = new Promise<void>((resolve, reject) => {
       server.close(error => error ? reject(error) : resolve());
     });
-    const tasks = [stopMatchingWorker, stopCampusNotices, stopPushDelivery, stopPickupFinalization];
+    const tasks = [stopMatchingWorker, stopCampusNotices, stopPushDelivery, stopPickupFinalization, stopCaseNotices];
     void Promise.allSettled([drained, ...tasks.map(stop => Promise.resolve().then(() => stop()))])
       .then(async results => {
         await mongoose.disconnect();

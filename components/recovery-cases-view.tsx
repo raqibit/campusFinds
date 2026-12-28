@@ -1,3 +1,5 @@
+import { DirectList } from "./direct-view";
+import { directEnabled } from "@/lib/direct";
 import { useEffect, useState } from "react";
 import { ArrowRight, CalendarDays, Check, MapPin } from "lucide-react";
 import { CompactHeader, Pagination } from "@/components/campusfind-ui";
@@ -41,7 +43,7 @@ function CaseCard({ item, onOpen }: { item: RecoveryCase; onOpen: (item: Recover
   const events = recoveryTimeline(item);
   const title = item.action === "handover" ? item.handover?.pickupHours ? "View pickup" : "View handover"
     : item.action === "claim" && item.stage === "more_evidence" ? "Add evidence"
-    : item.action === "claim" ? "View claim" : "Review match";
+    : item.action === "claim" ? "View claim" : item.stage === "match" ? "Review match" : "View case details";
   const steps = [
     { label: "Match", done: item.stage !== "match", current: item.stage === "match" },
     { label: "Claim", done: Boolean(item.claim), current: item.stage === "more_evidence" },
@@ -53,7 +55,7 @@ function CaseCard({ item, onOpen }: { item: RecoveryCase; onOpen: (item: Recover
       <div className="recovery-case-heading">
         <div>
           <h2>{item.title}</h2>
-          <small>{item.role === "owner" ? "Your lost report" : "Your found report"}{item.stage === "match" && ` · Match score ${item.score}/100`}</small>
+          <small>{item.role === "owner" ? "Your lost report" : "Your found report"}</small>
         </div>
         <span className={item.needsAttention ? "case-state action" : "case-state"}>{item.stage === "handover" && item.handover?.pickupHours ? "Ready for pickup" : stateLabels[item.stage]}</span>
       </div>
@@ -86,7 +88,8 @@ function CaseCard({ item, onOpen }: { item: RecoveryCase; onOpen: (item: Recover
   );
 }
 
-export function RecoveryCasesView({ session, reportId, onHandover, onReports, onBack, onOpen, onStudyGroups, onSignIn, onBrowse }: {
+export function RecoveryCasesView({ session,onDirect, reportId, onHandover, onReports, onBack, onOpen, onStudyGroups, onSignIn, onBrowse }: {
+  onDirect:(id:string)=>void;
   reportId?: string;
   onHandover: (id: string) => void;
   onReports: () => void;
@@ -131,11 +134,15 @@ export function RecoveryCasesView({ session, reportId, onHandover, onReports, on
         {canLoad && <button type="button" className="secondary-app-button" onClick={onStudyGroups}>My study groups <ArrowRight size={16} aria-hidden="true" /></button>}
       </div>
     )}
+    {!agenda && session && canLoad && directEnabled && <>
+      <DirectList session={session} report={reportId} onOpen={onDirect}/>
+      {!reportId && ["admin","security"].includes(session.user.role) && <DirectList session={session} review onOpen={onDirect}/>}
+    </>}
     {agenda && session ? <HandoverAgenda session={session} onOpen={onHandover} /> : !session ? <div className="empty-workflow"><h2>Sign in to see your cases</h2><button type="button" className="primary-app-button" onClick={onSignIn}>Sign in</button></div>
       : loading ? <p className="workflow-note" role="status">Loading your cases…</p>
       : error ? <div className="workflow-note"><p role="alert">{error}</p><button type="button" className="secondary-app-button" onClick={() => { setError(""); setRetry((value) => value + 1); }}>Retry</button></div>
       : items.length ? <div className="recovery-case-list">{items.map((item) => <CaseCard key={item.id} item={item} onOpen={onOpen} />)}</div>
-      : <div className="empty-workflow"><h2>No recovery cases yet</h2><p>Suggested matches for your campus reports will appear here.</p><button type="button" className="secondary-app-button" onClick={onBrowse}>Browse campus reports</button></div>}
+      : <div className="empty-workflow"><h2>No suggested matches yet</h2><p>Suggested matches for your campus reports will appear here.</p><button type="button" className="secondary-app-button" onClick={onBrowse}>Browse campus reports</button></div>}
     {!agenda && <Pagination label="Recovery case pages" page={page} pageCount={Math.min(500, Math.ceil((result?.meta.total ?? 0) / (result?.meta.limit ?? 10)))}
       disabled={loading} onPage={(next) => { setError(""); setPage(next); }} />}
   </main>;
