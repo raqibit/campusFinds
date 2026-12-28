@@ -1,3 +1,4 @@
+import { ReportDescriptionAssistant } from "./report-description-assistant";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, MapPin, ShieldCheck } from "lucide-react";
 import { clearReportDraft, newReportDraft, restoreReportDraft, saveReportDraft, type ReportDraft } from "@/lib/report-draft";
@@ -216,6 +217,8 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
             <input value={draft[field]} maxLength={field === "colour" ? 50 : 80} onChange={event => change({ [field]: event.target.value })} /></label>)}
         </div>
       </details>
+      <ReportDescriptionAssistant accountId={accountId} type="found" category={draft.category} title={draft.title}
+        description={draft.description} colour={draft.colour} brand={draft.brand} model={draft.model} onUse={description => change({ description })} />
       <label><span>Private identifying detail · reviewer only</span>
         <textarea value={draft.privateDetails} minLength={10} maxLength={1000} rows={2} required
           placeholder="A hidden mark or detail only the owner would know" onChange={event => change({ privateDetails: event.target.value })} />

@@ -32,6 +32,13 @@ export interface ApiSession {
   };
 }
 
+export async function suggestReportDescription(input: { type: ReportType; category: ItemCategory; title: string; details: string; colour: string; brand: string; model: string }, signal?: AbortSignal) {
+  const response = await request<{ data: { description: string; source: "ai" | "template" } }>("/reports/assist-description", {
+    method: "POST", body: JSON.stringify(input), signal,
+  });
+  return response.data;
+}
+
 export interface ApiReport {
   isSample?: boolean;
   moderationDecision?: { reason: string; action: string; at: string };
