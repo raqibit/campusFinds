@@ -9,7 +9,7 @@ import {
 } from "@/lib/api";
 import { campusTimeZone } from "@/lib/campus";
 import { campusProfileLink } from "@/lib/campus-profile-link";
-import { defaultChatPreferences, type ChatPreferences } from "@/server/src/config/chat";
+import { campusRooms, defaultChatPreferences, type ChatPreferences } from "@/server/src/config/chat";
 
 const clock = new Intl.DateTimeFormat("en-GB", { timeZone: campusTimeZone, hour: "numeric", minute: "2-digit" });
 const day = new Intl.DateTimeFormat("en-GB", { timeZone: campusTimeZone, dateStyle: "medium" });
@@ -77,7 +77,7 @@ function ChatSubject({ item, onPickup }: { item: NonNullable<ApiChatMeta["subjec
 function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
   session: ApiSession;
   address: ChatAddress;
-  room?: ApiChatRoom;
+  room?: Pick<ApiChatRoom, "title" | "description">;
   onBack: () => void;
   onPickup?: (id: string) => void;
   showToast: (message: string) => void;
@@ -345,6 +345,11 @@ export function ChatView({ session, matchId, onBack, onPickup, showToast }: {
       <p className="workflow-note">Open a match alert or active claim to chat privately.</p></main>;
   }
   return <LiveChat key={matchId} session={session} address={{ kind: "case", id: matchId }} onBack={onBack} onPickup={onPickup} showToast={showToast} />;
+}
+
+export function CampusLifeChat(props: Pick<Parameters<typeof LiveChat>[0], "session" | "onBack" | "showToast">) {
+  const room = campusRooms.find(entry => entry.id === "campus-life")!;
+  return <LiveChat {...props} address={{ kind: "room", id: room.id }} room={room} />;
 }
 
 export function CampusRoomsView({ session, onBack, showToast }: { session: ApiSession; onBack: () => void; showToast: (message: string) => void }) {

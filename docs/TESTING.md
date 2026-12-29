@@ -69,6 +69,7 @@ Keep the release in draft until a physical phone has passed the HTTPS preview ch
 
 The app filters against the active UI campus directory. The following are approximate published map points for suggestions. Verify them on campus before relying on their ordering. Other places remain available through manual search. No map service receives the device position.
 
+- [Faculty of Arts](https://ranked.ng/place/faculty-of-arts-university-of-ibadan-ihhghy) and [Faculty of Law](https://ng.worldorgs.com/catalog/ibadan/university/facultyoflawuniversityofibadan) use approximate Ibadan Plus Code centres. These suggestions never replace a reporter’s coordinates.
 - [Kenneth Dike Library](https://nigeria.worldplaces.me/view-place/38944184-kenneth-dike-library-university-of-ibadan.html) and [second KDL reference](https://atlasobscura.herokuapp.com/places/kenneth-dike-library)
 - [Students’ Union Building](https://nigeria.worldplaces.me/places-in-ibadan/52835474-students-union-building-ui.html) and [Sultan Bello Hall](https://nigeria.worldplaces.me/view-place/74050369-sultan-bello-hall-university-of-ibadan.html)
 - [Queen Elizabeth II Hall](https://nigeria.worldplaces.me/places-in-ibadan/56379009-queen-elizabeth-11-hall-university-of-ibadan.html) and [Queen Idia Hall](https://nigeria.worldplaces.me/view-place/79135101-university-of-ibadan-queen-idia-hall.html)
@@ -88,7 +89,7 @@ The same test publishes a found report with a generated photo, signs out, loads 
 
 Run `node --import tsx --test tests/staff-browser.test.mjs` with the same test environment as the Community test. It uses a mocked mailbox, two browser contexts and isolated student and owner accounts. It exercises staff enrolment, aggregate report checks, suspension, a password-confirmed appeal, restoration, fresh sign-in, invitation, revocation and locking. The default is the proxy with a light owner view. Set `CAMPUSFIND_TEST_DIRECT=true` for separate localhost ports and a dark owner view. The API integration suite also exercises an independent administrator, blocked actions and automatic expiry.
 
-Set `CAMPUSFIND_TEST_BROWSER` to run one of the guest smoke engines. The CI workflow also exposes that suite through a manual run on GitHub. The guest regression checks that a legacy browser preference cannot hide a real photo or category illustration. Use the physical-device checks below before enabling the hosted proxy and scanner features.
+Set `CAMPUSFIND_TEST_BROWSER` to run one of the guest smoke engines. The CI workflow runs the guest suite in Chromium, Firefox and WebKit on pull requests and manual dispatch. The guest regression checks that a legacy browser preference cannot hide a real photo or category illustration. Use the physical-device checks below before enabling the hosted proxy and scanner features.
 
 Use disposable, verified school-email test identities in isolated staging. Keep separate owner, finder, member, security and administrator accounts. Mailpit can accept all staged mail. Test on desktop Chrome, Safari and Firefox, Android Chrome and iOS Safari. Check widths from 320 to 1440 px with keyboard and reduced motion.
 

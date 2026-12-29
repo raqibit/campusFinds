@@ -68,7 +68,7 @@ Use the Vercel environment scope for each frontend deployment. Every `NEXT_PUBLI
 | `LOCAL_AI_URL` | Optional server-only model endpoint | `http://127.0.0.1:8081` with the worker | Omit for the baseline matcher. | Optional. Restart to change. |
 | `FEATURE_PRIVATE_CLUE_AI` | Optional reviewer hints using the local MiniLM worker | `false` | Enable only on a trusted loopback worker without request logging. Remote endpoints are ignored. | Falls back to local term comparison and manual review. |
 | `LOCAL_AI_MODE` | Optional model scoring mode | `shadow` | Preserve `shadow`. | Configured. |
-| `MATCH_SCORING_VERSION` | Matching scoring contract | `baseline-v1` | Preserve `baseline-v1` until evaluation. | Configured. |
+| `MATCH_SCORING_VERSION` | Matching scoring contract | `context-v3` | Uses public clues and checks conflicts. Set `baseline-v1` for rollback. | Configured. |
 | `MATCH_CANDIDATE_THRESHOLD` | Minimum candidate score | `60` | Preserve `60`. | Configured. |
 | `MATCH_ALERT_THRESHOLD` | Minimum score for an alert | `75` | Preserve `75`. | Configured. |
 | `IMAGE_EMBEDDING_API_URL` | Optional external image model endpoint | Empty | Omit unless configured with explicit consent and approved privacy handling. | Optional. Restart on change. |

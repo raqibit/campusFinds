@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Map as LeafletMap } from "leaflet";
+import { reportPin } from "@/lib/nearby-landmarks";
 import type { ItemReport } from "@/lib/types";
 import "leaflet/dist/leaflet.css";
 
@@ -20,7 +21,7 @@ export function ReportMap({
   const open = useRef(onOpen);
   const select = useRef(onSelect);
   const [unavailableFor, setUnavailableFor] = useState<ItemReport[] | null>(null);
-  const pinned = reports.filter((report) => report.latitude != null && report.longitude != null).length;
+  const pinned = reports.filter(reportPin).length;
 
   useEffect(() => {
     open.current = onOpen;
@@ -46,8 +47,9 @@ export function ReportMap({
         tiles.on("tileerror", unavailable).addTo(map);
         const points: [number, number][] = [];
         for (const item of reports) {
-          if (item.latitude == null || item.longitude == null) continue;
-          const point: [number, number] = [item.latitude, item.longitude];
+          const pin = reportPin(item);
+          if (!pin) continue;
+          const point: [number, number] = [pin.latitude, pin.longitude];
           points.push(point);
           const isSelected = selectedId === item.id;
           const wrapper = document.createElement("div");
@@ -56,7 +58,7 @@ export function ReportMap({
           const title = document.createElement("strong");
           title.textContent = item.title;
           const place = document.createElement("small");
-          place.textContent = `${item.type === "lost" ? "Lost" : "Found"} · ${item.location}`;
+          place.textContent = `${item.type === "lost" ? "Lost" : "Found"} · ${item.location}${pin.landmark ? " (landmark centre)" : ""}`;
           const button = document.createElement("button");
           button.type = "button";
           button.textContent = "View item";
@@ -103,8 +105,8 @@ export function ReportMap({
       )}
       <p className="workflow-note" style={{ paddingInline: 12, paddingBottom: 8 }}>
         {pinned > 0
-          ? `${pinned} of ${reports.length} loaded reports have an approximate UI campus pin.`
-          : "Centered on University of Ibadan. Add a landmark or location pin when reporting an item."}
+          ? `${pinned} of ${reports.length} reports mapped. Pins show approximate areas or landmark centres.`
+          : "No mappable locations for these reports. The map shows the University of Ibadan campus."}
       </p>
     </section>
   );

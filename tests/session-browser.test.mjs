@@ -162,6 +162,20 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   }
   await page.setViewportSize({ width: 393, height: 852 });
   const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: "#4683cf" } }).png().toBuffer();
+  const quick = page.getByLabel("Campus Life", { exact: true });
+  await quick.fill("  ");
+  assert.ok(await button("Send to Campus Life").isDisabled());
+  const message = "Does anyone know the library hours today?";
+  await quick.fill(message);
+  const sent = status("chat-rooms/campus-life/messages", "POST");
+  await button("Send to Campus Life").click();
+  assert.equal(await sent, 201);
+  await page.getByRole("log").getByText(message, { exact: true }).waitFor();
+  await button("Go back").click();
+  await button("Open chat").click();
+  await page.getByRole("log").getByText(message, { exact: true }).waitFor();
+  assert.equal(await page.getByRole("log").getByText(message, { exact: true }).count(), 1);
+  await button("Go back").click();
   await button("Add status").click();
   const statusPhoto = page.getByAltText("Selected status photo");
   await page.getByLabel("Add a photo", { exact: true }).setInputFiles({ name: "blue.png", mimeType: "image/png", buffer: png });

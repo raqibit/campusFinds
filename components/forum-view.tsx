@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, BookOpen, Flag, LayoutGrid, LockKeyhole, MessageCircle, Plus, Send, UsersRound, X } from "lucide-react";
 import { CompactHeader, Pagination } from "@/components/campusfind-ui";
@@ -8,6 +9,7 @@ import { CampusFollowButton, CampusPeopleView } from "@/components/campus-people
 import { StudentProfileCard } from "@/components/profile-view";
 import {
   createForumThread,
+  sendChatMessage,
   flagForumContent,
   forumPageSize,
   getCampusProfile,
@@ -89,6 +91,53 @@ function topicLabel(topic: ApiForumTopic) {
 
 function TopicIcon({ kind, size = 18 }: { kind: ApiForumTopic["kind"]; size?: number }) {
   return kind === "studies" ? <BookOpen size={size} aria-hidden="true" /> : <MessageCircle size={size} aria-hidden="true" />;
+}
+
+const CampusLifeChat = dynamic(() => import("./chat-view").then(module => module.CampusLifeChat));
+
+function CampusComposer({ token, onOpen }: { token: string; onOpen: () => void }) {
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef<{ body: string; clientMessageId: string } | null>(null);
+
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const body = draft.trim();
+    if (!body || busy) return;
+    const form = event.currentTarget;
+    setBusy(true);
+    setError("");
+    try {
+      // A retry after a lost response must resolve to the original room message.
+      if (pending.current?.body !== body) pending.current = { body, clientMessageId: crypto.randomUUID() };
+      await sendChatMessage(token, { kind: "room", id: "campus-life" }, pending.current);
+      pending.current = null;
+      setDraft("");
+      if (form.isConnected) onOpen();
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : "Message could not be sent. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <form className="campus-composer" aria-label="Campus Life chat" onSubmit={send}>
+    <div className="campus-composer-heading">
+      <label htmlFor="campus-message">Campus Life</label>
+      <button type="button" onClick={onOpen} disabled={busy}>Open chat</button>
+    </div>
+    <p id="campus-audience">Visible to campus members. Keep claim details in private chat.</p>
+    <div className="campus-message-row">
+      <textarea id="campus-message" aria-describedby="campus-audience" rows={1} maxLength={2000}
+        value={draft} disabled={busy} required placeholder="Write a message…"
+        onChange={event => { setDraft(event.target.value); setError(""); }} />
+      <button type="submit" aria-label="Send to Campus Life" disabled={busy || !draft.trim()}>
+        <Send size={19} aria-hidden />
+      </button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+  </form>;
 }
 
 function ForumBanner({ guest, onAction }: { guest: boolean; onAction: () => void }) {
@@ -179,6 +228,7 @@ export default function ForumView({
   const [selectedId, setSelectedId] = useState(initialThreadId ?? null);
   const [discussion, setDiscussion] = useState<OpenDiscussion>();
   const [campusProfileId, setCampusProfileId] = useState(initialProfileId ?? null);
+  const [chatOpen, setChatOpen] = useState(false);
   const [communityView, setCommunityView] = useState<"feed" | "people">("feed");
   const [peopleQuery, setPeopleQuery] = useState<CampusPeopleQuery>({ q: "", page: 1, scope: "campus" });
   const [statusScope, setStatusScope] = useState<CampusMemberScope>("campus");
@@ -374,6 +424,9 @@ export default function ForumView({
       : authorName(author);
   }
 
+  if (chatOpen && session && token !== undefined) {
+    return <CampusLifeChat session={session} onBack={() => setChatOpen(false)} showToast={showToast} />;
+  }
   if (token === undefined && campusProfileId && !previewMode) return <main className="mobile-page student-profile-page student-profile-preview">
     <CompactHeader title="Campus profile" onBack={() => setCampusProfileId(null)} />
     <section className="guest-profile">
@@ -435,7 +488,15 @@ export default function ForumView({
         <button type="button" onClick={onRooms}><MessageCircle size={18} aria-hidden="true" /> Rooms</button>
       </nav>}
       {peopleVisible && token !== undefined ? <CampusPeopleView token={token} query={peopleQuery} onQuery={setPeopleQuery} onProfile={setCampusProfileId} /> : <>
-        <ForumBanner guest={false} onAction={openComposer} />
+        {token !== undefined ? <>
+          <div className="community-heading">
+            <h1>Community</h1>
+            <button className="forum-banner-action" type="button" onClick={openComposer}>
+              <Plus size={16} aria-hidden /> New discussion
+            </button>
+          </div>
+          <CampusComposer token={token} onOpen={() => setChatOpen(true)} />
+        </> : <ForumBanner guest={false} onAction={openComposer} />}
         {token !== undefined && session && (
           <CampusStatusView token={token} memberId={session.user.id} scope={statusScope} onScope={setStatusScope} onPeople={openPeople} onProfile={setCampusProfileId}
             onReport={id => setFlagTarget({ type: "status", id })} onGroup={onOpenGroup} showToast={showToast} />

@@ -17,11 +17,15 @@ function reportPhotoUrl(value: string) {
   return value;
 }
 
+const eventDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const postedDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "Africa/Lagos" });
+
 export function mapApiReport(report: ApiReport): ItemReport {
   const event = report.happenedAt ? new Date(report.happenedAt) : null;
+  const posted = report.createdAt ? new Date(report.createdAt) : null;
   const date = event && Number.isFinite(event.getTime())
-    ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(event)
-    : "Date unknown";
+    ? eventDate.format(event)
+    : posted && Number.isFinite(posted.getTime()) ? "Posted " + postedDate.format(posted) : "Date unknown";
   const category = reportCategories.includes(report.category) ? report.category : "Other";
   const title = (typeof report.title === "string" && report.title.trim()) || (category === "Other" ? "Campus item" : category);
   const location = typeof report.location?.label === "string" ? report.location.label.trim() : "";
@@ -46,7 +50,7 @@ export function mapApiReport(report: ApiReport): ItemReport {
     resolution: report.resolution,
     latitude: report.location?.latitude,
     longitude: report.location?.longitude,
-    date: report.timeWindow ? date + " · " + report.timeWindow : date,
+    date: report.timeWindow && event && Number.isFinite(event.getTime()) ? date + " · " + report.timeWindow : date,
     reporter: typeof report.reporter === "object" && report.reporter?.verified
       ? "Verified campus member"
       : "CampusFind member",
@@ -59,9 +63,16 @@ export function mapApiReport(report: ApiReport): ItemReport {
 }
 
 export function displayReportLocation(report: ItemReport) {
-  if (!report.noticedAt) return report.location;
-  if (report.locationUnknown) return "Noticed missing at " + report.noticedAt;
-  return "Between " + report.location + " and " + report.noticedAt;
+  const noticed = report.noticedAt?.trim();
+  if (!noticed) return report.locationUnknown ? "Location not specified" : report.location;
+  if (!report.locationUnknown) return report.location + " → " + noticed;
+  return noticedMissing(noticed);
+}
+
+export function noticedMissing(place: string) {
+  const label = place.trim();
+  const preposition = /^(?:at|in|on|near|by|outside|inside|around|after|before|while|during|when|beside|behind|opposite|between|along|under)\b/i;
+  return "Noticed missing " + (preposition.test(label) ? label[0].toLowerCase() + label.slice(1) : "at " + label);
 }
 
 export function reportOwnerId(report: Pick<ApiReport, "reporter">) {

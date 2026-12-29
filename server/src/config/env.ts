@@ -18,7 +18,7 @@ const schema = z.object({
   CAMPUS_REPORTING_STATIONS: z.string().max(1000).default(""),
   FEATURE_BELONGINGS: z.enum(["true", "false"]).default("false").transform(value => value === "true"),
   FEATURE_RECOVERY_TAGS: z.enum(["true", "false"]).default("false").transform(value => value === "true"),
-  MATCH_SCORING_VERSION: z.enum(["baseline-v1", "available-evidence-v2"]).default("baseline-v1"),
+  MATCH_SCORING_VERSION: z.enum(["baseline-v1", "available-evidence-v2", "context-v3"]).default("context-v3"),
   MATCH_CANDIDATE_THRESHOLD: z.coerce.number().int().min(0).max(100).default(60),
   MATCH_ALERT_THRESHOLD: z.coerce.number().int().min(0).max(100).default(75),
   CHAT_RETENTION_DAYS: z.preprocess(value => value === "" ? undefined : value, z.coerce.number().int().min(1).max(3650).optional()),

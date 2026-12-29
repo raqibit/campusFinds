@@ -50,9 +50,16 @@ function normalizedPlace(value: string) {
   return value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
+// Map pins and match scoring repeatedly resolve the same public directory.
+const byExactName = new Map<string, CampusLandmark>();
+for (const place of campusLandmarks) {
+  for (const name of [place.name, ...place.aliases]) byExactName.set(normalizedPlace(name), place);
+}
+
 export function findCampusLandmark(value: string, directory = campusLandmarks) {
   const requested = normalizedPlace(value);
   if (!requested) return undefined;
+  if (directory === campusLandmarks) return byExactName.get(requested);
   return directory.find((place) => [place.name, ...place.aliases].some((name) => normalizedPlace(name) === requested));
 }
 

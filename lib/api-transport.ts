@@ -140,7 +140,13 @@ export async function request<T>(path: string, options: RequestInit = {}, token?
     checkAccount();
     const requestHeaders = new Headers(headers);
     if (includeBearer && token) requestHeaders.set("Authorization", `Bearer ${token}`);
-    return fetchJson(`${base}${path}`, { ...options, credentials: "include", headers: requestHeaders }, mailRequests.has(path) ? 45_000 : undefined);
+    const fetchRequest = () => fetchJson(`${base}${path}`, { ...options, credentials: "include", headers: requestHeaders }, mailRequests.has(path) ? 45_000 : undefined);
+    // Serialize the cookie check with rotations in other tabs. Release the lock
+    // before a 401 can start refreshAcrossTabs, which takes the same lock.
+    if (path === "/auth/me?optional=true" && browser && navigator.locks) {
+      return navigator.locks.request("campusfind-session", { signal: options.signal ?? undefined }, fetchRequest);
+    }
+    return fetchRequest();
   };
   const revision = sessionRevision;
   let result;

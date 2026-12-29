@@ -1,3 +1,4 @@
+import { noticedMissing } from "@/lib/report-mapping";
 import { ReportDescriptionAssistant } from "./report-description-assistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, PackageOpen } from "lucide-react";
@@ -336,7 +337,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
               <h3>{report.title}</h3><p>{report.description}</p>
               <p>{[report.category, draft.colour, draft.brand, draft.model].filter(Boolean).join(" · ")}</p>
               <p>{draft.locationUnknown ? "Last-seen location unknown" : `Last seen at ${report.location}`}
-                {report.noticedAt && <><br />Noticed missing at {report.noticedAt}</>}</p>
+                {report.noticedAt && <><br />{noticedMissing(report.noticedAt)}</>}</p>
               <p>{[report.date, report.timeWindow].filter(Boolean).join(" · ")}</p>
             </article>
             <div className="lost-actions">{stages.slice(0, 4).map((stage, i) => <button type="button" key={stage} disabled={busy}

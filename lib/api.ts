@@ -45,6 +45,7 @@ export async function suggestReportFromPhoto(type: ReportType, image: string, si
 }
 
 export interface ApiReport {
+  createdAt?: string;
   recoverySummary?: import("./types").RecoverySummary;
   isSample?: boolean;
   moderationDecision?: { reason: string; action: string; at: string };

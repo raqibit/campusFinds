@@ -1,7 +1,8 @@
 import { Router } from "express";
 import * as limits from "../middleware/auth-limits.js";
 import { requireAuth } from "../middleware/auth.js";
-import { assertClientOrigin, isCookieAuthenticated } from "../services/auth-session.js";
+import { AppError } from "../lib/errors.js";
+import { assertClientOrigin, clearLoginCookies, hasLiveRefresh, isCookieAuthenticated } from "../services/auth-session.js";
 import * as actions from "../controllers/auth.js";
 import * as oauth from "../controllers/oauth.js";
 
@@ -30,13 +31,25 @@ router.post("/oauth/:provider/callback", oauth.oauthCallback);
 router.get(
   "/me",
   (request, response, next) => {
-    if (request.query.optional === "true" && !request.header("authorization") && !isCookieAuthenticated(request)) {
+    if (request.query.optional !== "true" || request.header("authorization")) {
+      return requireAuth(request, response, next);
+    }
+    response.set("Cache-Control", "private, no-store");
+    if (!isCookieAuthenticated(request)) {
       response.status(204).end();
       return;
     }
-    next();
+    // Only the optional browser bootstrap can resolve stale cookies as a guest.
+    // Protected endpoints and bearer clients retain normal authentication errors.
+    return requireAuth(request, response, (error?: unknown) => {
+      if (!(error instanceof AppError) || error.statusCode !== 401) return next(error);
+      void hasLiveRefresh(request).then(live => {
+        if (live) return next(error);
+        clearLoginCookies(response);
+        response.status(204).end();
+      }).catch(next);
+    });
   },
-  requireAuth,
   actions.getCurrentAccount,
 );
 
