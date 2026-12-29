@@ -6,7 +6,7 @@ import { chatPreferencesSchema, markChatRead, openChatStream, parseMessageId, sa
 
 export function makeChatControls(
   resolve: (request: Request) => Promise<ChatScope>,
-  findMessage: (scope: ChatScope, id: string) => Promise<{ _id: Types.ObjectId; createdAt: Date } | null>) {
+  findMessage: (scope: ChatScope, id: string) => Promise<{ _id: Types.ObjectId; createdAt: Date; sender?: Types.ObjectId } | null>) {
   const events = asyncRoute(async (request, response) => {
     openChatStream(await resolve(request), request.auth!.userId, response);
   });
@@ -29,7 +29,11 @@ export function makeChatControls(
     const id = parseMessageId(request.body?.messageId);
     const message = await findMessage(scope, id);
     if (!message) throw new AppError(404, "Message could not be found.", "CHAT_MESSAGE_NOT_FOUND");
-    await markChatRead(scope, request.auth!.userId, message);
+    const delivery = request.body?.deliveredOnly === true;
+    if (delivery && (scope.kind !== "case" || !message.sender || String(message.sender) === request.auth!.userId)) {
+      throw new AppError(400, "Only incoming case messages can be acknowledged.", "INVALID_DELIVERY");
+    }
+    await markChatRead(scope, request.auth!.userId, message, delivery);
     response.status(204).end();
   });
   return { events, preferences, typing, read };

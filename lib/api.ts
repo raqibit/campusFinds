@@ -115,7 +115,7 @@ type ApiAdminReport = Pick<ApiReport, "_id" | "title" | "category" | "publicDesc
 };
 
 export interface ApiAdminClaim {
-  assessment?: { version: string; clueAgreement: string; categoryAgreement: boolean; privateMark?: string; hasAttachment: boolean };
+  assessment?: { version: string; clueAgreement: string; categoryAgreement: boolean | null; privateMark?: string; hasAttachment: boolean };
   competing?: { id: string; status: string; privateDetail: string; privateMark?: string }[];
   _id: string;
   privateDetail: string;
@@ -192,6 +192,7 @@ export interface ApiChatMeta {
   preferences: ChatPreferences;
   typingCount: number;
   readThrough: ApiChatPosition | null;
+  delivered?: ApiChatPosition | null;
   seen: ApiChatPosition | null;
   hasMore: boolean;
   subject?: { id: string; title: string; category: ItemCategory; type: ReportType; images?: string[]; handoverId?: string; point: string; deskPickup: boolean; peerRole: string };
@@ -744,8 +745,8 @@ export function setChatTyping(token: string, address: ChatAddress, active: boole
   return request<void>(chatPath(address) + "/typing", { method: "PUT", body: JSON.stringify({ active }) }, token);
 }
 
-export function markChatRead(token: string, address: ChatAddress, messageId: string) {
-  return request<void>(chatPath(address) + "/read", { method: "PUT", body: JSON.stringify({ messageId }) }, token);
+export function markChatRead(token: string, address: ChatAddress, messageId: string, deliveredOnly = false) {
+  return request<void>(chatPath(address) + "/read", { method: "PUT", body: JSON.stringify({ messageId, deliveredOnly }) }, token);
 }
 
 export function listCampusRooms(token: string, signal?: AbortSignal) {
@@ -1101,6 +1102,7 @@ export function listAdminAudit(token: string, page = 1, action?: string) {
 
 export interface RecoveryOverview {
   lostReportsPublished: number;
+  operations?: { overdue: number; awaitingEvidence: number; openFlags: number; health: { requests: number; errors: number; slow: number } };
   handoversCompleted: number;
   timedHandovers: number;
   medianReportToReturnMinutes: number | null;

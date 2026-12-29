@@ -126,6 +126,7 @@ export default function CampusFindApp() {
   const [watchDraft, setWatchDraft] = useState<ReportWatchInput>();
   const [createPrefill, setCreatePrefill] = useState<CreatePrefill | null>(null);
   const [alertsPanel, setAlertsPanel] = useState(false);
+  const uploadCache = useRef(new WeakMap<File, { owner: string; submission: string; key: string; time: number }>());
   const alertsDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (alertsPanel) alertsDialog.current?.showModal(); }, [alertsPanel]);
   const [alertsOrigin, setAlertsOrigin] = useState<Screen>("reports");
@@ -497,14 +498,25 @@ export default function CampusFindApp() {
     navigate("create");
   }
 
-  const checkOwnReports = useCallback(async (category: ItemCategory, title: string) => {
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    function openAlerts(event: MessageEvent) {
+      if (event.origin !== window.location.origin || event.data?.type !== "campusfind:open-alerts") return;
+      if (session) setAlertsPanel(true);
+      else setScreen("notifications");
+    }
+    navigator.serviceWorker.addEventListener("message", openAlerts);
+    return () => navigator.serviceWorker.removeEventListener("message", openAlerts);
+  }, [session]);
+
+  const checkOwnReports = useCallback(async (category: ItemCategory, title: string, type: "lost" | "found" = "lost") => {
     if (!accountId || accountToken === undefined || accountToken === "campusfind-demo-session") return [];
     const words = (name: string) => new Set(name.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
     const target = words(title);
     const results: ItemReport[] = [];
     let page = 1;
     while (results.length < 3) {
-      const response = await listMyReports(accountToken, { category, type: "lost", active: true, page, limit: 50 });
+      const response = await listMyReports(accountToken, { category, type, active: true, page, limit: 50 });
       for (const candidate of response.data) {
         const tokens = words(candidate.title);
         const overlap = [...target].filter(word => tokens.has(word)).length;
@@ -819,15 +831,21 @@ export default function CampusFindApp() {
     let publishedReport: ItemReport | null = null;
     if (apiConfigured && session && session.token !== "campusfind-demo-session") {
       const uploadedKeys: string[] = [];
-      let sentForPublication = false;
       try {
         for (const photo of photos) {
           onProgress?.("Uploading photo " + (uploadedKeys.length + 1) + " of " + photos.length + "…");
-          const uploadedPhoto = await uploadFile(session.token, photo, "report-media");
-          uploadedKeys.push(uploadedPhoto.key);
+          const cached = uploadCache.current.get(photo);
+          if (cached && cached.owner === session.user.id && cached.submission === submissionId && Date.now() - cached.time < 600_000) {
+            uploadedKeys.push(cached.key);
+            continue;
+          }
+          const { key } = await uploadFile(session.token, photo, "report-media");
+          uploadCache.current.set(photo, { owner: session.user.id, submission: submissionId, key, time: Date.now() });
+          uploadedKeys.push(key);
         }
         onProgress?.("Publishing your report…");
-        sentForPublication = true;
+        // After dispatch the keys may belong to a live report, even if the response is lost.
+        for (const photo of photos) uploadCache.current.delete(photo);
         const cleanAttributes = report.attributes
           ? {
             ...(report.attributes.colour?.trim() ? { colour: report.attributes.colour.trim() } : {}),
@@ -860,8 +878,10 @@ export default function CampusFindApp() {
           ? `${result.meta.matchesCreated} possible match found`
           : report.type === "lost" ? "Lost report published. Checking for matches." : "Found report published. Checking for matches.";
       } catch (issue) {
-        // A lost response can leave a write in progress. The storage sweeper handles unconfirmed uploads.
-        if (!sentForPublication) void Promise.allSettled(uploadedKeys.map((key) => releaseUpload(session.token, key, "report-media")));
+        // The orphan sweeper reclaims abandoned files. Retry never resends completed files while cached.
+        if (uploadedKeys.length && uploadedKeys.length < photos.length) {
+          throw new Error("Upload interrupted. Keep this page open and retry within 10 minutes to resume from photo " + (uploadedKeys.length + 1) + ".");
+        }
         throw issue instanceof Error ? issue : new Error("The report could not be saved. Please try again.");
       }
       // reportListVersion triggers a cancellable refresh after the user sees success.

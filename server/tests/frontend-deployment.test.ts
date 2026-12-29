@@ -203,6 +203,19 @@ test("a new request after a cold-start timeout reopens one shared readiness wind
   readiness.offline();
 });
 
+test("an early timer wake cannot add an automatic probe beyond the remaining budget", async t => {
+  let calls = 0;
+  // Simulate a clock that has not yet advanced when the last timer fires.
+  t.mock.method(Date, "now", () => 5000);
+  const readiness = createBackendReadiness({
+    online: () => true, startupMs: 5, baseDelayMs: 100,
+    probe: async () => ++calls === 1 ? "unavailable" : "ready",
+  });
+  assert.equal((await readiness.ensure()).phase, "unavailable");
+  assert.equal(calls, 1);
+  readiness.offline();
+});
+
 test("a stuck root readiness request cannot block the API route or strand shared readers", async () => {
   let fallbackCalls = 0;
   const readiness = createBackendReadiness({

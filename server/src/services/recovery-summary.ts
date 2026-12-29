@@ -19,8 +19,9 @@ export async function recoverySummaries(items: { _id: Types.ObjectId; university
     { $group: { _id: { report: "$reports", claimant: "$claimant" }, approved: { $max: "$approved" } } },
     { $group: { _id: "$_id.report", claimants: { $sum: 1 }, approved: { $max: "$approved" } } },
   ]);
+  const byReport = new Map(rows.map(row => [String(row._id), row]));
   for (const item of items) {
-    const entry = rows.find(row => row._id.equals(item._id));
+    const entry = byReport.get(String(item._id));
     result.set(String(item._id), { claimants: entry?.claimants ?? 0, phase: item.status === "returned" ? "returned" :
       entry?.approved ? "awaiting_delivery" : entry?.claimants ? "negotiating" : "none" });
   }
