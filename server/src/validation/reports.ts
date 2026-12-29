@@ -50,6 +50,8 @@ export function checkPhotoKinds(kinds: string[] | undefined, count: number) {
   }
 }
 
+export const duplicateCheckSchema = reportSchema.pick({ type: true, category: true, title: true }).strict();
+
 export const reportEditSchema = reportSchema.partial().omit({ type: true }).extend({
   revision: z.number().int().nonnegative().optional(),
   retainedPhotoUrls: z.array(z.string().min(1).max(2000)).max(3).optional(),

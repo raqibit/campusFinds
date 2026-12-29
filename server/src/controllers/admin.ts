@@ -1,3 +1,4 @@
+import { interactiveQueryMs } from "../config/database-policy.js";
 import { randomBytes } from "node:crypto";
 import { Types, type PipelineStage } from "mongoose";
 import { z } from "zod";
@@ -192,7 +193,7 @@ export const reviewForumFlag = asyncRoute(async (request, response) => {
     if (!locked) throw new AppError(404, "The reported discussion no longer exists.", "FORUM_CONTENT_NOT_FOUND");
   }
   flag.status = input.action === "dismiss" ? "dismissed" : "resolved";
-  flag.reviewer = request.auth!.userId as never;
+  flag.reviewer = new Types.ObjectId(request.auth!.userId);
   flag.reviewNote = input.reviewNote;
   flag.reviewedAt = new Date();
   await flag.save();
@@ -220,31 +221,50 @@ export const listClaims = asyncRoute(async (request, response) => {
     { $unwind: "$case" },
     { $match: { "case.university": new Types.ObjectId(request.auth!.universityId) } },
   ];
-  const [claimIds, countRows] = await Promise.all([
-    Claim.aggregate([...scopePipeline,
-      { $sort: { createdAt: 1, _id: 1 } },
-      { $skip: (query.page - 1) * query.limit },
-      { $limit: query.limit },
-      { $project: { _id: 1 } },
-    ]),
-    Claim.aggregate([...scopePipeline, { $count: "total" }]),
-  ]);
-  const total = countRows[0]?.total || 0;
-  const claims = await Claim.find({ _id: { $in: claimIds.map((claim) => claim._id) } })
+  const [queue] = await Claim.aggregate<{
+    page: { _id: Types.ObjectId }[]; counts: { total: number }[];
+  }>([...scopePipeline,
+    { $project: { _id: 1, createdAt: 1 } },
+    { $facet: {
+      page: [{ $sort: { createdAt: 1, _id: 1 } }, { $skip: (query.page - 1) * query.limit }, { $limit: query.limit }],
+      counts: [{ $count: "total" }],
+    } },
+  ]).option({ maxTimeMS: interactiveQueryMs });
+  const total = queue?.counts[0]?.total ?? 0;
+  const meta = { page: query.page, limit: query.limit, total };
+  if (!queue?.page.length) { response.json({ data: [], meta }); return; }
+
+  const university = new Types.ObjectId(request.auth!.universityId);
+  type Reference = { _id: Types.ObjectId };
+  type ReviewMatch = { foundReport: Reference | null; lostReport: Reference | null };
+  const candidates = await Claim.find({ _id: { $in: queue.page.map(claim => claim._id) } })
     .select("+privateDetail +proofUrls +proofKeys +reviewNote +evidenceHistory +assessment")
-    .populate("claimant", "fullName email matricNumber verified")
-    .populate({ path: "match", populate: [{ path: "lostReport", select: "+privateDetails title category publicDescription location happenedAt" }, { path: "foundReport", select: "+privateDetails title category publicDescription location happenedAt reporter +pickupDesk" }] })
-    .sort({ createdAt: 1, _id: 1 })
-    .lean();
-  const foundId = (claim: typeof claims[number]) => (claim.match as unknown as { foundReport?: { _id: Types.ObjectId } } | null)?.foundReport?._id;
+    .populate({ path: "claimant", match: { university }, select: "fullName matricNumber verified" })
+    .populate<{ match: ReviewMatch | null }>({
+      path: "match", match: { university }, select: "score scoringVersion lostReport foundReport",
+      populate: [
+        { path: "lostReport", match: { university }, select: "title category publicDescription location happenedAt" },
+        { path: "foundReport", match: { university }, select: "+privateDetails title category publicDescription location happenedAt +pickupDesk" },
+      ],
+    })
+    .sort({ createdAt: 1, _id: 1 }).maxTimeMS(interactiveQueryMs).lean();
+  const claims = candidates.filter(claim => claim.claimant && claim.match?.lostReport && claim.match.foundReport);
+  const foundId = (claim: typeof claims[number]) => claim.match?.foundReport?._id;
   const foundIds = claims.map(foundId).filter(id => id != null);
-  const pendingByItem = await Claim.aggregate([
-    { $match: { status: { $in: ["pending", "more_evidence", "approved"] } } },
-    { $lookup: { from: Match.collection.name, localField: "match", foreignField: "_id", as: "pair" } },
-    { $unwind: "$pair" }, { $match: { "pair.university": new Types.ObjectId(request.auth!.universityId), "pair.foundReport": { $in: foundIds } } },
-    { $group: { _id: "$pair.foundReport", claims: { $push: { id: "$_id", status: "$status", privateDetail: "$privateDetail", privateMark: "$assessment.privateMark" } } } }
-  ]);
-  const related = new Map(pendingByItem.map(group => [String(group._id), group.claims as {id: unknown; status: string}[]]));
+  type Competing = { id: Types.ObjectId; status: string; privateDetail: string; privateMark?: string };
+  // Start with the indexed items on this page instead of joining every claim on campus.
+  const pendingByItem = await Match.aggregate<{ _id: Types.ObjectId; claims: Competing[] }>([
+    { $match: { university, foundReport: { $in: foundIds } } },
+    { $lookup: { from: Claim.collection.name, localField: "_id", foreignField: "match", as: "claim",
+      pipeline: [
+        { $match: { status: { $in: ["pending", "more_evidence", "approved"] } } },
+        { $project: { _id: 0, id: "$_id", status: 1, privateDetail: 1, privateMark: "$assessment.privateMark" } },
+      ],
+    } },
+    { $unwind: "$claim" },
+    { $group: { _id: "$foundReport", claims: { $push: "$claim" } } },
+  ]).option({ maxTimeMS: interactiveQueryMs });
+  const related = new Map(pendingByItem.map(group => [String(group._id), group.claims]));
   response.json({ data: claims.map((claim) => {
     const { proofKeys, evidenceHistory, ...safeClaim } = claim;
     return {
@@ -257,7 +277,7 @@ export const listClaims = asyncRoute(async (request, response) => {
         submittedAt: version.submittedAt,
       })),
     };
-  }), meta: { page: query.page, limit: query.limit, total } });
+  }), meta });
 });
 
 export const getClaimEvidence = asyncRoute(async (request, response) => {

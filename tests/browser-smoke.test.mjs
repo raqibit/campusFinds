@@ -344,10 +344,17 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 3
           return document.activeElement === el && style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 2 &&
             style.transitionDuration.split(",").every(value => parseFloat(value) === 0);
         }), "Keyboard focus must be visible and reduced motion respected");
-        for (const width of [320, 360, 375, 390, 414, 768, 1024, 1280, 1440]) {
+        for (const width of [320, 360, 375, 390, 414, 768, 899, 900, 1024, 1280, 1440]) {
           await page.setViewportSize({ width, height: 852 });
           const sizes = await page.evaluate(() => ({ viewport: window.innerWidth, page: document.documentElement.scrollWidth }));
           assert.ok(sizes.page <= sizes.viewport + 1, `Browse overflows at ${width}px`);
+          const nav = await page.locator(".app-bottom-nav").boundingBox();
+          const title = await page.locator(".discover-title h1").boundingBox();
+          assert.ok(nav && title && (width >= 900 ? nav.y + nav.height <= title.y : nav.y > 700),
+            `Navigation must use the header on desktop and the bottom dock on mobile at ${width}px`);
+          const filters = await page.locator(".browse-filters").boundingBox();
+          const watches = await page.locator(".discover-filters .watch-actions").boundingBox();
+          assert.ok(filters && watches && Math.abs(filters.y - watches.y) < 6, "Closed filters and saved searches share one row");
         }
 
         await page.setViewportSize({ width: 390, height: 852 });

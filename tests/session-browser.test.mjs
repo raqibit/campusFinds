@@ -242,12 +242,11 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   await page.getByLabel("Public preview").waitFor();
   assert.equal(await page.getByText(evidence).count(), 0);
   assert.equal(requests.length, 0, "No media leaves the device before publishing");
-  const duplicateCheck = "**/api/reports/mine?*";
+  const duplicateCheck = "**/api/reports/check-duplicates";
   await page.route(duplicateCheck, route => {
-    const query = new URL(route.request().url()).searchParams;
-    if (query.get("type") !== "found" || query.get("category") !== "Bag") return route.continue();
-    return route.fulfill({ json: { data: [{ _id: "012345678901234567890123", title: item, type: "found", category: "Bag",
-      location: { label: "Library" }, status: "open" }], meta: { limit: 50, page: 1, total: 1 } } });
+    if (route.request().method() !== "POST") return route.continue();
+    assert.deepEqual(route.request().postDataJSON(), { type: "found", category: "Bag", title: item });
+    return route.fulfill({ json: { data: [{ id: "012345678901234567890123", title: item, location: "Library" }] } });
   });
   await button("Publish report").click();
   await button("Update this report").waitFor();

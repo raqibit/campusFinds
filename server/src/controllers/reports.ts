@@ -1,9 +1,11 @@
+import { duplicateReports } from "../services/duplicate-reports.js";
+import { interactiveQueryMs } from "../config/database-policy.js";
 import { recoverySummaries } from "../services/recovery-summary.js";
 import { publicDescriptionInput, suggestDescription, photoDescriptionInput, suggestFromPhoto } from "../services/report-assistance.js";
 import { reportPageTotal } from "../services/report-search.js";
 import { browseReports } from "../services/report-browse.js";
 import { publicReport, reportFieldsForDisplay } from "../presenters/report.js";
-import { checkEvent, checkPhotoKinds, createReportSchema, ownReportQuerySchema, reportEditSchema, reportQuerySchema } from "../validation/reports.js";
+import { checkEvent, checkPhotoKinds, createReportSchema, duplicateCheckSchema, ownReportQuerySchema, reportEditSchema, reportQuerySchema } from "../validation/reports.js";
 import { legacyPhotos, validateReportMedia } from "../services/report-media.js";
 import { publicReportFilter } from "../services/report-visibility.js";
 import { Belonging } from "../models/belonging.js";
@@ -81,6 +83,11 @@ export const createReport = asyncRoute(async (request, response) => {
   return finish(false);
 });
 
+export const checkDuplicates = asyncRoute(async (request, response) => {
+  const input = duplicateCheckSchema.parse(request.body);
+  response.json({ data: await duplicateReports(request.auth!, input) });
+});
+
 export const listMyReports = asyncRoute(async (request, response) => {
   const query = ownReportQuerySchema.parse(request.query);
   const filter = {
@@ -93,13 +100,13 @@ export const listMyReports = asyncRoute(async (request, response) => {
     ...(query.category ? { category: query.category } : {}),
     ...(query.type ? { type: query.type } : {}),
   };
-  const items = await Report.find(filter)
+  const items = await Report.find(filter).maxTimeMS(interactiveQueryMs)
     .select(reportFieldsForDisplay + " +moderationHistory +moderationState")
     .sort({ createdAt: -1, _id: -1 })
     .skip((query.page - 1) * query.limit)
     .limit(query.limit)
     .lean();
-  const total = await reportPageTotal(query.page, query.limit, items.length, () => Report.countDocuments(filter).exec());
+  const total = await reportPageTotal(query.page, query.limit, items.length, () => Report.countDocuments(filter).maxTimeMS(interactiveQueryMs).exec());
   response.json({ data: items.map(({ moderationHistory, moderationState, ...item }) => {
     const decision = moderationHistory?.slice().reverse().find(event => ["reject", "restore", "dismiss"].includes(event.action));
     return { ...publicReport(item), appealPending: moderationState === "appealed",

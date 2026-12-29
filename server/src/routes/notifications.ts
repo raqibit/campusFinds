@@ -5,6 +5,7 @@ import * as actions from "../controllers/notifications.js";
 const router = Router();
 
 router.use(requireAuth);
+router.get("/summary", actions.getNotificationSummary);
 router.get("/preferences", actions.getPreferences);
 router.patch("/preferences", actions.updatePreferences);
 router.post("/push-subscriptions", actions.subscribe);

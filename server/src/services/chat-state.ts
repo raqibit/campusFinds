@@ -88,7 +88,8 @@ export function openChatStream(scope: ChatScope, userId: string, response: Respo
   const wake = () => response.write("data: refresh\n\n");
   wake();
   updates.on(key, wake);
-  const heartbeat = setInterval(wake, 5000);
+  // SSE comments keep proxies alive without triggering database reads on idle clients.
+  const heartbeat = setInterval(() => response.write(": keepalive\n\n"), 15_000);
   const expiry = setTimeout(() => response.end(), 60000);
   response.on("close", () => {
     clearInterval(heartbeat);

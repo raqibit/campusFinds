@@ -5,6 +5,8 @@ import { applyRecoveryBaseline, workspaceModels } from "./recovery-baseline.js";
 import { Belonging } from "../models/belonging.js";
 import { Report } from "../models/report.js";
 import { StaffGrant } from "../models/staff-grant.js";
+import { ChatMember, ChatTyping } from "../models/chat-member.js";
+import { RoomMessage } from "../models/room-message.js";
 import { User } from "../models/user.js";
 import { hasActiveWorkspace } from "../services/campus-workspace.js";
 
@@ -23,6 +25,13 @@ const migrations = [
   { id: "004-student-review", apply: async (assertLease: () => void) => {
     assertLease();
     await User.createIndexes();
+  } },
+  { id: "005-member-activity-indexes", apply: async (assertLease: () => void) => {
+    // Earlier workspaces may predate the chat models. Never drop or sync existing indexes.
+    for (const model of [Report, ChatMember, ChatTyping, RoomMessage]) {
+      assertLease();
+      await model.createIndexes();
+    }
   } },
 ];
 const leaseId = "lease";

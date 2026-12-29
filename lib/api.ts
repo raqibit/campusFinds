@@ -126,11 +126,11 @@ export interface ApiAdminClaim {
   proofCount?: number;
   claimant: {
     fullName: string;
-    email: string;
     matricNumber: string;
     verified: boolean;
   };
   match: {
+    scoringVersion?: string;
     _id: string;
     score: number;
     lostReport: ApiAdminReport;
@@ -505,6 +505,16 @@ export async function listCampusLandmarks(signal?: AbortSignal, handover?: boole
   const suffix = handover ? "?handover=true" : "";
   const response = await request<{ data: import("@/server/src/config/campus-landmarks").CampusLandmark[] }>(`/landmarks${suffix}`, { signal });
   return response.data;
+}
+
+export async function checkReportDuplicates(token: string, type: ReportType, category: ItemCategory, title: string) {
+  const result = await request<{ data: { id: string; title: string; location?: string; happenedAt?: string | null }[] }>(
+    "/reports/check-duplicates", { method: "POST", body: JSON.stringify({ type, category, title }) }, token);
+  const dates = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  return result.data.map(item => ({
+    id: item.id, title: item.title, location: item.location || "Location unknown",
+    date: item.happenedAt ? dates.format(new Date(item.happenedAt)) : "Date unknown",
+  }));
 }
 
 export async function listMyReports(token: string, input: { trash?: boolean; status?: ApiReport["status"]; category?: ItemCategory; type?: ReportType; active?: boolean; page?: number; limit?: number } = {}) {
@@ -1005,8 +1015,12 @@ export async function reviewAdminForumFlag(token: string, flagId: string, input:
   return response.data;
 }
 
-export function listNotifications(token: string, page = 1, kind = "all") {
-  return request<{ data: ApiNotification[]; meta: ApiPageMeta & { unread: number; chime?: { personal: string; reports: string } } }>(`/notifications?page=${page}&kind=${encodeURIComponent(kind)}`, {}, token);
+export function getNotificationSummary(token: string, signal?: AbortSignal) {
+  return request<{ data: { unread: number; chime: { personal: string; reports: string } } }>("/notifications/summary", { signal }, token);
+}
+
+export function listNotifications(token: string, page = 1, kind = "all", signal?: AbortSignal) {
+  return request<{ data: ApiNotification[]; meta: ApiPageMeta & { unread: number; chime?: { personal: string; reports: string } } }>(`/notifications?page=${page}&kind=${encodeURIComponent(kind)}`, { signal }, token);
 }
 
 export interface RecoveryCase {
@@ -1040,8 +1054,8 @@ export function listRecoveryCases(token: string, page: number, limit = 10, repor
   return request<{ data: RecoveryCase[]; meta: ApiPageMeta }>(`/cases/mine?${query}`, {}, token);
 }
 
-export async function getCaseAttention(token: string) {
-  return (await request<{ data: { needsAttention: boolean } }>("/cases/attention", {}, token)).data.needsAttention;
+export async function getCaseAttention(token: string, signal?: AbortSignal) {
+  return (await request<{ data: { needsAttention: boolean } }>("/cases/attention", { signal }, token)).data.needsAttention;
 }
 
 export type AlertPreferences = Record<"lost" | "found" | "match" | "claim" | "handover" | "chat" | "forum", boolean>;

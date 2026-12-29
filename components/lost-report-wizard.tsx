@@ -8,7 +8,7 @@ import type { ItemCategory, ItemReport } from "@/lib/types";
 import { CampusLocationField } from "./campus-location-field";
 import { CompactHeader } from "./campusfind-ui";
 import { categories } from "./report-ui";
-import type { CreateViewProps } from "./report-create-view";
+import type { CreateViewProps, DuplicateReport } from "./report-create-view";
 import { FoundCamera } from "./found-camera";
 import { VisionPhotoAssistant } from "./vision-photo-assistant";
 import { LostReportMedia, type LostPhoto } from "./lost-report-media";
@@ -92,7 +92,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
   const [pending, setPending] = useState<"checking" | "publishing" | null>(null);
   const busy = pending !== null;
   const [progress, setProgress] = useState("");
-  const [duplicates, setDuplicates] = useState<ItemReport[]>([]);
+  const [duplicates, setDuplicates] = useState<DuplicateReport[]>([]);
   const [checkFailed, setCheckFailed] = useState(false);
   const posting = useRef(false);
   const retrySubmission = useRef(false);

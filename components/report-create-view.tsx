@@ -6,6 +6,8 @@ import { FoundReportForm } from "./found-report-form";
 import { LostReportWizard } from "./lost-report-wizard";
 import styles from "./found-report.module.css";
 
+export type DuplicateReport = Pick<ItemReport, "id" | "title" | "location" | "date">;
+
 export interface CreateViewProps {
   accountId: string;
   waiting: boolean;
@@ -14,7 +16,7 @@ export interface CreateViewProps {
   onPublish: (report: ItemReport, happenedAt: string | null, privateDetails: string, photos: File[], consentImageAnalysis: boolean, submissionId: string, onProgress?: (message: string) => void, belongingId?: string) => Promise<void | false>;
   onBrowseSimilar: (type: ReportType) => void;
   onEditExisting?: (id: string) => void;
-  onCheckDuplicates?: (category: ItemCategory, title: string, type?: "lost" | "found") => Promise<ItemReport[]>;
+  onCheckDuplicates?: (category: ItemCategory, title: string, type?: "lost" | "found") => Promise<DuplicateReport[]>;
   publishLabel?: string;
 }
 
