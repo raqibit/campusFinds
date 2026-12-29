@@ -269,7 +269,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
             onSelect={selectPhotos} onNone={() => { setCamera(false); change({ photoChoice: "none" }); }}
             onKind={(index, kind) => { if (index === 0 && kind !== "actual") clearPhotoSuggestions(); setPhotos(photos.map((photo, i) => index === i ? { ...photo, kind } : photo)); setError(""); }}
             onEdit={setEditPhoto} onRemove={removePhoto} onIncludeIdPhotos={v => { setIncludeIdPhotos(v); setError(""); }} onConsent={setConsent} />}
-          {step === 1 && !camera && privacy.notice}
+          {step === 1 && !camera && !privacy.allowAI && privacy.notice}
           {step === 1 && !camera && cover && urls[0] && <>
             <PhotoAssistant hint={suggestions.hint} fields={suggestions.generated} undo={suggestions.undo} waiting={waiting} />
             {privacy.allowAI && accountId !== "guest" && draft.category !== "Identity card" &&
@@ -305,7 +305,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
               </div>
             </details>
             <ReportDescriptionAssistant accountId={accountId} type="lost" category={draft.category} title={draft.title}
-        description={draft.description} colour={draft.colour} brand={draft.brand} model={draft.model} onUse={description => suggestions.edit({ description, detailsUnknown: false })} />
+              description={draft.description} colour={draft.colour} brand={draft.brand} model={draft.model} onUse={description => suggestions.edit({ description, detailsUnknown: false })} />
             <p>Save a hidden mark or serial number for your private claim.</p>
           </div>}
           {step === 4 && <div className="mobile-form lost-fields">

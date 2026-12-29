@@ -136,5 +136,21 @@ export function draftDescription({ title, category, colour, brand, model, type, 
   const [shade, maker, version] = facts.map(value => name.toLowerCase().includes(value.toLowerCase()) ? "" : value);
   const detail = [maker, version].filter(Boolean).join(" ");
   return [name + " was " + type + ".", shade && "The colour is " + shade.toLowerCase() + ".",
-    detail && "It is marked " + detail + "."].filter(Boolean).join(" ");
+    detail && "Brand or model — " + detail + "."].filter(Boolean).join(" ");
+}
+
+// Match an explicit noun at the end, so "laptop bag" is a bag, not a laptop.
+const itemNames: Partial<Record<ItemCategory, RegExp>> = {
+  Wallet: /\b(wallet|purse)$/i,
+  Bag: /\b(bag|backpack|rucksack|satchel)$/i,
+  Books: /\b(book|notebook|textbook|journal)$/i,
+  Electronics: /\b(phone|smartphone|laptop|earbuds|charger|calculator|power bank|headphones|tablet)$/i,
+  Keys: /\b(keys?|keyring)$/i,
+};
+
+export function detailsFromName(name: string) {
+  const category = (Object.keys(itemNames) as ItemCategory[]).find(key => itemNames[key]?.test(name.trim()));
+  const colours = name.match(/\b(?:black|brown|white|grey|gray|blue|red|green|pink|purple|silver|orange|yellow)\b/gi);
+  const shade = colours?.length === 1 ? colours[0] : undefined;
+  return { category, colour: shade ? shade.charAt(0).toUpperCase() + shade.slice(1).toLowerCase() : undefined };
 }

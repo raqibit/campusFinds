@@ -61,7 +61,7 @@ export function FoundReportPhotos({ photos, previews, tool, onTool, onPhotos, on
     onApply={edited => select([edited], true)} onRemove={remove} />;
 
   return <section className={styles.photos} aria-label="Found item photos">
-    <p className={styles.hint}>{photo ? "Cover names, numbers and faces before sharing." :
+    <p className={styles.hint}>{photo ? "Cover names, numbers, codes and faces before sharing." :
       "Keep names, ID numbers and faces out of the frame."}</p>
     {tool === "camera" ? <FoundCamera onSkip={photo ? undefined : () => { onTool(null); onNext(); }} onGallery={canAdd ? () => document.getElementById("found-report-gallery")?.click() : undefined} onCancel={() => onTool(null)}
       onCapture={file => select([file], replace)}

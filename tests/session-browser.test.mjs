@@ -346,7 +346,7 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
     return [img.naturalWidth, img.naturalHeight];
   }), [Math.round(1440 * 393 / 852), 1440], "The saved photo matches the visible portrait crop");
   await button("Use photo").click();
-  await page.waitForFunction(() => document.querySelector('input[placeholder="Black leather wallet"]')?.value === "Black wallet");
+  await button("Undo suggested details").waitFor();
   assert.equal(await page.getByLabel("Item name", { exact: true }).inputValue(), "Black wallet");
   assert.equal(await page.getByRole("combobox", { name: "Category", exact: true }).inputValue(), "Wallet");
   await button("Use my location").click();

@@ -49,6 +49,12 @@
 .photoHints a { display: grid; padding-block: 6px; min-height: 44px; }
 .photoHints a span { font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
 .assist small { text-align: start; }
+.photos > :global(.primary-app-button) {
+  position: sticky;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  z-index: 2;
+}
+.photos button { scroll-margin-bottom: 72px; }
 .photos .hint, .photos small, .summary p, .summary small { margin: 0; color: var(--muted); line-height: 1.5; }
 .photos .hint { font-size: var(--text-small); }
 .photos small { text-align: center; font-size: var(--text-caption); }

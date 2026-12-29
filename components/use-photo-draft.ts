@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { draftDescription, photoFields, photoKeys, suggestPhoto, type PhotoKey, type PhotoSuggestion, type SuggestedFields } from "@/lib/found-photo";
+import { detailsFromName, draftDescription, photoFields, photoKeys, suggestPhoto, type PhotoKey, type PhotoSuggestion, type SuggestedFields } from "@/lib/found-photo";
 import type { ReportDraft } from "@/lib/report-draft";
 
 type Change = (fields: Partial<ReportDraft>) => void;
@@ -46,13 +46,31 @@ export function usePhotoDraft(file: File | undefined, draft: ReportDraft, change
         delete next[key];
       }
     }
-    // Rebuild only dependent machine-written text after a correction.
+    const hint = result?.file === file ? result?.hint : undefined;
+    if (input.title !== undefined) {
+      const inferred = detailsFromName(input.title);
+      if (!touched.current.has("category") && !hint?.category && (!draft.category || next.category)) {
+        fields.category = inferred.category || "";
+        if (inferred.category) next.category = inferred.category;
+        else delete next.category;
+      }
+      if (!touched.current.has("colour") && !hint?.colour && (!draft.colour || next.colour)) {
+        fields.colour = inferred.colour || "";
+        if (inferred.colour) next.colour = inferred.colour;
+        else delete next.colour;
+      }
+    }
+    // Preserve a detailed photo description when only the name changes.
+    // A new category invalidates the old guess, but never a user-written field.
     if ("category" in input && next.title) { fields.title = ""; delete next.title; }
-    if ("colour" in input && next.title && draft.colour) {
-      const name = next.title.replace(draft.colour, input.colour?.trim() || "").trim();
+    if (input.colour !== undefined && next.title && hint?.title && hint.colour) {
+      const corrected = input.colour.trim();
+      const name = hint.title.replace(hint.colour, () => corrected).trim();
       fields.title = next.title = name.slice(0, 100);
     }
-    if (!touched.current.has("description") && (!draft.description || next.description)) {
+    const keepPhotoText = next.description && next.description === hint?.description &&
+      !("category" in input || "colour" in input || input.detailsUnknown);
+    if (!keepPhotoText && !touched.current.has("description") && (!draft.description || next.description)) {
       const description = draftDescription({ ...draft, ...fields });
       if (description || next.description) fields.description = description;
       if (description) next.description = description;

@@ -191,7 +191,7 @@ async function checkAssistedReport(page, web) {
   await page.setViewportSize({ width: 390, height: 852 });
   await button("Use photo").click();
   const nameField = page.getByLabel("Item name", { exact: true });
-  const textField = page.getByLabel("Public description", { exact: true });
+  const textField = page.getByRole("textbox", { name: "Public description" });
   const colourField = page.getByLabel("Colour (optional)", { exact: true });
   assert.equal(await nameField.inputValue(), "Black wallet");
   assert.equal(await colourField.inputValue(), "Black");
@@ -202,7 +202,7 @@ async function checkAssistedReport(page, web) {
   assert.equal(await nameField.inputValue(), "Black folding wallet");
   assert.equal(await textField.inputValue(), "A black folding wallet with round corners.");
   assert.equal(await colourField.inputValue(), "");
-  await page.getByLabel("Category", { exact: true }).selectOption("Wallet");
+  await page.getByRole("combobox", { name: "Category", exact: true }).selectOption("Wallet");
   await colourField.fill("Black");
   assert.equal(await textField.inputValue(), "A black folding wallet with round corners.");
   assert.equal(await page.getByLabel(/Private identifying detail/).inputValue(), "");

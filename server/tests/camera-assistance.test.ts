@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ApiReport, RecoveryCase } from "../../lib/api";
 import { newReportDraft } from "../../lib/report-draft";
-import { analysePreview, draftDescription, photoFields } from "../../lib/found-photo";
+import { analysePreview, detailsFromName, draftDescription, photoFields } from "../../lib/found-photo";
 import { nearbyLandmarks } from "../../lib/nearby-landmarks";
 import { photoLeads } from "../../lib/photo-leads";
 import { recoveryTimeline } from "../../lib/recovery-timeline";
@@ -94,4 +94,11 @@ test("text drafting uses only known public attributes and respects uncertain det
   assert.equal(draftDescription({ ...draft, detailsUnknown: true }), "");
   assert.equal(draftDescription({ ...draft, category: "Identity card" }), "");
   assert.equal(draftDescription({ ...draft, model: "serial 123456" }), "");
+});
+
+test("a typed name can supply public details when the cover is missing or unclear", () => {
+  assert.deepEqual(detailsFromName("Blue laptop bag"), { colour: "Blue", category: "Bag" });
+  assert.equal(detailsFromName("Black and white book").colour, undefined);
+  assert.equal(detailsFromName("Phone case").category, undefined);
+  assert.equal(detailsFromName("Red calculator").category, "Electronics");
 });

@@ -183,8 +183,8 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
 
     {step === 1 && <FoundReportPhotos photos={photos} previews={photoUrls} tool={tool} onTool={setTool} onPhotos={changePhotos}
       onNext={() => { change({ photoChoice: photos.length ? "photos" : "none" }); go(2); }}>
-      {!tool && privacy.notice}
-      {photoUrls[0] && <PhotoAssistant key={JSON.stringify([photoUrls[0], suggestions.hint])} hint={suggestions.hint}
+      {!tool && !privacy.allowAI && privacy.notice}
+      {photoUrls[0] && <PhotoAssistant key={JSON.stringify([photoUrls[0], suggestions.hint?.category, suggestions.hint?.colour, draft.date])} hint={suggestions.hint}
         fields={suggestions.generated} undo={suggestions.undo} waiting={waiting} date={draft.date} />}
       {privacy.allowAI && accountId !== "guest" && photoUrls[0] && !isId &&
         <VisionPhotoAssistant key={photoUrls[0]} url={photoUrls[0]} type="found" onAccept={suggestions.enhance} />}
