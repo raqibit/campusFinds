@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createECDH, randomBytes } from "node:crypto";
 import { startTestStorage } from "./support/s3-fixture.js";
 import { configureTestDatabase, connectTestDatabase } from "./support/test-database.js";
 
@@ -7,6 +8,12 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
   test("API integration suite (set RUN_API_INTEGRATION_TESTS=1 to run)", { skip: "integration tests are opt-in" }, () => {});
 } else {
   const databaseName = configureTestDatabase();
+  // Configure only this isolated process. Never send a device alert over the network.
+  const vapid = createECDH("prime256v1");
+  process.env.VAPID_PUBLIC_KEY = vapid.generateKeys().toString("base64url");
+  const secret = vapid.getPrivateKey();
+  process.env.VAPID_PRIVATE_KEY = Buffer.concat([Buffer.alloc(32 - secret.length), secret]).toString("base64url");
+  process.env.VAPID_SUBJECT = "mailto:campusfind@example.test";
   const storage = await startTestStorage();
   test.after(storage.close);
   const { createApp } = await import("../src/app.js");
@@ -625,10 +632,28 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     assert.equal(updatedPrefs.response.status, 200);
     assert.equal((updatedPrefs.body?.data as { chat: boolean }).chat, false);
     const pushEndpoint = "https://fcm.googleapis.com/fcm/send/campusfind-local-test";
-    await PushDevice.create({
-      user: fixture.owner.userId, session: fixture.owner.sessionId,
-      endpoint: pushEndpoint, authHash: "synthetic",
-      enabledAt: new Date(Date.now() - 1000),
+    await context.test("push enrolment is idempotent, private and bound to the signed-in session", async () => {
+      const subscription = {
+        endpoint: pushEndpoint, expirationTime: null,
+        keys: { auth: randomBytes(16).toString("base64url"), p256dh: randomBytes(65).toString("base64url") },
+      };
+      const register = () => request("/api/notifications/push-subscriptions", {
+        method: "POST", headers: auth(fixture.owner), body: JSON.stringify(subscription),
+      });
+      assert.equal((await register()).response.status, 204);
+      assert.equal((await register()).response.status, 204);
+      assert.equal(await PushDevice.countDocuments({ endpoint: pushEndpoint }), 1);
+      const preferences = async (session: Session) => {
+        const result = await request("/api/notifications/preferences", { headers: auth(session) });
+        assert.equal(result.response.status, 200);
+        const data = result.body?.data as { deviceEnabled: boolean; pushPublicKey: string };
+        assert.equal(data.pushPublicKey, process.env.VAPID_PUBLIC_KEY);
+        assert.ok(!JSON.stringify(data).includes(subscription.keys.auth));
+        assert.ok(!JSON.stringify(data).includes(pushEndpoint));
+        return data.deviceEnabled;
+      };
+      assert.equal(await preferences(fixture.owner), true);
+      assert.equal(await preferences(fixture.finder), false);
     });
     await Notification.updateMany({}, { $unset: { pushAvailableAt: 1 } });
     await Notification.create([
@@ -641,6 +666,20 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     assert.equal(await deliverNextPush(deliver), true);
     assert.equal(await deliverNextPush(deliver), false);
     assert.deepEqual(sent, [pushEndpoint]);
+    await context.test("an expired push endpoint is retired after one attempt", async () => {
+      const expired = pushEndpoint + "-expired";
+      await PushDevice.create({ user: fixture.owner.userId, session: fixture.owner.sessionId,
+        endpoint: expired, authHash: "synthetic", enabledAt: new Date() });
+      await Notification.create({ user: fixture.owner.userId, kind: "handover", title: "Test", message: "Synthetic" });
+      const attempted: string[] = [];
+      assert.equal(await deliverNextPush(async ({ endpoint }) => {
+        attempted.push(endpoint);
+        if (endpoint === expired) throw Object.assign(new Error("Gone"), { statusCode: 410 });
+      }), true);
+      assert.deepEqual(attempted.sort(), [pushEndpoint, expired]);
+      assert.equal(await PushDevice.countDocuments({ endpoint: expired }), 0);
+      assert.equal(await PushDevice.countDocuments({ endpoint: pushEndpoint }), 1);
+    });
     await context.test("permanent device delivery failures appear in the campus administrator queue", async () => {
       const failed = await Notification.create({user:fixture.owner.userId,kind:"handover",title:"Test delivery",message:"Private notification fixture."});
       assert.equal(await deliverNextPush(async () => { throw Object.assign(new Error("Device refused"), {statusCode:400}); }),true);

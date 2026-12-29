@@ -1,0 +1,56 @@
+name: Recovery checks
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/recovery-checks.yml'
+      - 'scripts/restore-drill.mjs'
+      - 'scripts/verify-ownership.mjs'
+      - 'worker/**'
+      - 'server/src/services/ownership.ts'
+      - 'server/src/services/local-ai.ts'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      mongo:
+        image: mongo:8
+        ports: ['27017:27017']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Restore synthetic data and verify every document and index
+        env:
+          DRILL_PORT: '27017'
+          MONGO_CONTAINER: ${{ job.services.mongo.id }}
+        run: |
+          docker cp "$MONGO_CONTAINER:/usr/bin/mongodump" "$RUNNER_TEMP/mongodump"
+          docker cp "$MONGO_CONTAINER:/usr/bin/mongorestore" "$RUNNER_TEMP/mongorestore"
+          PATH="$RUNNER_TEMP:$PATH" node scripts/restore-drill.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the worker's CPU dependencies
+        run: |
+          python -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r worker/requirements.txt
+      - name: Compare synthetic clues with the pinned loopback model
+        env:
+          HF_HUB_DISABLE_TELEMETRY: '1'
+          HF_HUB_DISABLE_XET: '1'
+          OMP_NUM_THREADS: '2'
+        run: |
+          python worker/embeddings.py &
+          worker=$!
+          trap 'kill "$worker" 2>/dev/null || true' EXIT
+          node --import tsx scripts/verify-ownership.mjs
