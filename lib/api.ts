@@ -822,7 +822,7 @@ export interface ApiForumThread {
   _id: string;
   topic: ApiForumTopic | string;
   author: ApiForumAuthor | string | null;
-  title: string;
+  title?: string;
   body: string;
   status: "open" | "locked" | "hidden";
   replyCount: number;
@@ -873,7 +873,7 @@ export function getForumThread(token: string, threadId: string, page = 1, signal
   );
 }
 
-export async function createForumThread(token: string, slug: string, input: { title: string; body: string }) {
+export async function createForumThread(token: string, slug: string, input: { body: string }) {
   const response = await request<{ data: ApiForumThread }>(`/forum/topics/${encodeURIComponent(slug)}/threads`, {
     method: "POST",
     body: JSON.stringify(input),

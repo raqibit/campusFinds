@@ -41,8 +41,7 @@ export const assistPhoto = asyncRoute(async (request, response) => {
 });
 
 export const listReports = asyncRoute(async (request, response) => {
-  const { items, meta } = await browseReports(reportQuerySchema.parse(request.query));
-  const summary = await recoverySummaries(items);
+  const { items, meta, summary } = await browseReports(reportQuerySchema.parse(request.query));
   response.json({ data: items.map(item => ({ ...publicReport(item), recoverySummary: summary.get(String(item._id)) })), meta });
 });
 

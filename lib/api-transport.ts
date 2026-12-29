@@ -129,7 +129,12 @@ export async function request<T>(path: string, options: RequestInit = {}, token?
   if (!base) throw new ApiRequestError("CampusFind account and report services are unavailable.", 503, "API_CONFIGURATION");
   const browser = typeof window !== "undefined";
   const read = ["GET", "HEAD"].includes((options.method || "GET").toUpperCase());
-  if (browser && backend.getSnapshot().waiting) {
+  // The public browse endpoint already checks database readiness. Start the first
+  // list read alongside the shared probe. Keep writes and private data gated.
+  const connection = backend.getSnapshot();
+  const earlyBrowse = browser && read && path.startsWith("/reports?") &&
+    connection.phase === "checking" && navigator.onLine !== false;
+  if (browser && connection.waiting && !earlyBrowse) {
     const state = await abortable(backend.ensure(), options.signal);
     if (state.waiting) throw availabilityError(state.phase);
   }
@@ -153,7 +158,9 @@ export async function request<T>(path: string, options: RequestInit = {}, token?
   try {
     result = await send(true);
   } catch (issue) {
-    if (!browser || !(issue instanceof ApiRequestError) || !availabilityCodes.has(issue.code ?? "")) throw issue;
+    if (!browser || !(issue instanceof ApiRequestError)) throw issue;
+    const wakingPage = earlyBrowse && issue.code === "INVALID_RESPONSE";
+    if (!wakingPage && !availabilityCodes.has(issue.code ?? "")) throw issue;
     const recovery = backend.recover();
     if (!read) throw issue;
     const state = await abortable(recovery, options.signal);

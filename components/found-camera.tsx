@@ -1,9 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Camera, Images, X } from "lucide-react";
+import { ChevronUp, Images, SwitchCamera, X } from "lucide-react";
 import styles from "./found-report.module.css";
 
 interface CameraProps {
   onCapture: (photo: File) => void;
+  onSkip?: () => void;
   onCancel: () => void;
   onGallery?: () => void;
   onError: (message: string) => void;
@@ -12,12 +13,20 @@ interface CameraProps {
 const unavailable = "Camera unavailable. Choose a photo or continue without one.";
 
 // Only mounted after an explicit camera action, never by a link or draft restore.
-export function FoundCamera({ onCapture, onCancel, onError, onGallery }: CameraProps) {
+export function FoundCamera({ onCapture, onCancel, onError, onGallery, onSkip }: CameraProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [facing, setFacing] = useState<"environment" | "user">("environment");
   const video = useRef<HTMLVideoElement>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState(false);
   const failed = useEffectEvent(onError);
+
+  useEffect(() => {
+    const modal = dialog.current!;
+    modal.showModal();
+    return () => modal.close();
+  }, []);
 
   useEffect(() => {
     const preview = video.current!;
@@ -54,7 +63,7 @@ export function FoundCamera({ onCapture, onCancel, onError, onGallery }: CameraP
       try {
         const media = await navigator.mediaDevices.getUserMedia({
           audio: false,
-          video: { facingMode: { ideal: "environment" }, width: { ideal: 1600 }, height: { ideal: 1200 } },
+          video: { facingMode: { ideal: facing }, width: { ideal: 1600 }, height: { ideal: 1200 } },
         });
         // Permission can resolve after the user cancels or backgrounds the app.
         if (closed) {
@@ -83,7 +92,7 @@ export function FoundCamera({ onCapture, onCancel, onError, onGallery }: CameraP
       stream?.getVideoTracks()[0]?.removeEventListener("ended", leave);
       stop();
     };
-  }, []);
+  }, [facing]);
 
   function capture() {
     const view = video.current;
@@ -91,13 +100,18 @@ export function FoundCamera({ onCapture, onCancel, onError, onGallery }: CameraP
     setSaving(true);
     const error = "Couldn’t capture a clear photo. Try again or choose a photo.";
     try {
-      const scale = Math.min(1, 1800 / Math.max(view.videoWidth, view.videoHeight));
+      // Capture exactly the visible crop. Do not expose content beyond the preview.
+      const aspect = view.clientWidth / view.clientHeight;
+      const width = Math.min(view.videoWidth, view.videoHeight * aspect);
+      const height = Math.min(view.videoHeight, view.videoWidth / aspect);
+      const scale = Math.min(1, 1800 / Math.max(width, height));
       const frame = document.createElement("canvas");
-      frame.width = Math.round(view.videoWidth * scale);
-      frame.height = Math.round(view.videoHeight * scale);
+      frame.width = Math.round(width * scale);
+      frame.height = Math.round(height * scale);
       const context = frame.getContext("2d", { alpha: false });
       if (!context || !frame.width || !frame.height) return onError(error);
-      context.drawImage(view, 0, 0, frame.width, frame.height);
+      context.drawImage(view, (view.videoWidth - width) / 2, (view.videoHeight - height) / 2,
+        width, height, 0, 0, frame.width, frame.height);
       frame.toBlob(blob => {
         if (video.current !== view || !view.srcObject) return;
         if (!blob?.size) return onError(error);
@@ -108,20 +122,38 @@ export function FoundCamera({ onCapture, onCancel, onError, onGallery }: CameraP
     }
   }
 
-  return <div className={styles.camera}>
-    <div className={styles.viewfinder} onTouchStart={event => { const p = event.touches[0]; touch.current = { x: p.clientX, y: p.clientY }; }}
-      onTouchEnd={event => { const start = touch.current; touch.current = null; const p = event.changedTouches[0];
-        if (start && start.y - p.clientY > 65 && Math.abs(start.x - p.clientX) < 90) onGallery?.(); }}>
+  return <dialog ref={dialog} className={styles.camera} aria-label="Item camera"
+    onCancel={event => { event.preventDefault(); onCancel(); }}
+    onTouchStart={event => {
+      const point = event.touches[0];
+      touch.current = event.touches.length === 1 ? { x: point.clientX, y: point.clientY } : null;
+    }}
+    onTouchCancel={() => { touch.current = null; }}
+    onTouchEnd={event => {
+      const start = touch.current;
+      touch.current = null;
+      const point = event.changedTouches[0];
+      if (!saving && start && start.y - point.clientY > 65 && Math.abs(start.x - point.clientX) < 90) {
+        event.preventDefault();
+        onGallery?.();
+      }
+    }}>
+    <div className={styles.viewfinder}>
       <video ref={video} muted playsInline autoPlay aria-label="Live camera preview" />
       {!ready && <p role="status">Opening camera…</p>}
     </div>
-    <div className={styles.controls}>
-      <button type="button" onClick={onCancel}><X size={18} aria-hidden /> Cancel</button>
-      <button type="button" className={styles.shutter} aria-label="Take photo" disabled={!ready || saving} onClick={capture}>
-        <Camera aria-hidden size={26} />
-      </button>
-      {onGallery && <button type="button" onClick={onGallery}><Images size={19} aria-hidden /> Gallery</button>}
+    <div className={styles.cameraTop}>
+      <button type="button" aria-label="Cancel" onClick={onCancel}><X size={23} aria-hidden /></button>
+      {onSkip && <button type="button" onClick={onSkip}>Skip photo</button>}
     </div>
-    {onGallery && <small className={styles.cameraHint}>Swipe up on the preview to choose from your gallery.</small>}
-  </div>;
+    <div className={styles.controls}>
+      {onGallery && <button type="button" aria-label="Gallery" disabled={saving} onClick={onGallery}><Images size={25} aria-hidden /></button>}
+      <button type="button" className={styles.shutter} aria-label="Take photo" disabled={!ready || saving} onClick={capture} />
+      <button type="button" aria-label="Switch camera" disabled={!ready || saving}
+        onClick={() => { setReady(false); setFacing(value => value === "environment" ? "user" : "environment"); }}>
+        <SwitchCamera size={26} aria-hidden />
+      </button>
+      {onGallery && <small className={styles.cameraHint}><ChevronUp size={16} aria-hidden />Swipe up for gallery</small>}
+    </div>
+  </dialog>;
 }
