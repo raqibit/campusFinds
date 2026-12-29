@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ApiReport, RecoveryCase } from "../../lib/api";
-import { analysePreview } from "../../lib/found-photo";
+import { newReportDraft } from "../../lib/report-draft";
+import { analysePreview, draftDescription, photoFields } from "../../lib/found-photo";
 import { nearbyLandmarks } from "../../lib/nearby-landmarks";
 import { photoLeads } from "../../lib/photo-leads";
 import { recoveryTimeline } from "../../lib/recovery-timeline";
@@ -71,4 +72,26 @@ test("timeline separates pickup plans, decline, confirmation and completed colle
   example.handover = undefined;
   example.claim!.status = "rejected";
   assert.equal(recoveryTimeline(example).at(-1)?.label, "Claim declined");
+});
+
+test("drafting from a photo preserves manual values and does not infer private evidence", () => {
+  const draft = newReportDraft("found");
+  const hint = preview(60, 42, [24, 22, 23])!;
+  assert.deepEqual(photoFields(draft, {}, new Set(), hint), hint);
+  assert.deepEqual(photoFields({ ...draft, category: "Bag" }, {}, new Set(), hint), {});
+  assert.deepEqual(photoFields({ ...draft, colour: "Blue" }, {}, new Set(), hint), {});
+  const saved = { ...draft, description: "A canvas wallet with a tab." };
+  assert.equal(photoFields(saved, {}, new Set(), hint).description, undefined);
+  assert.equal(photoFields(draft, {}, new Set(["description"]), hint).description, undefined);
+  assert.equal(photoFields({ ...draft, detailsUnknown: true }, {}, new Set(), hint).description, undefined);
+  const better = { ...hint, description: "Black wallet with rounded corners." };
+  assert.equal(photoFields({ ...draft, ...hint }, hint, new Set(), better).description, better.description);
+});
+
+test("text drafting uses only known public attributes and respects uncertain details", () => {
+  const draft = { ...newReportDraft("lost"), title: "Shoulder bag", colour: "Blue", privateDetails: "secret tag", location: "Library" };
+  assert.equal(draftDescription(draft), "Shoulder bag was lost. The colour is blue.");
+  assert.equal(draftDescription({ ...draft, detailsUnknown: true }), "");
+  assert.equal(draftDescription({ ...draft, category: "Identity card" }), "");
+  assert.equal(draftDescription({ ...draft, model: "serial 123456" }), "");
 });

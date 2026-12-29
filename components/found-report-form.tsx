@@ -3,9 +3,9 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, MapPin, ShieldCheck } from "lucide-react";
 import { clearReportDraft, newReportDraft, restoreReportDraft, saveReportDraft, type ReportDraft } from "@/lib/report-draft";
 import type { ItemCategory, ItemReport } from "@/lib/types";
-import type { PhotoSuggestion } from "@/lib/found-photo";
+import { usePhotoDraft } from "./use-photo-draft";
 import { VisionPhotoAssistant } from "./vision-photo-assistant";
-import { PhotoAssistant } from "./photo-assistant";
+import { PhotoAssistant, SuggestedDetails } from "./photo-assistant";
 import { DraftConnectionNote } from "./draft-connection-note";
 import { CampusLocationField } from "./campus-location-field";
 import { CompactHeader } from "./campusfind-ui";
@@ -54,7 +54,7 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
   const heading = useRef<HTMLHeadingElement>(null);
   const owner = useRef(accountId);
   const posting = useRef(false);
-  const suggested = useRef<Partial<PhotoSuggestion>>({});
+  const suggestions = usePhotoDraft(photos[0], draft, change, step < 3 && !submitting);
   const isId = draft.category === "Identity card";
   const visiblePhotos = isId && !includeIdPhotos ? [] : photos;
 
@@ -76,9 +76,6 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
   }, [step, tool]);
 
   function change(fields: Partial<ReportDraft>) {
-    for (const key of ["title", "colour", "category", "description"] as const) {
-      if (key in fields) delete suggested.current[key];
-    }
     const next = { ...draft, ...fields };
     setDuplicates([]);
     setCheckFailed(false);
@@ -90,25 +87,11 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
   }
 
   function changePhotos(next: File[]) {
-    const reset = next[0] !== photos[0] ? Object.fromEntries(Object.keys(suggested.current).map(key => [key, ""])) : {};
+    const reset = next[0] !== photos[0] ? suggestions.reset("replace") : {};
     change({ ...reset, photoChoice: next.length ? "photos" : "" });
     setPhotos(next);
     setIncludeIdPhotos(false);
     setConsent(false);
-  }
-
-  function acceptDetails(hint: PhotoSuggestion) {
-    const compatible = (!draft.category || draft.category === hint.category) &&
-      (!draft.colour || draft.colour.toLowerCase() === hint.colour.toLowerCase());
-    const fields = {
-      ...(!draft.colour && { colour: hint.colour }),
-      ...(!draft.category && hint.category && { category: hint.category }),
-      ...(compatible && !draft.title && hint.title && { title: hint.title }),
-      ...(compatible && !draft.description && hint.description && { description: hint.description }),
-    };
-    change({ ...fields, photoChoice: "photos" });
-    Object.assign(suggested.current, fields);
-    go(2);
   }
 
   function go(next: number) {
@@ -126,7 +109,7 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
   function startFresh() {
     clearReportDraft(accountId, "found", draft.submissionId);
     updateDraft({ ...newReportDraft("found", prefill), date: campusDate.format() });
-    suggested.current = {};
+    suggestions.reset("fresh");
     setPhotos([]);
     setConsent(false);
     setIncludeIdPhotos(false);
@@ -201,13 +184,14 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
     {step === 1 && <FoundReportPhotos photos={photos} previews={photoUrls} tool={tool} onTool={setTool} onPhotos={changePhotos}
       onNext={() => { change({ photoChoice: photos.length ? "photos" : "none" }); go(2); }}>
       {!tool && privacy.notice}
-      {privacy.allowAI && accountId !== "guest" && photoUrls[0] && !isId && <VisionPhotoAssistant key={"vision-" + photoUrls[0]} url={photoUrls[0]} type="found" onAccept={acceptDetails} />}
-      {photoUrls[0] && <PhotoAssistant key={photoUrls[0]} url={photoUrls[0]} waiting={waiting} date={draft.date} onAccept={acceptDetails} />}
+      {photoUrls[0] && <PhotoAssistant key={JSON.stringify([photoUrls[0], suggestions.hint])} hint={suggestions.hint}
+        fields={suggestions.generated} undo={suggestions.undo} waiting={waiting} date={draft.date} />}
+      {privacy.allowAI && accountId !== "guest" && photoUrls[0] && !isId &&
+        <VisionPhotoAssistant key={photoUrls[0]} url={photoUrls[0]} type="found" onAccept={suggestions.enhance} />}
     </FoundReportPhotos>}
 
     {step === 2 && <form className="mobile-form" onSubmit={review}>
-      <CampusLocationField label="Found at" value={{ label: draft.location, latitude: draft.latitude, longitude: draft.longitude }}
-        onChange={place => change({ location: place.label, latitude: place.latitude, longitude: place.longitude })} />
+      <SuggestedDetails fields={suggestions.generated} undo={suggestions.undo} />
       <div className={styles.pair}>
         <label><span>Date</span><input type="date" value={draft.date} max={campusDate.format()} required
           onChange={event => change({ date: event.target.value })} /></label>
@@ -215,9 +199,7 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
           <select value={draft.category} required onChange={event => {
             setIncludeIdPhotos(false);
             setConsent(false);
-            change({ category: event.target.value as ItemCategory,
-              ...(suggested.current.title && { title: "" }),
-              ...(suggested.current.description && { description: "" }) });
+            suggestions.edit({ category: event.target.value as ItemCategory });
           }}>
             <option value="">Choose category</option>
             {categories.filter(item => item.label !== "All").map(item => <option key={item.label}>{item.label}</option>)}
@@ -226,19 +208,23 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
       </div>
       {isId && photos.length > 0 && <p className="workflow-note">ID photos are hidden by default. You can check them before publishing.</p>}
       <label><span>Item name</span><input value={draft.title} minLength={3} maxLength={100} required placeholder="Black leather wallet"
-        onChange={event => change({ title: event.target.value })} /></label>
+        onChange={event => suggestions.edit({ title: event.target.value })} /></label>
       <label><span>Public description</span>
         <textarea value={draft.description} minLength={10} maxLength={1000} rows={3} required
           placeholder="Colour, size and visible features. Leave out personal details."
-          onChange={event => change({ description: event.target.value })} /></label>
-      <details><summary>Colour, brand or model (optional)</summary>
+          onChange={event => suggestions.edit({ description: event.target.value })} /></label>
+      <label><span>Colour (optional)</span><input value={draft.colour} maxLength={50} placeholder="e.g. Navy blue"
+        onChange={event => suggestions.edit({ colour: event.target.value })} /></label>
+      <details><summary>Brand or model (optional)</summary>
         <div className="attribute-fields">
-          {(["colour", "brand", "model"] as const).map(field => <label key={field}><span>{field[0].toUpperCase() + field.slice(1)}</span>
-            <input value={draft[field]} maxLength={field === "colour" ? 50 : 80} onChange={event => change({ [field]: event.target.value })} /></label>)}
+          {(["brand", "model"] as const).map(field => <label key={field}><span>{field === "brand" ? "Brand" : "Model"}</span>
+            <input value={draft[field]} maxLength={80} onChange={event => suggestions.edit({ [field]: event.target.value })} /></label>)}
         </div>
       </details>
       <ReportDescriptionAssistant accountId={accountId} type="found" category={draft.category} title={draft.title}
-        description={draft.description} colour={draft.colour} brand={draft.brand} model={draft.model} onUse={description => change({ description })} />
+        description={draft.description} colour={draft.colour} brand={draft.brand} model={draft.model} onUse={description => suggestions.edit({ description })} />
+      <CampusLocationField label="Found at" value={{ label: draft.location, latitude: draft.latitude, longitude: draft.longitude }}
+        onChange={place => change({ location: place.label, latitude: place.latitude, longitude: place.longitude })} />
       <label><span>Private identifying detail · reviewer only</span>
         <textarea value={draft.privateDetails} minLength={10} maxLength={1000} rows={2} required
           placeholder="A hidden mark or detail only the owner would know" onChange={event => change({ privateDetails: event.target.value })} />

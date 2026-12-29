@@ -6,19 +6,19 @@ import type { ReportType } from "@/lib/types";
 import styles from "./found-report.module.css";
 
 export function VisionPhotoAssistant({ url, type, onAccept }: {
-  url: string; type: ReportType; onAccept: (hint: PhotoSuggestion) => void;
+  url: string; type: ReportType; onAccept: (hint: PhotoSuggestion) => boolean;
 }) {
-  const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [hint, setHint] = useState<PhotoSuggestion | null>(null);
   const [message, setMessage] = useState("");
+  const accept = useRef(onAccept);
+  useEffect(() => { accept.current = onAccept; }, [onAccept]);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
   async function analyse() {
-    if (!consent || busy) return;
+    if (busy || pending.current) return;
     const request = new AbortController();
     pending.current = request;
-    setBusy(true); setMessage(""); setHint(null);
+    setBusy(true); setMessage("");
     try {
       const photo = new Image(); photo.src = url; await photo.decode();
       const scale = Math.min(1, 640 / Math.max(photo.naturalWidth, photo.naturalHeight));
@@ -33,21 +33,22 @@ export function VisionPhotoAssistant({ url, type, onAccept }: {
       if (request.signal.aborted) return;
       const proposal = await suggestReportFromPhoto(type, image, request.signal);
       if (request.signal.aborted) return;
-      setHint(proposal);
-      if (!proposal) setMessage("No safe AI suggestion is available. You can continue and enter the details yourself.");
+      if (!proposal) setMessage("No extra details found. You can keep editing.");
+      else if (accept.current(proposal)) setMessage("AI details added. Check them before publishing.");
+      else setMessage("Your details are unchanged. Review them in the next steps.");
     } catch {
-      if (!request.signal.aborted) setMessage("AI is unavailable or you need to sign in. Continue with your own description.");
-    } finally { if (!request.signal.aborted) setBusy(false); }
+      if (!request.signal.aborted) setMessage("AI is unavailable. You can still enter your own details.");
+    } finally {
+      pending.current = null;
+      if (!request.signal.aborted) setBusy(false);
+    }
   }
-  return <section className={styles.assist} aria-label="AI photo description">
-    <strong><Sparkles size={15} aria-hidden /> Fill details from photo</strong>
-    <label className="lost-check"><input type="checkbox" checked={consent} disabled={busy} onChange={event => {setConsent(event.target.checked); if (!event.target.checked) setHint(null);}} />
-      I checked that this photo contains only the item, no faces, documents or personal information. Allow Cloudflare AI to analyse it.</label>
-    <button type="button" disabled={!consent || busy} onClick={() => void analyse()}>{busy ? "Analysing photo…" : "Suggest item details"}</button>
-    {message && <small role="status">{message}</small>}
-    {hint && <div><strong>{hint.title} · {hint.category}</strong><p>{hint.description}</p>
-      <small>Review before applying. Only blank fields are filled; AI may make mistakes.</small>
-      <button type="button" onClick={() => { onAccept(hint); setHint(null); setMessage("Suggested details applied. Check them before publishing."); }}>Use AI details</button>
-    </div>}
+  return <section className={styles.vision} aria-label="AI photo description">
+    {message ? <small role="status">{message}</small> : <>
+      <small>Only use an item photo without faces, documents or personal details. Confirm to send this photo to Cloudflare AI.</small>
+      <button type="button" disabled={busy} onClick={() => void analyse()}>
+        <Sparkles size={16} aria-hidden />{busy ? "Analysing photo…" : "Confirm and suggest with AI"}
+      </button>
+    </>}
   </section>;
 }
