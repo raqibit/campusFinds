@@ -1,3 +1,4 @@
+import type { ReportDraft } from "./report-draft";
 import type { ItemCategory } from "./types";
 
 export interface PhotoSuggestion {
@@ -100,4 +101,56 @@ export async function suggestPhoto(url: string) {
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
   const preview = ctx.getImageData(0, 0, canvas.width, canvas.height);
   return analysePreview(preview.data, preview.width, preview.height);
+}
+
+export const photoKeys = ["title", "category", "colour", "description"] as const;
+export type PhotoKey = typeof photoKeys[number];
+export type SuggestedFields = Partial<PhotoSuggestion>;
+type PublicFields = Pick<ReportDraft, PhotoKey | "detailsUnknown" | "brand" | "model" | "type">;
+
+// A second opinion may improve machine-written fields. User input, including an
+// intentionally cleared field, always wins over a late result.
+export function photoFields(draft: PublicFields, previous: SuggestedFields, touched: ReadonlySet<PhotoKey>, hint: PhotoSuggestion) {
+  const writable = (key: PhotoKey) => !touched.has(key) && (!draft[key] || previous[key] === draft[key]);
+  const categoryConflict = hint.category && !writable("category") && draft.category !== hint.category;
+  const colourConflict = hint.colour && !writable("colour") && draft.colour.toLowerCase() !== hint.colour.toLowerCase();
+  if (categoryConflict || colourConflict || draft.category === "Identity card") return {};
+  const fields: SuggestedFields = {};
+  if (writable("colour") && hint.colour) fields.colour = hint.colour;
+  if (writable("category") && hint.category) fields.category = hint.category;
+  if (writable("title") && hint.title) fields.title = hint.title;
+  if (writable("description") && !draft.detailsUnknown && hint.description &&
+      (writable("title") || draft.title.toLowerCase() === hint.title?.toLowerCase())) fields.description = hint.description;
+  return fields;
+}
+
+// A text-only fallback for uncertain photos or manual entry. Never use private
+// evidence, place, date or the filename to write a public description.
+export function draftDescription({ title, category, colour, brand, model, type, detailsUnknown }: PublicFields) {
+  const name = title.trim().replace(/[.!?]+$/, "");
+  if (detailsUnknown || category === "Identity card" || name.length < 3) return "";
+  const facts = [colour, brand, model].map(value => value.trim());
+  if (!facts.some(Boolean)) return "";
+  const words = [name, ...facts].join(" ");
+  if (/@|https?:|www\.|\d{5}|\b(?:pin|password|serial|matric)\b/i.test(words)) return "";
+  const [shade, maker, version] = facts.map(value => name.toLowerCase().includes(value.toLowerCase()) ? "" : value);
+  const detail = [maker, version].filter(Boolean).join(" ");
+  return [name + " was " + type + ".", shade && "The colour is " + shade.toLowerCase() + ".",
+    detail && "Brand or model — " + detail + "."].filter(Boolean).join(" ");
+}
+
+// Match an explicit noun at the end, so "laptop bag" is a bag, not a laptop.
+const itemNames: Partial<Record<ItemCategory, RegExp>> = {
+  Wallet: /\b(wallet|purse)$/i,
+  Bag: /\b(bag|backpack|rucksack|satchel)$/i,
+  Books: /\b(book|notebook|textbook|journal)$/i,
+  Electronics: /\b(phone|smartphone|laptop|earbuds|charger|calculator|power bank|headphones|tablet)$/i,
+  Keys: /\b(keys?|keyring)$/i,
+};
+
+export function detailsFromName(name: string) {
+  const category = (Object.keys(itemNames) as ItemCategory[]).find(key => itemNames[key]?.test(name.trim()));
+  const colours = name.match(/\b(?:black|brown|white|grey|gray|blue|red|green|pink|purple|silver|orange|yellow)\b/gi);
+  const shade = colours?.length === 1 ? colours[0] : undefined;
+  return { category, colour: shade ? shade.charAt(0).toUpperCase() + shade.slice(1).toLowerCase() : undefined };
 }

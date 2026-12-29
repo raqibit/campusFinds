@@ -46,11 +46,15 @@
   color: var(--ink);
   overflow-wrap: anywhere;
 }
-.assist button { min-height: 44px; font-weight: 700; color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
-.assist [aria-live] { width: 100%; }
-.assist a { display: grid; padding-block: 6px; min-height: 44px; }
-.assist a span { font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.photoHints a { display: grid; padding-block: 6px; min-height: 44px; }
+.photoHints a span { font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
 .assist small { text-align: start; }
+.photos > :global(.primary-app-button) {
+  position: sticky;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  z-index: 2;
+}
+.photos button { scroll-margin-bottom: 72px; }
 .photos .hint, .photos small, .summary p, .summary small { margin: 0; color: var(--muted); line-height: 1.5; }
 .photos .hint { font-size: var(--text-small); }
 .photos small { text-align: center; font-size: var(--text-caption); }
@@ -189,6 +193,26 @@
   .photos .tools button:nth-child(2) { flex: 1.5; }
 }
 
-.assist > strong { display: flex; align-items: center; gap: 7px; }
-.assist > label { display: flex; gap: 8px; align-items: flex-start; font-size: .82rem; line-height: 1.4; }
-.assist > label > input { flex: 0 0 auto; width: 18px; height: 18px; accent-color: var(--accent); }
+
+.photoHints, .suggestionText, .vision { display: grid; min-width: 0; gap: 6px; overflow-wrap: anywhere; }
+.suggestionText { flex: 1 1 150px; line-height: 1.45; }
+.suggestionText strong, .assist button, .vision button { display: inline-flex; align-items: center; gap: 6px; }
+.suggestionText strong { color: var(--green); font-weight: 650; }
+.suggestionText b { font-size: 1rem; }
+.photoHints, .vision { font-size: var(--text-small); line-height: 1.45; }
+.photos .photoHints small, .photos .vision small, .vision small { text-align: start; color: var(--muted); }
+.photoHints [aria-live]:empty { display: none; }
+.photoHints [aria-live] { padding: 8px 2px; }
+.assist button, .vision button {
+  color: var(--green);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 14px;
+  padding: 8px 12px;
+  font-weight: 650;
+  min-height: 44px;
+  text-decoration: none;
+  justify-content: center;
+}
+.vision { padding-block: 6px; }
+.vision button:disabled { opacity: .65; }

@@ -11,6 +11,8 @@ import { CompactHeader } from "./campusfind-ui";
 import { categories } from "./report-ui";
 import type { CreateViewProps, DuplicateReport } from "./report-create-view";
 import { FoundCamera } from "./found-camera";
+import { usePhotoDraft } from "./use-photo-draft";
+import { PhotoAssistant, SuggestedDetails } from "./photo-assistant";
 import { VisionPhotoAssistant } from "./vision-photo-assistant";
 import { LostReportMedia, type LostPhoto } from "./lost-report-media";
 import { LostReportPhotoEditor } from "./lost-report-photo-editor";
@@ -79,7 +81,6 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
   const [draft, setDraft] = useState(initial.draft);
   const [camera, setCamera] = useState(Boolean(openCamera && !initial.restored && initial.draft.step === 1));
   const latestDraft = useRef(initial.draft);
-  const suggested = useRef(new Set<"title" | "category" | "description" | "colour">());
   const [restored, setRestored] = useState(initial.restored);
   const [photos, setPhotos] = useState<LostPhoto[]>([]);
   const [activePhoto, setActivePhoto] = useState(0);
@@ -105,6 +106,8 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
   const sharingPhotos = draft.category !== "Identity card" || includeIdPhotos;
   const publicPhotos = sharingPhotos ? photos : [];
   const step = draft.step;
+  const cover = photos[0]?.kind === "actual" ? photos[0].file : undefined;
+  const suggestions = usePhotoDraft(cover, draft, change, step <= 3 && !busy);
   const report = makeLostReport(draft, publicPhotos);
 
   useEffect(() => {
@@ -119,7 +122,6 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
   useEffect(() => { heading.current?.focus(); }, [step, editPhoto]);
 
   function change(fields: Partial<ReportDraft>) {
-    for (const key of suggested.current) if (key in fields) suggested.current.delete(key);
     const next = { ...latestDraft.current, ...fields };
     latestDraft.current = next;
     setDraft(next);
@@ -133,7 +135,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
   }
 
   function clearPhotoSuggestions() {
-    if (suggested.current.size) change(Object.fromEntries([...suggested.current].map(key => [key, ""])));
+    change(suggestions.reset("replace"));
   }
 
   function go(next: number) {
@@ -159,6 +161,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
     setConsent(false);
     setIncludeIdPhotos(false);
     setEditing(false);
+    suggestions.reset("fresh");
     change(newReportDraft("lost"));
   }
 
@@ -187,7 +190,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
   function chooseCategory(category: ItemCategory) {
     if (category !== draft.category) {
       setIncludeIdPhotos(false);
-      change({ category });
+      suggestions.edit({ category });
     }
   }
 
@@ -266,23 +269,14 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
             onSelect={selectPhotos} onNone={() => { setCamera(false); change({ photoChoice: "none" }); }}
             onKind={(index, kind) => { if (index === 0 && kind !== "actual") clearPhotoSuggestions(); setPhotos(photos.map((photo, i) => index === i ? { ...photo, kind } : photo)); setError(""); }}
             onEdit={setEditPhoto} onRemove={removePhoto} onIncludeIdPhotos={v => { setIncludeIdPhotos(v); setError(""); }} onConsent={setConsent} />}
-          {step === 1 && !camera && privacy.notice}
-          {step === 1 && privacy.allowAI && accountId !== "guest" && !camera && photos[0]?.kind === "actual" && urls[0] && draft.category !== "Identity card" &&
-            <VisionPhotoAssistant key={urls[0]} url={urls[0]} type="lost" onAccept={hint => {
-              if (draft.category && draft.category !== hint.category) {
-                setError("The suggested category differs from your selection. Check the item details manually.");
-                return;
-              }
-              const fields = {
-                ...(!draft.title && hint.title && { title: hint.title }),
-                ...(!draft.category && hint.category && { category: hint.category }),
-                ...(!draft.description && !draft.detailsUnknown && hint.description && { description: hint.description }),
-                ...(!draft.colour && hint.colour && { colour: hint.colour }),
-              };
-              change(fields);
-              for (const key of ["title", "category", "description", "colour"] as const) if (key in fields) suggested.current.add(key);
-            }} />}
+          {step === 1 && !camera && !privacy.allowAI && privacy.notice}
+          {step === 1 && !camera && cover && urls[0] && <>
+            <PhotoAssistant hint={suggestions.hint} fields={suggestions.generated} undo={suggestions.undo} waiting={waiting} />
+            {privacy.allowAI && accountId !== "guest" && draft.category !== "Identity card" &&
+              <VisionPhotoAssistant key={urls[0]} url={urls[0]} type="lost" onAccept={suggestions.enhance} />}
+          </>}
           {step === 2 && <div className="lost-fields">
+            <SuggestedDetails fields={suggestions.generated} undo={suggestions.undo} />
             <div className="lost-categories" role="group" aria-label="Item category">
               {categories.map(({ label, icon: Icon }) => label === "All" ? null : <button key={label} type="button"
                 className="lost-choice" aria-pressed={draft.category === label} onClick={() => chooseCategory(label)}>
@@ -291,19 +285,27 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
             {draft.category === "Identity card" && <p>Your ID report is text-only by default. You can include a photo after checking it for personal information.</p>}
           </div>}
           {step === 3 && <div className="mobile-form lost-fields">
+            <SuggestedDetails fields={suggestions.generated} undo={() => {
+              suggestions.undo();
+              if (suggestions.generated.category) go(2);
+            }} />
             <label><span>Item name</span><input value={draft.title} maxLength={100} required placeholder="Black Casio calculator"
-              onChange={e => change({ title: e.target.value })} /></label>
+              onChange={e => suggestions.edit({ title: e.target.value })} /></label>
             <label><span>Visible details</span><small>{cues[draft.category || "Other"]}</small>
               <textarea rows={3} maxLength={1000} disabled={draft.detailsUnknown} value={draft.description}
-                onChange={e => change({ description: e.target.value })} /></label>
+                onChange={e => suggestions.edit({ description: e.target.value })} /></label>
             <label className="lost-check"><input type="checkbox" checked={draft.detailsUnknown}
-              onChange={e => change({ detailsUnknown: e.target.checked })} />I’m not sure of any other visible details</label>
-            <details><summary>Colour, brand or model (optional)</summary><div className="attribute-fields">
-              {(["colour", "brand", "model"] as const).map(field => <label key={field}><span>{field[0].toUpperCase() + field.slice(1)}</span>
-                <input value={draft[field]} maxLength={field === "colour" ? 50 : 80} onChange={e => change({ [field]: e.target.value })} /></label>)}
-            </div></details>
+              onChange={e => suggestions.edit({ detailsUnknown: e.target.checked })} />I’m not sure of any other visible details</label>
+            <label><span>Colour (optional)</span><input value={draft.colour} maxLength={50} placeholder="e.g. Navy blue"
+              onChange={event => suggestions.edit({ colour: event.target.value })} /></label>
+            <details><summary>Brand or model (optional)</summary>
+              <div className="attribute-fields">
+                {(["brand", "model"] as const).map(field => <label key={field}><span>{field === "brand" ? "Brand" : "Model"}</span>
+                  <input value={draft[field]} maxLength={80} onChange={event => suggestions.edit({ [field]: event.target.value })} /></label>)}
+              </div>
+            </details>
             <ReportDescriptionAssistant accountId={accountId} type="lost" category={draft.category} title={draft.title}
-        description={draft.description} colour={draft.colour} brand={draft.brand} model={draft.model} onUse={description => change({ description, detailsUnknown: false })} />
+              description={draft.description} colour={draft.colour} brand={draft.brand} model={draft.model} onUse={description => suggestions.edit({ description, detailsUnknown: false })} />
             <p>Save a hidden mark or serial number for your private claim.</p>
           </div>}
           {step === 4 && <div className="mobile-form lost-fields">

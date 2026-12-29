@@ -1,23 +1,33 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Sparkles, Undo2 } from "lucide-react";
 import { apiConfigured, searchReports } from "@/lib/api";
-import { suggestPhoto, type PhotoSuggestion } from "@/lib/found-photo";
+import type { PhotoSuggestion, SuggestedFields } from "@/lib/found-photo";
 import { photoLeads } from "@/lib/photo-leads";
 import styles from "./found-report.module.css";
 
-export function PhotoAssistant({ url, waiting, date, onAccept }: {
-  url: string; waiting: boolean; date: string; onAccept: (hint: PhotoSuggestion) => void;
+export function SuggestedDetails({ fields, undo, preview = false }: {
+  fields: SuggestedFields; undo: () => void; preview?: boolean;
 }) {
-  const [hint, setHint] = useState<PhotoSuggestion | null>();
+  if (!Object.keys(fields).length) return null;
+  const label = fields.title || [fields.colour, fields.category].filter(Boolean).join(" · ");
+  return <div className={styles.assist}>
+    <div role="status" className={styles.suggestionText}>
+      <strong><Sparkles size={16} aria-hidden />{preview ? "From your photo" : "Suggested details"}</strong>
+      {preview && label && <b>{label}</b>}
+      {preview && fields.description && <span>{fields.description}</span>}
+      <small>{preview ? "Check and edit these details in the next steps." : "Edit any field. Undo keeps your changes."}</small>
+    </div>
+    <button type="button" onClick={undo} aria-label="Undo suggested details"><Undo2 size={16} aria-hidden /> Undo</button>
+  </div>;
+}
+
+export function PhotoAssistant({ hint, fields, undo, waiting, date }: {
+  hint: PhotoSuggestion | null | undefined; fields: SuggestedFields; undo: () => void; waiting: boolean; date?: string;
+}) {
   const [leads, setLeads] = useState<ReturnType<typeof photoLeads> | null>();
   useEffect(() => {
-    let active = true;
-    void suggestPhoto(url).catch(() => null).then(result => { if (active) setHint(result); });
-    return () => { active = false; };
-  }, [url]);
-
-  useEffect(() => {
-    if (!apiConfigured || waiting || !hint?.category || leads !== undefined) return;
+    if (!apiConfigured || waiting || !date || !hint?.category || leads !== undefined) return;
     const request = new AbortController();
     void searchReports({ type: "lost", category: hint.category, limit: 24, signal: request.signal })
       .then(result => {
@@ -26,25 +36,19 @@ export function PhotoAssistant({ url, waiting, date, onAccept }: {
     return () => request.abort();
   }, [hint, waiting, date, leads]);
 
-  return <div className={styles.assist} role="region" aria-label="First photo suggestions">
-    <div role="status">
-      {hint === undefined ? "Checking the first photo on this device…" : !hint
-        ? "No clear suggestion. Add the details yourself or try a plain background."
-        : <>First photo · <strong>{hint.title || hint.colour}</strong>?</>}
-    </div>
-    {hint && <button type="button" onClick={() => onAccept(hint)}>
-      {hint.category ? "Use suggested details" : "Use suggested colour"}
-    </button>}
-    {hint && <small>Only blank fields will be filled. Check the details before publishing.</small>}
-    {apiConfigured && hint?.category && <div aria-live="polite">
+  return <section className={styles.photoHints} aria-label="First photo suggestions">
+    {Object.keys(fields).length ? <SuggestedDetails fields={fields} undo={undo} preview /> :
+      <small role="status">{hint === undefined ? "Checking the cover photo on this device…"
+        : hint ? "Your own details are unchanged." : "No clear match. You can enter the details yourself."}</small>}
+    {date && apiConfigured && hint?.category && <div aria-live="polite">
       {leads === undefined ? waiting ? "Waiting to check lost reports." : "Checking recent lost reports…"
-        : leads === null ? "Lost reports unavailable. You can check again at review."
+        : leads === null ? "You can check lost reports again at review."
         : leads.length ? <><strong>Possible lost reports</strong>
           {leads.map(({ report, recent, sameColour }) => <Link key={report._id} prefetch={false}
             href={"/?report=" + encodeURIComponent(report._id)} target="_blank" rel="noopener">
             <span>{report.title} ↗</span>
             <small>{report.location.label} · Same category{sameColour && " and colour"}{recent && " · Within 3 days"}</small>
-          </Link>)}</> : "No close leads in recent lost reports."}
+          </Link>)}</> : null}
     </div>}
-  </div>;
+  </section>;
 }
