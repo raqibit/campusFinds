@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ChangeEvent, type ReactNode } from "react";
-import { Camera, Check, Images, Scan, Star, Trash2 } from "lucide-react";
+import { Camera, Check, Images, Pencil, Star, Trash2 } from "lucide-react";
 import { prepareSelectedPhoto } from "@/lib/image-preparation";
 import { GALLERY_ACCEPT, MAX_REPORT_PHOTOS } from "@/lib/report-photo-validation";
 import styles from "./photo-picker.module.css";
@@ -85,8 +85,10 @@ export function PhotoTray({ urls, active, alt, onActive, onCover, onEdit, onRemo
   return <div className={styles.tray} role="group" aria-label="Selected photos">
     <div className={styles.focus}>
       {urls[active] && (
-        /* eslint-disable-next-line @next/next/no-img-element */
-        <img src={urls[active]} alt={alt + " " + (active + 1)} />
+        <button type="button" className={styles.openEditor} aria-label="Open photo editor" disabled={disabled} onClick={onEdit}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={urls[active]} alt={alt + " " + (active + 1)} />
+        </button>
       )}
       <span aria-live="polite">{active + 1} / {urls.length}{active === 0 && " · Cover"}</span>
       <button type="button" disabled={disabled} onClick={onRemove} aria-label="Remove"><Trash2 size={19} aria-hidden /></button>
@@ -104,7 +106,7 @@ export function PhotoTray({ urls, active, alt, onActive, onCover, onEdit, onRemo
     <div className={styles.actions}>
       {active !== 0 && <button type="button" disabled={disabled} onClick={onCover}><Star size={17} aria-hidden />Make cover</button>}
       {onRetake && <button type="button" disabled={disabled} onClick={onRetake}><Camera size={17} aria-hidden />Retake</button>}
-      <button type="button" disabled={disabled} onClick={onEdit}><Scan size={17} aria-hidden />Crop or cover details</button>
+      <button type="button" disabled={disabled} onClick={onEdit}><Pencil size={17} aria-hidden />Edit photo</button>
     </div>
   </div>;
 }

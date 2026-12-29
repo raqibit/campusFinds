@@ -239,12 +239,12 @@ function ReportEditor({
           {report.type === "lost" && <label><input type="checkbox" checked={draft.unknown}
             onChange={event => { setDraft({ ...draft, unknown: event.target.checked }); if (!event.target.checked && report.location.unknown && location.label === "Location unknown") setLocation({ label: "" }); }} />I’m unsure where I last had it</label>}
           {!draft.unknown && <CampusLocationField label={report.type === "lost" ? "Last seen" : "Found at"} value={location} onChange={setLocation} />}
-          {report.type === "lost" && <label><span>Where you noticed it missing (optional)</span><input value={draft.noticedAt} minLength={2} maxLength={150} onChange={event => setDraft({ ...draft, noticedAt: event.target.value })} /></label>}
+          {report.type === "lost" && report.location.noticedAt && <label><span>Where you noticed it missing (optional)</span><input value={draft.noticedAt} minLength={2} maxLength={150} onChange={event => setDraft({ ...draft, noticedAt: event.target.value })} /></label>}
           <label>
             <span>{report.type === "lost" ? "Last-seen date (if known)" : "Date"}</span>
             <input type="date" value={draft.date} onChange={(event) => setDraft({ ...draft, date: event.target.value })} required={report.type === "found"} />
           </label>
-          {report.type === "lost" && <label><span>Approximate time</span><select value={draft.timeWindow}
+          {report.type === "lost" && report.timeWindow && <label><span>Approximate time</span><select value={draft.timeWindow}
             onChange={event => setDraft({ ...draft, timeWindow: event.target.value })}>
             <option value="">Unsure</option>{["morning", "afternoon", "evening", "night"].map(period => <option key={period} value={period}>{period}</option>)}
           </select></label>}
@@ -264,14 +264,14 @@ function ReportEditor({
               <span>Colour <small>(optional)</small></span>
               <input value={draft.colour} maxLength={50} onChange={(event) => setDraft({ ...draft, colour: event.target.value })} />
             </label>
-            <label>
+            {report.attributes?.brand && <label>
               <span>Brand <small>(optional)</small></span>
               <input value={draft.brand} maxLength={80} onChange={(event) => setDraft({ ...draft, brand: event.target.value })} />
-            </label>
-            <label>
+            </label>}
+            {report.attributes?.model && <label>
               <span>Model <small>(optional)</small></span>
               <input value={draft.model} maxLength={80} onChange={(event) => setDraft({ ...draft, model: event.target.value })} />
-            </label>
+            </label>}
           </div>
           {report.type === "found" && (
             <label>
@@ -347,7 +347,7 @@ function ReportEditor({
                     onChange={event => setKinds(new Map(kinds).set(photo, event.target.value as PhotoKind))}>
                     <option value="" disabled>What does it show?</option><option value="actual">My actual item</option><option value="reference">Reference image</option>
                   </select>
-                  <button type="button" disabled={saving || preparing} onClick={() => setEditingPhoto(photo)}>Crop or cover details</button>
+                  <button type="button" disabled={saving || preparing} onClick={() => setEditingPhoto(photo)}>Edit photo</button>
                 </>}
               </div>
             ))}

@@ -49,12 +49,6 @@
 .photoHints a { display: grid; padding-block: 6px; min-height: 44px; }
 .photoHints a span { font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
 .assist small { text-align: start; }
-.photos > :global(.primary-app-button) {
-  position: sticky;
-  bottom: max(10px, env(safe-area-inset-bottom));
-  z-index: 2;
-}
-.photos button { scroll-margin-bottom: 72px; }
 .photos .hint, .photos small, .summary p, .summary small { margin: 0; color: var(--muted); line-height: 1.5; }
 .photos .hint { font-size: var(--text-small); }
 .photos small { text-align: center; font-size: var(--text-caption); }
@@ -186,8 +180,8 @@
 .check { display: flex; align-items: start; gap: 10px; padding-block: 6px; line-height: 1.5; }
 .check input { flex: none; margin-top: 2px; width: 20px; height: 20px; accent-color: var(--brand-fill); }
 
+@media (max-width: 360px) { .pair { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 440px) {
-  .pair { grid-template-columns: minmax(0, 1fr); }
   .tools { gap: 4px; }
   .photos .tools button { flex: 1; padding: 4px; }
   .photos .tools button:nth-child(2) { flex: 1.5; }
@@ -216,3 +210,5 @@
 }
 .vision { padding-block: 6px; }
 .vision button:disabled { opacity: .65; }
+
+.clue summary { cursor: pointer; padding-block: 12px; color: var(--muted); font-size: .92rem; }

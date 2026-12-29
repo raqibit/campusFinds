@@ -1,3 +1,4 @@
+import { ReportProgress, stages } from "./report-progress";
 import { noticedMissing } from "@/lib/report-mapping";
 import { ReportDescriptionAssistant } from "./report-description-assistant";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -21,8 +22,7 @@ import { usePhotoPreviews } from "./use-photo-previews";
 import "./lost-report-wizard.css";
 import { ReportSuggestions } from "@/components/report-suggestions";
 
-const stages = ["Photo", "Category", "Description", "Place and time", "Review"];
-const headings = ["Add a photo of your item", "What kind of item is it?", "What did you lose?", "Where and when did you last have it?", "Review your lost report"];
+const headings = ["Add a photo of your item", "What did you lose?", "Review your lost report"];
 const cues: Record<ItemCategory, string> = {
   "Identity card": "Describe the type of card or its holder. Keep names and numbers private.",
   Wallet: "What colour, material or shape would a finder recognise?",
@@ -63,15 +63,13 @@ function stepError(step: number, draft: ReportDraft, selected: LostPhoto[], incl
     if (!selected.length && draft.photoChoice !== "none") return "Choose a photo or select “I don’t have a photo”.";
     if ((draft.category !== "Identity card" || includeIdPhotos) && selected.some(photo => !photo.kind)) return "Choose the photo type for each image.";
   }
-  if (step === 2 && !draft.category) return "Choose an item category.";
-  if (step === 3) {
+  if (step === 2) {
+    if (!draft.category) return "Choose an item category.";
     if (draft.title.trim().length < 3) return "Give your item a name of at least three characters.";
     if (!draft.detailsUnknown && draft.description.trim().length < 10) return "Describe a visible feature in at least ten characters, or choose “I’m not sure”.";
-  }
-  if (step === 4) {
     if (!draft.locationUnknown && draft.location.trim().length < 2) return "Enter a campus place or choose “I’m not sure where”.";
     if (draft.noticedAt.trim().length === 1) return "Use at least two characters for the place you noticed the loss.";
-    if (!draft.dateUnknown && (!draft.date || !Number.isFinite(Date.parse(draft.date)))) return "Choose a date or select “I’m not sure which day”.";
+    if (!draft.dateUnknown && draft.date && !Number.isFinite(Date.parse(draft.date))) return "Check your last-seen date.";
   }
   return "";
 }
@@ -105,9 +103,10 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
   const privacy = usePhotoPrivacy(files);
   const sharingPhotos = draft.category !== "Identity card" || includeIdPhotos;
   const publicPhotos = sharingPhotos ? photos : [];
-  const step = draft.step;
+  // Stored drafts used steps 2–4 for details and 5 for review. Keep those drafts resumable.
+  const step = draft.step === 5 ? 3 : draft.step === 1 ? 1 : 2;
   const cover = photos[0]?.kind === "actual" ? photos[0].file : undefined;
-  const suggestions = usePhotoDraft(cover, draft, change, step <= 3 && !busy);
+  const suggestions = usePhotoDraft(cover, draft, change, step < 3 && !busy);
   const report = makeLostReport(draft, publicPhotos);
 
   useEffect(() => {
@@ -139,7 +138,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
   }
 
   function go(next: number) {
-    change({ step: next });
+    change({ step: next === 3 ? 5 : next });
   }
 
   function advance() {
@@ -148,7 +147,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
     if (step === 1 && missing >= 0 && sharingPhotos) setActivePhoto(missing);
     const message = stepError(step, draft, photos, includeIdPhotos);
     if (message) { setError(message); return; }
-    go(editing ? 5 : step + 1);
+    go(editing ? 3 : step + 1);
     setEditing(false);
   }
 
@@ -196,7 +195,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
 
   async function publish(confirmed = false) {
     if ((publicPhotos.length && privacy.blocked) || posting.current || waiting || navigator.onLine === false) return;
-    for (const stage of [1, 2, 3, 4]) {
+    for (const stage of [1, 2]) {
       const message = stepError(stage, draft, photos, includeIdPhotos);
       if (message) { setEditing(true); go(stage); setError(message); return; }
     }
@@ -212,7 +211,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
           if (similar.length) { setDuplicates(similar); return; }
         } catch { setCheckFailed(true); return; }
       }
-      const date = draft.dateUnknown ? null : new Date(draft.date).toISOString();
+      const date = draft.dateUnknown || !draft.date ? null : new Date(draft.date).toISOString();
       setPending("publishing");
       retrySubmission.current = true;
       const result = await onPublish(report, date, "", publicPhotos.map(photo => photo.file),
@@ -226,18 +225,14 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
 
   const back = () => {
     if (editPhoto !== null) { setEditPhoto(null); return; }
-    if (editing) { setEditing(false); go(5); }
+    if (editing) { setEditing(false); go(3); }
     else if (step === 1) onBack();
     else go(step - 1);
   };
 
   return <main className="mobile-page create-page lost-wizard">
     <CompactHeader title="Lost report" onBack={back} backDisabled={busy || preparing} />
-    <aside className="lost-stage-indicator" aria-label="Report progress">
-      <span className="lost-count">Step {step} of 5 · {stages[step - 1]}</span>
-      <div className="lost-progress-bars" aria-hidden="true">{stages.map((stage, index) => <i key={stage} data-complete={index < step} />)}</div>
-
-    </aside>
+    <ReportProgress step={step} />
     {restored && <div className="draft-note"><p><strong>Draft restored.</strong> Your public report details have been recovered.
       {initial.draft.photoChoice === "photos" && " Reselect your photos to include them."}</p>
       <button type="button" disabled={busy || preparing} onClick={startFresh}>Start fresh</button></div>}
@@ -252,10 +247,10 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
             setIncludeIdPhotos(false);
             setEditPhoto(null);
           }} />
-      : <form noValidate onSubmit={event => { event.preventDefault(); if (step < 5) advance(); }}>
+      : <form noValidate onSubmit={event => { event.preventDefault(); if (step < 3) advance(); }}>
         <section className="create-step lost-step">
           <h2 ref={heading} tabIndex={-1}>{headings[step - 1]}</h2>
-          {step === 1 && camera && <FoundCamera onSkip={photos.length ? undefined : () => { setCamera(false); change({ photoChoice: "none", step: editing ? 5 : 2 }); }} onGallery={() => document.getElementById("lost-report-gallery")?.click()}
+          {step === 1 && camera && <FoundCamera onSkip={photos.length ? undefined : () => { setCamera(false); setEditing(false); change({ photoChoice: "none", step: editing ? 5 : 2 }); }} onGallery={() => document.getElementById("lost-report-gallery")?.click()}
             onCapture={file => selectPhotos([file])} onCancel={() => setCamera(false)}
             onError={message => { setCamera(false); setError(message); }} />}
           {step === 1 && <LostReportMedia camera={camera} onCamera={() => setCamera(true)} photos={photos} urls={urls} noPhoto={draft.photoChoice === "none"}
@@ -275,57 +270,49 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
             {privacy.allowAI && accountId !== "guest" && draft.category !== "Identity card" &&
               <VisionPhotoAssistant key={urls[0]} url={urls[0]} type="lost" onAccept={suggestions.enhance} />}
           </>}
-          {step === 2 && <div className="lost-fields">
+          {step === 2 && <div className="mobile-form lost-fields">
             <SuggestedDetails fields={suggestions.generated} undo={suggestions.undo} />
-            <div className="lost-categories" role="group" aria-label="Item category">
-              {categories.map(({ label, icon: Icon }) => label === "All" ? null : <button key={label} type="button"
-                className="lost-choice" aria-pressed={draft.category === label} onClick={() => chooseCategory(label)}>
-                <Icon size={21} aria-hidden="true" />{label}</button>)}
-            </div>
-            {draft.category === "Identity card" && <p>Your ID report is text-only by default. You can include a photo after checking it for personal information.</p>}
-          </div>}
-          {step === 3 && <div className="mobile-form lost-fields">
-            <SuggestedDetails fields={suggestions.generated} undo={() => {
-              suggestions.undo();
-              if (suggestions.generated.category) go(2);
-            }} />
             <label><span>Item name</span><input value={draft.title} maxLength={100} required placeholder="Black Casio calculator"
               onChange={e => suggestions.edit({ title: e.target.value })} /></label>
+            <div className="lost-pair">
+              <label><span>Category</span>
+                <select value={draft.category} required onChange={e => chooseCategory(e.target.value as ItemCategory)}>
+                  <option value="" disabled>Choose category</option>
+                  {categories.filter(item => item.label !== "All").map(({ label }) => <option key={label}>{label}</option>)}
+                </select>
+              </label>
+              <label><span>Colour (optional)</span><input value={draft.colour} maxLength={50} placeholder="e.g. Navy blue"
+                onChange={event => suggestions.edit({ colour: event.target.value })} /></label>
+            </div>
+            {draft.category === "Identity card" && <p>ID photos stay hidden unless you choose to share them.</p>}
             <label><span>Visible details</span><small>{cues[draft.category || "Other"]}</small>
               <textarea rows={3} maxLength={1000} disabled={draft.detailsUnknown} value={draft.description}
                 onChange={e => suggestions.edit({ description: e.target.value })} /></label>
             <label className="lost-check"><input type="checkbox" checked={draft.detailsUnknown}
-              onChange={e => suggestions.edit({ detailsUnknown: e.target.checked })} />I’m not sure of any other visible details</label>
-            <label><span>Colour (optional)</span><input value={draft.colour} maxLength={50} placeholder="e.g. Navy blue"
-              onChange={event => suggestions.edit({ colour: event.target.value })} /></label>
-            <details><summary>Brand or model (optional)</summary>
+              onChange={e => suggestions.edit({ detailsUnknown: e.target.checked })} />I can’t recall any other details</label>
+            {(initial.draft.brand || initial.draft.model) && <details><summary>Saved brand or model</summary>
               <div className="attribute-fields">
                 {(["brand", "model"] as const).map(field => <label key={field}><span>{field === "brand" ? "Brand" : "Model"}</span>
                   <input value={draft[field]} maxLength={80} onChange={event => suggestions.edit({ [field]: event.target.value })} /></label>)}
               </div>
-            </details>
+            </details>}
             <ReportDescriptionAssistant accountId={accountId} type="lost" category={draft.category} title={draft.title}
               description={draft.description} colour={draft.colour} brand={draft.brand} model={draft.model} onUse={description => suggestions.edit({ description, detailsUnknown: false })} />
-            <p>Save a hidden mark or serial number for your private claim.</p>
-          </div>}
-          {step === 4 && <div className="mobile-form lost-fields">
             {!draft.locationUnknown && <CampusLocationField label="Last seen at" value={{ label: draft.location, latitude: draft.latitude, longitude: draft.longitude }}
               onChange={place => change({ location: place.label, latitude: place.latitude, longitude: place.longitude })} />}
             <label className="lost-check"><input type="checkbox" checked={draft.locationUnknown}
               onChange={e => change({ locationUnknown: e.target.checked })} />I’m not sure where</label>
-            <label><span>Where did you notice it was missing? (optional)</span>
-              <input value={draft.noticedAt} maxLength={150} placeholder="e.g. Zik Hall" onChange={e => change({ noticedAt: e.target.value })} /></label>
-            {!draft.dateUnknown && <label><span>Last-seen date</span><input type="date" value={draft.date}
-              onChange={e => change({ date: e.target.value })} /></label>}
-            <label className="lost-check"><input type="checkbox" checked={draft.dateUnknown}
-              onChange={e => change({ dateUnknown: e.target.checked })} />I’m not sure which day</label>
-            <label><span>Approximate time (optional)</span>
+            {initial.draft.noticedAt && <label><span>Where did you notice it was missing? (optional)</span>
+              <input value={draft.noticedAt} maxLength={150} placeholder="e.g. Zik Hall" onChange={e => change({ noticedAt: e.target.value })} /></label>}
+            <label><span>Last-seen date (optional)</span><input type="date" value={draft.dateUnknown ? "" : draft.date}
+              onChange={e => change({ date: e.target.value, dateUnknown: !e.target.value })} /></label>
+            {initial.draft.timeWindow && <label><span>Approximate time (optional)</span>
               <select value={draft.timeWindow} onChange={e => change({ timeWindow: e.target.value as ReportDraft["timeWindow"] })}>
                 <option value="">I’m not sure</option>
                 {["morning", "afternoon", "evening", "night"].map(time => <option key={time} value={time}>{time[0].toUpperCase() + time.slice(1)}</option>)}
-              </select></label>
+              </select></label>}
           </div>}
-          {step === 5 && <>
+          {step === 3 && <>
             {sharingPhotos && privacy.notice}
             <h3 className="lost-preview-label">Public preview</h3>
             <ReportSuggestions draft={draft} waiting={waiting} />
@@ -342,7 +329,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
                 {report.noticedAt && <><br />{noticedMissing(report.noticedAt)}</>}</p>
               <p>{[report.date, report.timeWindow].filter(Boolean).join(" · ")}</p>
             </article>
-            <div className="lost-actions">{stages.slice(0, 4).map((stage, i) => <button type="button" key={stage} disabled={busy}
+            <div className="lost-actions">{stages.slice(0, -1).map((stage, i) => <button type="button" key={stage} disabled={busy}
               onClick={() => { setEditing(true); go(i + 1); }}>Edit {stage.toLowerCase()}</button>)}</div>
             {draft.category === "Identity card" && photos.length > 0 && !sharingPhotos &&
               <p>Your photos are excluded from this public ID report. Use Edit photo to check them before sharing.</p>}
@@ -359,8 +346,8 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
           </p>}
         </section>
         <div className="create-footer">
-          {step < 5 ? <button key="continue" disabled={preparing} type="submit" className="primary-app-button">
-            {editing ? "Save and return to review" : step === 4 ? "Review lost report" : "Continue"} <ArrowRight size={18} /></button>
+          {step < 3 ? <button key="continue" disabled={preparing} type="submit" className="primary-app-button">
+            {editing ? "Save and return to review" : step === 2 ? "Review lost report" : "Continue"} <ArrowRight size={18} /></button>
             : <button key="publish" type="button" className="primary-app-button" disabled={busy || waiting || (sharingPhotos && privacy.blocked)}
               onClick={() => void publish(duplicates.length > 0 || checkFailed)}>
               {busy ? (pending === "checking" ? "Checking…" : "Publishing…") : waiting ? "Waiting for connection" : duplicates.length ? "Report another item" :

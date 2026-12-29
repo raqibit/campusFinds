@@ -88,3 +88,7 @@
 .strip small { color: var(--muted); margin-inline-start: auto; }
 .actions { gap: 4px; }
 .actions button { min-height: 44px; padding: 6px; color: var(--ink); background: var(--surface-muted); }
+
+.focus button.openEditor { inset: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: pointer; }
+.focus .openEditor:focus-visible { outline-offset: -4px; }
+.focus span { pointer-events: none; }

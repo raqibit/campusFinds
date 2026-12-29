@@ -240,6 +240,7 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   assert.equal(await page.getByLabel("Date", { exact: true }).inputValue(),
     new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Lagos" }).format());
   await page.getByLabel("Public description").fill("Blue canvas bag with a long strap.");
+  await page.getByText("Private clue (optional)", { exact: true }).click();
   await page.getByLabel(/Private identifying detail/).fill(evidence);
   const assistant = page.getByRole("region", { name: "Description assistance" });
   const draftBefore = await page.getByLabel("Public description").inputValue();
@@ -314,6 +315,7 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   await page.getByLabel("Item name", { exact: true }).fill("Blue card sleeve");
   await page.getByRole("combobox", { name: "Category", exact: true }).selectOption("Identity card");
   await page.getByLabel("Public description").fill("A blue sleeve with a clear front.");
+  await page.getByText("Private clue (optional)", { exact: true }).click();
   await page.getByLabel(/Private identifying detail/).fill("A concealed mark on the inside.");
   await button("Review report").click();
   await button("Sign in to publish").click();
@@ -351,7 +353,7 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   assert.equal(await page.getByRole("combobox", { name: "Category", exact: true }).inputValue(), "Wallet");
   await button("Use my location").click();
   await button("Kenneth Dike Library").click();
-  await page.getByLabel(/Private identifying detail/).fill(evidence);
+  assert.equal(await page.getByLabel(/Private identifying detail/).isVisible(), false);
   await button("Review report").click();
   assert.equal(requests.length, 2);
   const creation = page.waitForResponse(res => res.request().method() === "POST" && new URL(res.url()).pathname === "/api/reports");
@@ -364,6 +366,7 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   assert.equal(data.location.latitude, undefined);
   assert.equal(data.location.longitude, undefined);
   assert.equal(data.attributes.colour, "Black");
+  assert.equal(Object.hasOwn(data, "privateDetails"), false);
   assert.equal(requests.length, 3);
   await page.getByRole("heading", { name: "Black wallet", exact: true }).first().waitFor();
   t.diagnostic("Simulated wallet capture through publish on loopback took " + Math.round(performance.now() - start) + " ms");
@@ -395,8 +398,7 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   await page.getByText("AI details added. Check them before publishing.", { exact: true }).waitFor();
   await page.unroute("**/api/reports/assist-photo");
   await button("Continue").click();
-  assert.equal(await button("Electronics").getAttribute("aria-pressed"), "true");
-  await button("Continue").click();
+  assert.equal(await page.getByRole("combobox", { name: "Category", exact: true }).inputValue(), "Electronics");
   assert.equal(await page.getByLabel("Item name", { exact: true }).inputValue(), "Blue laptop charger");
   const lostTitle = "Sky blue laptop charger";
   await page.getByLabel("Item name", { exact: true }).fill(lostTitle);
@@ -404,7 +406,6 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   await page.getByLabel(/Visible details/).fill("Blue charger with a short braided cable.");
   await page.getByLabel("Colour (optional)").fill("Sky blue");
   assert.equal(await page.getByLabel(/Visible details/).inputValue(), "Blue charger with a short braided cable.");
-  await button("Continue").click();
   await page.getByLabel("Last seen at", { exact: true }).fill("Independence Hall");
   await page.getByLabel("Last-seen date").fill("2026-01-01");
   await button("Review lost report").click();

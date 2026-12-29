@@ -1,13 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { ArrowUpRight, Check, Crop, FlipHorizontal2, Pencil, Redo2, RotateCw, Shield, SlidersHorizontal, Trash2, Type, Undo2, X } from "lucide-react";
+import { annotate, applyEdit, clamp, lightFilter, moveBox, neutral, restoreFrame, selection, type Box, type Edit, type Point } from "@/lib/photo-editor";
 import { MAX_REPORT_PHOTO_BYTES } from "@/lib/report-photo-validation";
 import styles from "./lost-report-photo-editor.module.css";
 
-type Rect = { left: number; top: number; right: number; bottom: number };
-type PhotoEdit = { crop: Rect; covers: Rect[] };
-type Point = { x: number; y: number };
-type Tool = "crop" | "cover";
 type EditorProps = {
   file: File;
   onApply: (edited: File) => void;
@@ -15,45 +13,17 @@ type EditorProps = {
   onRemove: () => void;
 };
 
-const startSelection: Rect = { left: 20, top: 25, right: 80, bottom: 75 };
-const edgeControls = [
-  ["left", "Left edge"], ["right", "Right edge"],
-  ["top", "Top edge"], ["bottom", "Bottom edge"],
+const tools = [
+  ["crop", Crop, "Crop"], ["adjust", SlidersHorizontal, "Adjust"], ["draw", Pencil, "Draw"],
+  ["text", Type, "Text"], ["cover", Shield, "Cover"],
 ] as const;
-
-// Keep edits in original image pixels. A later crop must also crop existing covers.
-function selectedPixels(selection: Rect, crop: Rect): Rect {
-  const width = crop.right - crop.left;
-  const height = crop.bottom - crop.top;
-  return {
-    left: crop.left + Math.floor(width * selection.left / 100),
-    top: crop.top + Math.floor(height * selection.top / 100),
-    right: crop.left + Math.ceil(width * selection.right / 100),
-    bottom: crop.top + Math.ceil(height * selection.bottom / 100),
-  };
-}
-
-function paintPhoto(canvas: HTMLCanvasElement, image: HTMLImageElement, { crop, covers }: PhotoEdit) {
-  const width = crop.right - crop.left;
-  const height = crop.bottom - crop.top;
-  const scale = Math.min(1, 2048 / Math.max(width, height));
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
-  const ctx = canvas.getContext("2d", { alpha: false });
-  if (!ctx) throw new Error("Photo editing is unavailable on this device.");
-  ctx.fillStyle = "#fff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(image, crop.left, crop.top, width, height, 0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = "#121619";
-  for (const box of covers) {
-    // Round outward so masking leaves no partially visible edge pixels.
-    const left = Math.floor((box.left - crop.left) * canvas.width / width);
-    const top = Math.floor((box.top - crop.top) * canvas.height / height);
-    const right = Math.ceil((box.right - crop.left) * canvas.width / width);
-    const bottom = Math.ceil((box.bottom - crop.top) * canvas.height / height);
-    ctx.fillRect(left, top, right - left, bottom - top);
-  }
-}
+type Tool = typeof tools[number][0];
+const colours = { White: "#ffffff", Black: "#111111", Red: "#ff453a", Yellow: "#ffda35", Green: "#3ee582", Blue: "#339cff" };
+const center = { x: .5, y: .5 };
+const cover = { left: .2, right: .8, top: .35, bottom: .65 };
+const crop = { left: .06, right: .94, top: .06, bottom: .94 };
+const adjustments = ["brightness", "contrast", "saturation"] as const;
+type Drag = { id: number; start: Point; box: Box; anchor?: Point; points: Point[] };
 
 export function LostReportPhotoEditor(props: EditorProps) {
   const { file } = props;
@@ -61,150 +31,227 @@ export function LostReportPhotoEditor(props: EditorProps) {
 }
 
 function PhotoEditorSession({ file, onApply, onCancel, onRemove }: EditorProps) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  const drag = useRef<{ from: Point; pointer: number } | null>(null);
-  const [image, setImage] = useState<HTMLImageElement | null>(null);
-  const [history, setHistory] = useState<PhotoEdit[]>([]);
-  const [tool, setTool] = useState<Tool | null>(null);
-  const [selection, setSelection] = useState<Rect>(startSelection);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const source = useRef<HTMLImageElement | null>(null);
+  const frame = useRef<HTMLCanvasElement | null>(null);
+  const preview = useRef<HTMLCanvasElement>(null);
+  const drag = useRef<Drag | null>(null);
+  const [ratio, setRatio] = useState(0);
+  const [history, setHistory] = useState<Edit[]>([]);
+  const [cursor, setCursor] = useState(0);
+  const [tool, setTool] = useState<Tool>();
+  const [box, setBox] = useState(cover);
+  const [light, setLight] = useState(neutral);
+  const [setting, setSetting] = useState<keyof typeof neutral>("brightness");
+  const [colour, setColour] = useState<string>(colours.Red);
+  const [arrow, setArrow] = useState(false);
+  const [weight, setWeight] = useState(1.4);
+  const [size, setSize] = useState(9);
+  const [label, setLabel] = useState("");
+  const [position, setPosition] = useState(center);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const active = useRef(false);
-  const edit = history.at(-1);
+  const selecting = tool === "cover" || tool === "crop";
 
   useEffect(() => {
-    heading.current?.focus();
-    active.current = true;
+    const modal = dialog.current!;
+    modal.showModal();
     const url = URL.createObjectURL(file);
-    const source = new Image();
-    source.onload = () => {
-      const crop = { left: 0, top: 0, right: source.naturalWidth, bottom: source.naturalHeight };
-      setHistory([{ crop, covers: [] }]);
-      setImage(source);
+    const image = new Image();
+    image.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        restoreFrame(canvas, image, []);
+        source.current = image;
+        frame.current = canvas;
+        setRatio(canvas.width / canvas.height);
+      } catch { setError("Cannot edit this photo on this device."); }
     };
-    source.onerror = () => setError("This photo could not be opened. Remove it or choose another image.");
-    source.src = url;
+    image.onerror = () => setError("Couldn’t open this photo. Try another one.");
+    image.src = url;
     return () => {
-      active.current = false;
-      source.onload = null;
-      source.onerror = null;
+      image.onload = image.onerror = null;
       URL.revokeObjectURL(url);
+      source.current = frame.current = null;
+      modal.close();
     };
   }, [file]);
 
-  const paintPreview = useCallback((canvas: HTMLCanvasElement | null) => {
-    if (canvas && image && edit) {
-      try { paintPhoto(canvas, image, edit); }
-      catch { setError("This device could not display the photo editor. You can remove the photo."); }
-    }
-  }, [image, edit]);
+  useLayoutEffect(() => {
+    const canvas = preview.current, base = frame.current;
+    if (!canvas || !base) return;
+    if (canvas.width !== base.width) canvas.width = base.width;
+    if (canvas.height !== base.height) canvas.height = base.height;
+    canvas.getContext("2d", { alpha: false })?.drawImage(base, 0, 0);
+    if (tool === "text" && label.trim()) annotate(canvas, { kind: "text", value: label.trim(), at: position, size, colour });
+  }, [ratio, history, cursor, tool, label, position, size, colour]);
 
-  function selectTool(next: Tool) {
+  function choose(next?: Tool) {
+    drag.current = null;
     setTool(next);
-    setSelection(startSelection);
-  }
-
-  function point(event: PointerEvent<HTMLDivElement>): Point {
-    const box = event.currentTarget.getBoundingClientRect();
-    return {
-      x: Math.max(0, Math.min(100, 100 * (event.clientX - box.left) / box.width)),
-      y: Math.max(0, Math.min(100, 100 * (event.clientY - box.top) / box.height)),
-    };
-  }
-
-  function moveSelection(event: PointerEvent<HTMLDivElement>) {
-    if (drag.current?.pointer !== event.pointerId) return;
-    const from = drag.current.from;
-    const to = point(event);
-    if (Math.abs(to.x - from.x) < 1 || Math.abs(to.y - from.y) < 1) return;
-    setSelection({
-      left: Math.floor(Math.min(from.x, to.x)), top: Math.floor(Math.min(from.y, to.y)),
-      right: Math.ceil(Math.max(from.x, to.x)), bottom: Math.ceil(Math.max(from.y, to.y)),
-    });
-  }
-
-  function commitSelection() {
-    if (!edit || !tool) return;
-    const box = selectedPixels(selection, edit.crop);
-    const next = tool === "cover" ? { ...edit, covers: [...edit.covers, box] } : { ...edit, crop: box };
-    setHistory([...history, next]);
-    setTool(null);
-  }
-
-  async function save() {
-    if (busy || !edit || !image || tool) return;
-    setBusy(true);
+    setBox(next === "crop" ? crop : cover);
+    setLabel("");
+    setLight(neutral);
+    setPosition(center);
     setError("");
+  }
+
+  function update(next: number, edit?: Edit) {
+    const base = frame.current, image = source.current;
+    if (!base || !image) return;
     try {
-      const canvas = document.createElement("canvas");
-      paintPhoto(canvas, image, edit);
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
-      if (!blob || !blob.size || blob.size > MAX_REPORT_PHOTO_BYTES) {
-        throw new Error("Could not save the edited photo. Try a smaller crop.");
-      }
-      if (active.current) onApply(new File([blob], "edited-photo.jpg", { type: blob.type }));
-    } catch (issue) {
-      if (active.current) setError(issue instanceof Error ? issue.message : "Could not save this edit.");
-    } finally {
-      if (active.current) setBusy(false);
+      if (edit) {
+        applyEdit(base, edit);
+        setHistory([...history.slice(0, cursor), edit]);
+      } else restoreFrame(base, image, history.slice(0, next));
+      setRatio(base.width / base.height);
+      setCursor(next);
+      setError("");
+      if (tool !== "draw") choose();
+    } catch {
+      // Never export a partly replayed history, which could omit a privacy cover.
+      frame.current = null;
+      setRatio(0);
+      setError("Couldn’t finish this edit. Close the editor and try again.");
     }
   }
 
-  const previewRatio = edit ? (edit.crop.right - edit.crop.left) / (edit.crop.bottom - edit.crop.top) : 1;
-  return (
-    <section className={styles.editor} aria-label="Edit photo">
-      <h2 ref={heading} tabIndex={-1}>Edit photo</h2>
-      {tool && <p>{tool === "crop" ? "Select the part to keep." : "Select the details to cover."} Drag on the photo or adjust the edges below.</p>}
-      {!image && !error && <p role="status">Opening photo…</p>}
-      {image && <div
-        className={styles.stage}
-        style={{ width: `min(100%, ${previewRatio * 22}rem)`, aspectRatio: previewRatio }}
-        data-selecting={Boolean(tool)}
-        onPointerDown={(event) => {
-          if (!tool || !event.isPrimary || event.button !== 0) return;
-          drag.current = { from: point(event), pointer: event.pointerId };
-          event.currentTarget.setPointerCapture(event.pointerId);
-        }}
-        onPointerMove={moveSelection}
-        onPointerUp={(event) => { moveSelection(event); drag.current = null; }}
-        onLostPointerCapture={() => { drag.current = null; }}
-      >
-        <canvas ref={paintPreview} role="img" aria-label="Photo preview with current crops and covered areas" />
-        {tool && <span aria-hidden="true" className={styles.selection} data-tool={tool} style={{
-          left: selection.left + "%", top: selection.top + "%",
-          width: (selection.right - selection.left) + "%", height: (selection.bottom - selection.top) + "%",
-        }} />}
-      </div>}
-      {tool && (
-        <>
-          <details className={styles.controls}>
-            <summary>Adjust selection edges</summary>
-            {edgeControls.map(([edge, label]) => {
-              const min = edge === "right" ? selection.left + 1 : edge === "bottom" ? selection.top + 1 : 0;
-              const max = edge === "left" ? selection.right - 1 : edge === "top" ? selection.bottom - 1 : 100;
-              return <label key={edge}>{label} <span>{selection[edge]}%</span>
-                <input type="range" min={min} max={max} value={selection[edge]} aria-label={label}
-                  aria-valuetext={selection[edge] + " percent"} onChange={(e) => setSelection({ ...selection, [edge]: Number(e.target.value) })} />
-              </label>;
-            })}
-          </details>
-          <div className={styles.actions}>
-            <button type="button" onClick={commitSelection}>{tool === "crop" ? "Apply crop" : "Cover selected area"}</button>
-            <button type="button" onClick={() => setTool(null)}>Cancel selection</button>
-          </div>
-        </>
-      )}
-      {!tool && <div className={styles.actions}>
-        <button type="button" disabled={!image || busy} onClick={() => selectTool("crop")}>Crop photo</button>
-        <button type="button" disabled={!image || busy} onClick={() => selectTool("cover")}>Cover details</button>
-        {history.length > 1 && <button type="button" disabled={busy} onClick={() => setHistory(history.slice(0, -1))}>Undo last edit</button>}
-      </div>}
-      {error && <p role="alert" className={styles.error}>{error}</p>}
-      <div className={styles.actions}>
-        <button type="button" className={styles.save} disabled={busy || Boolean(tool) || history.length < 2} onClick={save}>{busy ? "Saving…" : "Use edited photo"}</button>
-        <button type="button" disabled={busy} onClick={onCancel}>Cancel edits</button>
-        <button type="button" className={styles.remove} disabled={busy} onClick={onRemove}>Remove photo</button>
-      </div>
-    </section>
-  );
+  function commit(edit: Edit) { update(cursor + 1, edit); }
+
+  function accept() {
+    if (tool === "crop" || tool === "cover") commit({ kind: tool, box });
+    if (tool === "text") commit({ kind: "text", value: label.trim(), at: position, size, colour });
+    if (tool === "adjust") commit({ kind: "adjust", light });
+    if (tool === "draw") choose();
+  }
+
+  function point(event: PointerEvent<HTMLDivElement>) {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    return { x: clamp((event.clientX - bounds.left) / bounds.width), y: clamp((event.clientY - bounds.top) / bounds.height) };
+  }
+
+  function start(event: PointerEvent<HTMLDivElement>) {
+    if (!event.isPrimary || event.button !== 0 || !tool || tool === "adjust") return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const p = point(event);
+    const gesture: Drag = { id: event.pointerId, start: p, box, points: [p] };
+    drag.current = gesture;
+    if (tool === "text") setPosition(p);
+    if (!selecting) return;
+    const { width, height } = event.currentTarget.getBoundingClientRect();
+    const x = Math.abs(p.x - box.left) < Math.abs(p.x - box.right) ? box.left : box.right;
+    const y = Math.abs(p.y - box.top) < Math.abs(p.y - box.bottom) ? box.top : box.bottom;
+    if (Math.abs(p.x - x) * width <= 22 && Math.abs(p.y - y) * height <= 22) {
+      gesture.anchor = { x: x === box.left ? box.right : box.left, y: y === box.top ? box.bottom : box.top };
+    } else if (p.x < box.left || p.x > box.right || p.y < box.top || p.y > box.bottom) {
+      gesture.anchor = p;
+    }
+  }
+
+  function move(event: PointerEvent<HTMLDivElement>, finish = false) {
+    const d = drag.current;
+    if (!d || d.id !== event.pointerId) return;
+    const p = point(event);
+    if (finish) drag.current = null;
+    if (selecting) {
+      const next = d.anchor ? selection(d.anchor, p) : moveBox(d.box, p.x - d.start.x, p.y - d.start.y);
+      if (next.right - next.left >= .03 && next.bottom - next.top >= .03) setBox(next);
+    }
+    if (tool === "text") setPosition(p);
+    if (tool === "draw" && frame.current && preview.current) {
+      const canvas = preview.current;
+      d.points.push(p);
+      const edit: Edit = { kind: "draw", colour, arrow, points: arrow ? [d.start, p] : d.points, size: weight };
+      if (finish) return commit(edit);
+      if (arrow) canvas.getContext("2d")?.drawImage(frame.current, 0, 0);
+      annotate(canvas, arrow ? edit : { ...edit, points: d.points.slice(-2) });
+    }
+  }
+
+  function nudge(event: KeyboardEvent<HTMLDivElement>) {
+    const dx = Number(event.key === "ArrowRight") - Number(event.key === "ArrowLeft");
+    const dy = Number(event.key === "ArrowDown") - Number(event.key === "ArrowUp");
+    if (!dx && !dy) return;
+    event.preventDefault();
+    if (tool === "text") setPosition({ x: clamp(position.x + dx * .01), y: clamp(position.y + dy * .01) });
+    if (!selecting) return;
+    setBox(event.shiftKey ? { ...box, right: clamp(box.right + dx * .01, box.left + .03),
+      bottom: clamp(box.bottom + dy * .01, box.top + .03) } : moveBox(box, dx * .01, dy * .01));
+  }
+
+  function square() {
+    const w = Math.min(1, 1 / ratio), h = Math.min(1, ratio);
+    setBox({ left: (1 - w) / 2, right: (1 + w) / 2, top: (1 - h) / 2, bottom: (1 + h) / 2 });
+  }
+
+  function save() {
+    if (!frame.current || busy) return;
+    setBusy(true);
+    frame.current.toBlob(blob => {
+      if (!frame.current) return;
+      if (blob && blob.size <= MAX_REPORT_PHOTO_BYTES) {
+        onApply(new File([blob], "edited-photo.jpg", { type: blob.type }));
+      } else {
+        setError("Couldn’t save this image. Try a smaller crop.");
+        setBusy(false);
+      }
+    }, "image/jpeg", .92);
+  }
+
+  const canUndo = !tool || tool === "draw";
+  const applyName = tool === "cover" ? "Cover selected area" : tool === "draw" ? "Done drawing" : "Apply " + tool;
+  return <dialog className={styles.editor} ref={dialog} aria-label="Edit photo" onCancel={event => {
+    event.preventDefault();
+    if (!busy) { if (tool) choose(); else onCancel(); }
+  }}>
+    <div className={styles.top}>
+      <button type="button" aria-label={tool ? "Back to tools" : "Discard edits"} disabled={busy} onClick={() => tool ? choose() : onCancel()}><X /></button>
+      <button type="button" aria-label="Undo" disabled={!canUndo || !cursor || busy || !ratio} onClick={() => update(cursor - 1)}><Undo2 /></button>
+      <button type="button" aria-label="Redo" disabled={!canUndo || cursor === history.length || busy || !ratio} onClick={() => update(cursor + 1)}><Redo2 /></button>
+      <button type="button" aria-label="Rotate clockwise" disabled={!!tool || !ratio || busy} onClick={() => commit({ kind: "rotate" })}><RotateCw /></button>
+      <button type="button" aria-label="Flip horizontally" disabled={!!tool || !ratio || busy} onClick={() => commit({ kind: "flip" })}><FlipHorizontal2 /></button>
+      <button type="button" aria-label="Remove photo" disabled={busy} onClick={onRemove}><Trash2 size={21} /></button>
+    </div>
+    <div className={styles.viewport}>
+      {ratio > 0 ? <div className={styles.frame} style={{ aspectRatio: ratio, width: `min(100cqw, ${ratio * 100}cqh)` }}
+        tabIndex={selecting || tool === "text" ? 0 : -1} onKeyDown={nudge}
+        onPointerDown={start} onPointerMove={event => move(event)} onPointerUp={event => move(event, true)}
+        onPointerCancel={() => { drag.current = null; if (tool === "draw" && frame.current) preview.current?.getContext("2d")?.drawImage(frame.current, 0, 0); }}>
+        <canvas ref={preview} role="img" aria-label="Edited photo preview" style={{ filter: tool === "adjust" ? lightFilter(light) : undefined }} />
+        {selecting && <div className={tool === "crop" ? styles.crop : styles.mask}
+          style={{ inset: `${100 * box.top}% ${100 * (1 - box.right)}% ${100 * (1 - box.bottom)}% ${100 * box.left}%` }}>
+          <i /><i /><i /><i />
+        </div>}
+      </div> : !error && <span role="status">Opening photo…</span>}
+    </div>
+    <div className={styles.panel}>
+      {error && <span role="alert">{error}</span>}
+      {!tool ? <div className={styles.tools}>
+        {tools.map(([key, Icon, name]) => <button key={key} type="button" disabled={!ratio || busy}
+          aria-label={key === "cover" ? "Cover details" : name} onClick={() => choose(key)}><Icon />{name}</button>)}
+        <button type="button" aria-label="Use edited photo" className={styles.done} disabled={busy || !ratio || !cursor} onClick={save}>
+          {busy ? "…" : <Check size={27} />}
+        </button>
+      </div> : <>
+        {tool === "text" && <input type="text" aria-label="Photo text" placeholder="Type here, then tap to place" maxLength={60}
+          autoFocus value={label} onChange={e => setLabel(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); if (label.trim()) accept(); } }} />}
+        {(tool === "text" || tool === "draw") && <div className={styles.palette}>
+          {Object.entries(colours).map(([name, value]) => <button key={name} type="button" aria-label={name} aria-pressed={colour === value}
+            onClick={() => setColour(value)}><i style={{ background: value }} /></button>)}
+          {tool === "draw" && <button type="button" aria-label="Arrow" aria-pressed={arrow} onClick={() => setArrow(!arrow)}><ArrowUpRight /></button>}
+        </div>}
+        {tool === "adjust" && <div className={styles.row}>{adjustments.map(key =>
+          <button key={key} type="button" aria-pressed={setting === key} onClick={() => setSetting(key)}>{key}</button>)}</div>}
+        <div className={styles.row}>
+          {selecting && <span>Drag to move or resize from a corner</span>}
+          {tool === "crop" && <button type="button" onClick={square}>1:1</button>}
+          {tool === "draw" && <input aria-label="Stroke width" type="range" min=".4" max="6" step=".2" value={weight} onChange={e => setWeight(Number(e.target.value))} />}
+          {tool === "text" && <input aria-label="Text size" type="range" min="4" max="24" value={size} onChange={e => setSize(Number(e.target.value))} />}
+          {tool === "adjust" && <><input aria-label={setting} type="range" min="-100" max="100" value={light[setting]}
+            onChange={e => setLight({ ...light, [setting]: Number(e.target.value) })} /><output>{light[setting]}</output></>}
+          <button type="button" className={styles.done} aria-label={applyName} disabled={!ratio || (tool === "text" && !label.trim())} onClick={accept}><Check /></button>
+        </div>
+      </>}
+    </div>
+  </dialog>;
 }

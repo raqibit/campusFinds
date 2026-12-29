@@ -1,3 +1,4 @@
+import { ReportProgress } from "./report-progress";
 import { ReportDescriptionAssistant } from "./report-description-assistant";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, MapPin, ShieldCheck } from "lucide-react";
@@ -17,7 +18,6 @@ import { usePhotoPrivacy } from "./use-photo-privacy";
 import { usePhotoPreviews } from "./use-photo-previews";
 import styles from "./found-report.module.css";
 
-const steps = ["Photo", "Details", "Review"] as const;
 const campusDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Lagos" });
 
 function detailsError(draft: ReportDraft) {
@@ -26,7 +26,6 @@ function detailsError(draft: ReportDraft) {
   if (draft.title.trim().length < 3) return "Give the item a name of at least three characters.";
   if (!draft.category) return "Choose an item category.";
   if (draft.description.trim().length < 10) return "Describe a visible feature in at least 10 characters.";
-  if (draft.privateDetails.trim().length < 10) return "Add a private identifying detail of at least 10 characters.";
   return "";
 }
 
@@ -166,10 +165,7 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
 
   return <main className={"mobile-page create-page " + styles.found}>
     <CompactHeader title="Found report" onBack={back} backDisabled={submitting} />
-    <div className="step-progress">
-      <span>Step {step} of {steps.length} · {steps[step - 1]}</span>
-      <div aria-hidden>{steps.map((name, index) => <i key={name} className={index < step ? "active" : ""} />)}</div>
-    </div>
+    <ReportProgress step={step} />
     {restored && !tool && <div className="draft-note">
       <p><strong>Draft restored.</strong> Add any photos, private clues or map pin again.</p>
       <button type="button" disabled={submitting} onClick={startFresh}>Start fresh</button>
@@ -192,9 +188,9 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
 
     {step === 2 && <form className="mobile-form" onSubmit={review}>
       <SuggestedDetails fields={suggestions.generated} undo={suggestions.undo} />
+      <label><span>Item name</span><input value={draft.title} minLength={3} maxLength={100} required placeholder="Black leather wallet"
+        onChange={event => suggestions.edit({ title: event.target.value })} /></label>
       <div className={styles.pair}>
-        <label><span>Date</span><input type="date" value={draft.date} max={campusDate.format()} required
-          onChange={event => change({ date: event.target.value })} /></label>
         <label><span>Category</span>
           <select value={draft.category} required onChange={event => {
             setIncludeIdPhotos(false);
@@ -205,31 +201,34 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
             {categories.filter(item => item.label !== "All").map(item => <option key={item.label}>{item.label}</option>)}
           </select>
         </label>
+        <label><span>Colour (optional)</span><input value={draft.colour} maxLength={50} placeholder="e.g. Navy blue"
+          onChange={event => suggestions.edit({ colour: event.target.value })} /></label>
       </div>
       {isId && photos.length > 0 && <p className="workflow-note">ID photos are hidden by default. You can check them before publishing.</p>}
-      <label><span>Item name</span><input value={draft.title} minLength={3} maxLength={100} required placeholder="Black leather wallet"
-        onChange={event => suggestions.edit({ title: event.target.value })} /></label>
       <label><span>Public description</span>
         <textarea value={draft.description} minLength={10} maxLength={1000} rows={3} required
           placeholder="Colour, size and visible features. Leave out personal details."
           onChange={event => suggestions.edit({ description: event.target.value })} /></label>
-      <label><span>Colour (optional)</span><input value={draft.colour} maxLength={50} placeholder="e.g. Navy blue"
-        onChange={event => suggestions.edit({ colour: event.target.value })} /></label>
-      <details><summary>Brand or model (optional)</summary>
+      {(initial.draft.brand || initial.draft.model) && <details><summary>Saved brand or model</summary>
         <div className="attribute-fields">
           {(["brand", "model"] as const).map(field => <label key={field}><span>{field === "brand" ? "Brand" : "Model"}</span>
             <input value={draft[field]} maxLength={80} onChange={event => suggestions.edit({ [field]: event.target.value })} /></label>)}
         </div>
-      </details>
+      </details>}
       <ReportDescriptionAssistant accountId={accountId} type="found" category={draft.category} title={draft.title}
         description={draft.description} colour={draft.colour} brand={draft.brand} model={draft.model} onUse={description => suggestions.edit({ description })} />
       <CampusLocationField label="Found at" value={{ label: draft.location, latitude: draft.latitude, longitude: draft.longitude }}
         onChange={place => change({ location: place.label, latitude: place.latitude, longitude: place.longitude })} />
-      <label><span>Private identifying detail · reviewer only</span>
-        <textarea value={draft.privateDetails} minLength={10} maxLength={1000} rows={2} required
-          placeholder="A hidden mark or detail only the owner would know" onChange={event => change({ privateDetails: event.target.value })} />
-        <small>Only authorised claim reviewers see this clue.</small>
-      </label>
+      <label><span>Date</span><input type="date" value={draft.date} max={campusDate.format()} required
+        onChange={event => change({ date: event.target.value })} /></label>
+      <details className={styles.clue}>
+        <summary>Private clue (optional)</summary>
+        <label><span>Private identifying detail</span>
+          <textarea value={draft.privateDetails} maxLength={1000} rows={2}
+            placeholder="A hidden mark only the owner would know" onChange={event => change({ privateDetails: event.target.value })} />
+          <small>Only authorised claim reviewers see this clue.</small>
+        </label>
+      </details>
       {error && <p className="workflow-error" role="alert">{error}</p>}
       <button type="submit" className="primary-app-button">Review report <ArrowRight size={18} aria-hidden /></button>
     </form>}
@@ -262,7 +261,7 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
         Use these photos to look for matching lost reports.
       </label>}
       <div className="privacy-line"><ShieldCheck size={18} aria-hidden />
-        <p>Your private clue and contact details stay out of the public report.</p>
+        <p>Use private chat to agree on collection. Keep proof of ownership private.</p>
       </div>
       <ReportSuggestions draft={draft} waiting={waiting || submitting} />
       {(duplicates.length > 0 || checkFailed) && <div className="lost-duplicates" role="status">

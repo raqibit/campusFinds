@@ -36,7 +36,7 @@ export function ReportDescriptionAssistant({ accountId, type, category, title, d
   }
 
   return <section aria-label="Description assistance" className="workflow-note">
-    <p>Optional AI rewrite uses public details only. Keep private clues out of these fields.</p>
+    <small>AI uses public details only. Keep clues private.</small>
     <button type="button" className="secondary-app-button" onClick={() => void suggest()}
       disabled={!category || title.trim().length < 3 || visible?.pending === true}>
       <Sparkles size={16} aria-hidden="true" /> {visible?.pending ? "Preparing suggestion…" : "Suggest description"}

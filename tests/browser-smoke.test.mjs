@@ -17,6 +17,95 @@ const wallet = {
   photoKinds: ["reference", "actual"], publicDescription: "Black wallet with a zip pocket. ".repeat(12),
 };
 
+async function checkEditor(page, web, engine) {
+  const button = name => page.getByRole("button", { name, exact: true });
+  await page.goto(web + "/?post=found", { waitUntil: "domcontentloaded" });
+  const buffer = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 600;
+    canvas.height = 400;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#a6d4ee";
+    ctx.fillRect(0, 0, 600, 400);
+    ctx.fillStyle = "white";
+    ctx.fillRect(130, 94, 340, 212);
+    ctx.fillStyle = "#203049";
+    ctx.font = "bold 32px sans-serif";
+    ctx.fillText("Test card", 156, 144);
+    ctx.fillText("Private ID", 223, 218);
+    return canvas.toDataURL("image/jpeg").split(",")[1];
+  });
+  await page.getByLabel("Choose from gallery").setInputFiles({ name: "card.jpg", mimeType: "image/jpeg", buffer: Buffer.from(buffer, "base64") });
+  const photo = page.getByAltText("Found item photo 1", { exact: true });
+  await photo.evaluate(img => img.decode());
+  await photo.click();
+  const editor = page.getByRole("dialog", { name: "Edit photo" });
+  const view = editor.locator("canvas");
+  await button("Rotate clockwise").click();
+  await button("Discard edits").click();
+  assert.equal(await photo.evaluate(async img => { await img.decode(); return img.naturalWidth; }), 600);
+  await button("Edit photo").click();
+  await view.waitFor();
+  for (const [width, height] of [[320, 568], [844, 390], [390, 852]]) {
+    await page.setViewportSize({ width, height });
+    const bounds = await editor.boundingBox();
+    assert.equal(bounds.width, width);
+    assert.equal(bounds.height, height);
+    assert.ok(await editor.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1));
+    await button("Cover details").click({ trial: true });
+  }
+  const screenshot = async name => {
+    if (process.env.CAMPUSFIND_TEST_SCREENSHOTS && engine === "chromium") {
+      await page.screenshot({ path: process.env.CAMPUSFIND_TEST_SCREENSHOTS + "/" + name + ".png" });
+    }
+  };
+  await screenshot("editor");
+  await button("Draw").click();
+  await button("Arrow").click();
+  const box = await view.boundingBox();
+  assert.ok(box.width > 300);
+  await page.mouse.move(box.x + 30, box.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 94, box.y + 71, { steps: 5 });
+  await page.mouse.up();
+  await button("Done drawing").click();
+  await button("Text").click();
+  await page.getByLabel("Photo text").fill("Sample");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height * .86);
+  await button("Apply text").click();
+  await button("Adjust").click();
+  await page.getByRole("slider").press("ArrowRight");
+  await button("Apply adjust").click();
+  await button("Cover details").click();
+  await screenshot("editor-cover");
+  await button("Cover selected area").click();
+  const center = () => view.evaluate(canvas => canvas.getContext("2d").getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data[0]);
+  assert.equal(await center(), 17);
+  await button("Undo").click();
+  assert.notEqual(await center(), 17);
+  await button("Redo").click();
+  assert.equal(await center(), 17);
+  await button("Rotate clockwise").click();
+  await button("Flip horizontally").click();
+  await button("Crop").click();
+  await button("1:1").click();
+  await screenshot("editor-crop");
+  await button("Apply crop").click();
+  await button("Use edited photo").click();
+  await editor.waitFor({ state: "detached" });
+  const saved = await photo.evaluate(async img => {
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, -195, -195);
+    return [img.naturalWidth, img.naturalHeight, ctx.getImageData(5, 5, 1, 1).data[0]];
+  });
+  assert.deepEqual(saved.slice(0, 2), [400, 400]);
+  assert.ok(Math.abs(saved[2] - 17) < 4, "The exported JPEG must keep the opaque cover after crop and rotation");
+  await button("Remove").click();
+  await page.evaluate(() => localStorage.removeItem("campusfind.report-draft.v1.guest.found"));
+}
+
 async function checkFoundCamera(page, web) {
   const button = name => page.getByRole("button", { name, exact: typeof name === "string" });
   const form = page.locator("main.create-page");
@@ -111,7 +200,7 @@ async function checkFoundCamera(page, web) {
   await photo.evaluate(img => img.decode());
   assert.notEqual(await photo.getAttribute("src"), first);
   assert.equal(await page.getByAltText("Found item photo 2").count(), 0);
-  await button("Crop or cover details").click();
+  await button("Edit photo").click();
   await button("Cover details").click();
   await button("Cover selected area").click();
   await button("Use edited photo").click();
@@ -129,6 +218,7 @@ async function checkFoundCamera(page, web) {
   await page.getByLabel("Item name", { exact: true }).fill("Card in a sleeve");
   await page.getByRole("combobox", { name: "Category" }).selectOption("Identity card");
   await page.getByLabel("Public description").fill("A brown leather sleeve.");
+  await page.getByText("Private clue (optional)", { exact: true }).click();
   await page.getByLabel(/Private identifying detail/).fill("Private test clue");
   await button("Review report").click();
   const preview = page.getByLabel("Public preview");
@@ -218,6 +308,7 @@ async function checkAssistedReport(page, web) {
   await page.context().setOffline(true);
   await page.getByText(/Public draft saved on this device/).waitFor();
   await page.getByLabel("Item name", { exact: true }).fill("Black folding wallet");
+  await page.getByText("Private clue (optional)", { exact: true }).click();
   await page.getByLabel(/Private identifying detail/).fill(clue);
   await button("Review report").click();
   const preview = page.getByLabel("Public preview");
@@ -409,6 +500,7 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 3
             await checkAssistedReport(page, web);
             reports = [];
           }
+          await checkEditor(page, web, engine);
           // A hanging root probe must not lock the form or require a reload.
           stallRoot = true;
           const before = aliasChecks;
