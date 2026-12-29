@@ -16,7 +16,7 @@ const day = new Intl.DateTimeFormat("en-GB", { timeZone: campusTimeZone, dateSty
 const roomIcons = { study: BookOpen, "campus-life": UsersRound, "lost-found-tips": PackageSearch } as const;
 const preferenceLabels: Record<keyof ChatPreferences, string> = {
   typing: "Show when I’m typing",
-  readReceipts: "Share read receipts",
+  readReceipts: "Share delivery and read receipts",
   shareProfile: "Link my campus profile",
   muted: "Mute conversation",
 };
@@ -86,6 +86,7 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
   const token = session.token;
   const live = useRef<HTMLDivElement>(null);
   const refreshRef = useRef<() => void>(() => undefined);
+  const deliveryRequest = useRef("");
   const readRequest = useRef("");
   const submission = useRef<{ body: string; id: string } | null>(null);
   const [draft, setDraft] = useState("");
@@ -107,6 +108,7 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
   const lastOwn = messages.findLast(message => message.mine);
   const lastIncoming = messages.findLast(message => !message.mine);
   const readThrough = current?.meta.readThrough;
+  const delivered = current?.meta.delivered;
   const seen = current?.meta.seen;
   const preferences = feed?.meta.preferences ?? defaultChatPreferences;
   const subject = feed?.meta.subject;
@@ -146,9 +148,11 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
     refreshRef.current = () => void refresh();
     stream.onmessage = refreshRef.current;
     stream.onerror = refreshRef.current;
+    let ticks = 0;
     const fallback = window.setInterval(() => {
-      if (stream.readyState !== EventSource.OPEN) void refresh();
+      if (!document.hidden && (stream.readyState !== EventSource.OPEN || ++ticks % 6 === 0)) void refresh();
     }, 8000);
+    window.addEventListener("online", refreshRef.current);
     document.addEventListener("visibilitychange", refreshRef.current);
     void refresh();
     const visibilityHandler = refreshRef.current;
@@ -156,6 +160,7 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
       controller.abort();
       stream.close();
       window.clearInterval(fallback);
+      window.removeEventListener("online", visibilityHandler);
       document.removeEventListener("visibilitychange", visibilityHandler);
     };
   }, [before, kind, id, page, token]);
@@ -163,6 +168,16 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
   useEffect(() => {
     if (nearBottom && !before) live.current?.scrollTo({ top: live.current.scrollHeight, behavior: "instant" });
   }, [lastMessage, nearBottom, before]);
+
+  useEffect(() => {
+    if (kind !== "case" || !lastIncoming || closed || before || deliveryRequest.current === lastIncoming._id) return;
+    if (readThrough && comparePosition(readThrough, lastIncoming) >= 0) return;
+    if (nearBottom && !document.hidden && document.hasFocus()) return; // Read implies delivery.
+    deliveryRequest.current = lastIncoming._id;
+    void markChatRead(token, { kind, id }, lastIncoming._id, true).catch(() => {
+      if (deliveryRequest.current === lastIncoming._id) deliveryRequest.current = "";
+    });
+  }, [before, closed, id, kind, lastIncoming, nearBottom, readThrough, token]);
 
   useEffect(() => {
     if (!lastIncoming || closed || before || !nearBottom) return;
@@ -276,7 +291,10 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
               <p>{message.body}</p>
               <div className="chat-bubble-meta">
                 <time dateTime={message.createdAt}>{clock.format(time)}</time>
-                {kind === "case" && message._id === lastOwn?._id && <span>{seen && comparePosition(seen, message) >= 0 ? "Seen" : "Sent"}</span>}
+                {kind === "case" && message._id === lastOwn?._id && <span aria-live="polite">
+                  {seen && comparePosition(seen, message) >= 0 ? "Seen" :
+                    delivered && comparePosition(delivered, message) >= 0 ? "Delivered" : "Sent"}
+                </span>}
                 {kind === "room" && !message.mine && <button type="button" aria-label="Report message" disabled={flagged.includes(message._id)}
                   onClick={() => { setActionIssue(""); setFlagging(message); }}><Flag size={14} aria-hidden="true" /></button>}
               </div>

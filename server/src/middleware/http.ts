@@ -1,3 +1,4 @@
+import { requestHealth } from "../services/request-health.js";
 import type express from "express";
 import { randomUUID } from "node:crypto";
 import cors from "cors";
@@ -32,6 +33,14 @@ export function configureHttp(app: express.Express) {
     }),
   );
   app.use((request, response, next) => {
+    const start = performance.now();
+    if (request.path.startsWith("/api/") && request.method !== "OPTIONS") {
+      response.once("finish", () => {
+        if (!String(response.getHeader("content-type")).includes("text/event-stream")) {
+          requestHealth.record(response.statusCode, performance.now() - start);
+        }
+      });
+    }
     request.id = randomUUID();
     response.setHeader("X-Request-Id", request.id);
     next();

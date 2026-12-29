@@ -336,6 +336,14 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 3
         await page.getByRole("button", { name: "Show map" }).waitFor();
         assert.equal(await page.getByRole("button", { name: "Data saver" }).count(), 0);
         assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+        await page.keyboard.press("Tab");
+        const mapControl = page.getByRole("button", { name: "Show map" });
+        await mapControl.focus();
+        assert.ok(await mapControl.evaluate(el => {
+          const style = getComputedStyle(el);
+          return document.activeElement === el && style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 2 &&
+            style.transitionDuration.split(",").every(value => parseFloat(value) === 0);
+        }), "Keyboard focus must be visible and reduced motion respected");
         for (const width of [320, 360, 375, 390, 414, 768, 1024, 1280, 1440]) {
           await page.setViewportSize({ width, height: 852 });
           const sizes = await page.evaluate(() => ({ viewport: window.innerWidth, page: document.documentElement.scrollWidth }));

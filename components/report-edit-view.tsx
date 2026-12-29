@@ -3,6 +3,7 @@ import { ImagePlus, RefreshCw, X } from "lucide-react";
 import { CompactHeader } from "@/components/campusfind-ui";
 import { CampusLocationField, type ReportLocation } from "@/components/campus-location-field";
 import { categories } from "@/components/report-ui";
+import { usePhotoPrivacy } from "./use-photo-privacy";
 import { usePhotoPreviews } from "@/components/use-photo-previews";
 import { LostReportPhotoEditor } from "@/components/lost-report-photo-editor";
 import type { PhotoKind, TimeWindow } from "@/lib/types";
@@ -114,6 +115,7 @@ function ReportEditor({
   const [kinds, setKinds] = useState(new Map<File, PhotoKind>());
   const [editingPhoto, setEditingPhoto] = useState<File | null>(null);
   const photoUrls = usePhotoPreviews(photos);
+  const privacy = usePhotoPrivacy(photos);
   const [consent, setConsent] = useState(report.consentImageAnalysis);
   const [error, setError] = useState("");
   const [preparing, setPreparing] = useState(false);
@@ -154,7 +156,7 @@ function ReportEditor({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || preparing || editingPhoto || !dirty) return;
+    if (privacy.blocked || saving || preparing || editingPhoto || !dirty) return;
     if (report.type === "lost" && photos.some(file => !kinds.has(file))) {
       setError("Choose what each new photo shows.");
       return;
@@ -374,12 +376,13 @@ function ReportEditor({
             <span>Use actual item photos to look for similar items.</span>
           </label>
         )}
+        {privacy.notice}
         {photoError && <p className="workflow-error" role="alert">{photoError}</p>}
       </section>
 
       {error && <p className="workflow-error" role="alert">{error}</p>}
       <div className="create-footer">
-        <button type="submit" className="primary-app-button" disabled={saving || preparing || !dirty || Boolean(editingPhoto)}>
+        <button type="submit" className="primary-app-button" disabled={privacy.blocked || saving || preparing || !dirty || Boolean(editingPhoto)}>
           {saving ? "Saving changes…" : "Save changes"}
           <RefreshCw size={16} aria-hidden="true" />
         </button>

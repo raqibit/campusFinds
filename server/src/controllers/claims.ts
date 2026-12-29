@@ -1,3 +1,6 @@
+import { env } from "../config/env.js";
+import { embedText } from "../services/local-ai.js";
+import { compareClues, privateModelAllowed } from "../services/ownership.js";
 import { Types } from "mongoose";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -45,11 +48,14 @@ export const submitClaim = asyncRoute(async (request, response) => {
 
   const found = await Report.findOne({ _id: match.foundReport, university: request.auth!.universityId }).select("reporter category status +privateDetails +handoverClaim").lean();
   if (!found || found.handoverClaim || !["open", "matched", "claimed"].includes(found.status)) throw new AppError(409, "This report is closed.", "REPORT_CLOSED");
-  const normalize = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  const clue = normalize(found.privateDetails || "");
-  const mark = normalize(input.privateMark || input.privateDetail);
-  const assessment = { version: "ownership-v1", privateMark: input.privateMark, clueAgreement: clue && clue === mark ? "Exact private clue" : "Compare private clues manually",
-    categoryAgreement: found.category === lostReport.category, hasAttachment: input.proofKeys.length > 0 };
+  const infer = env.FEATURE_PRIVATE_CLUE_AI && privateModelAllowed(env.LOCAL_AI_URL)
+    ? (value: string) => embedText(value, 1500) : undefined;
+  const assessment = {
+    version: "ownership-v2", privateMark: input.privateMark,
+    clueAgreement: await compareClues(found.privateDetails ?? "", input.privateMark ?? "", input.privateDetail, infer),
+    categoryAgreement: match.scoringVersion === "direct-claim" ? null : found.category === lostReport.category,
+    hasAttachment: input.proofKeys.length > 0,
+  };
   const existingClaim = await Claim.findOne({ match: match._id, claimant: request.auth!.userId })
     .select("+privateDetail +proofUrls +proofKeys +evidenceHistory +reviewNote +assessment");
   if (existingClaim) {

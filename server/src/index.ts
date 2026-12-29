@@ -6,7 +6,7 @@ import { connectDatabase } from "./config/database.js";
 import { env } from "./config/env.js";
 import { startMatchingWorker } from "./services/matching-queue.js";
 import { startCampusNotices } from "./services/campus-notices.js";
-import { startPushDelivery } from "./services/push-delivery.js";
+import { pushPublicKey, startPushDelivery } from "./services/push-delivery.js";
 import { startPickupFinalization } from "./services/handover-completion.js";
 
 const launchedAt = Date.now();
@@ -40,7 +40,7 @@ async function start() {
   const stopPushDelivery = startPushDelivery();
   const stopPickupFinalization = startPickupFinalization();
   started = true;
-  console.info(JSON.stringify({ event: "api_ready", elapsedMs: Date.now() - launchedAt }));
+  console.info(JSON.stringify({ event: "api_ready", pushConfigured: Boolean(pushPublicKey), elapsedMs: Date.now() - launchedAt }));
 
   if (Date.parse(process.env.CHECK_PROVIDERS_UNTIL ?? "") > Date.now()) void checkProviders();
 

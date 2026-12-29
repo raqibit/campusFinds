@@ -124,6 +124,8 @@ export async function chatState(scope: ChatScope, userId: string, peerId?: strin
     preferences: preferencesOf(own),
     typingCount: typing.length,
     readThrough: position(own),
+    delivered: own?.readReceipts && peer && peer.readReceipts && peer.deliveredAt && peer.deliveredMessage
+      ? { createdAt: peer.deliveredAt, _id: peer.deliveredMessage } : null,
     seen: own?.readReceipts && peer && peer.readReceipts ? position(peer) : null,
   };
 }
@@ -153,18 +155,21 @@ export async function setChatTyping(scope: ChatScope, userId: string, active: bo
   notifyChat(scope);
 }
 
-export async function markChatRead(scope: ChatScope, userId: string, message: MessagePosition) {
+export async function markChatRead(scope: ChatScope, userId: string, message: MessagePosition, deliveredOnly = false) {
+  const at = deliveredOnly ? "deliveredAt" : "readAt";
+  const id = deliveredOnly ? "deliveredMessage" : "readMessage";
+  const cursor = { [at]: message.createdAt, [id]: message._id };
   const member = { ...scope, user: userId };
-  const inserted = await ChatMember.updateOne(member, { $setOnInsert: { readAt: message.createdAt, readMessage: message._id } }, { upsert: true });
+  const inserted = await ChatMember.updateOne(member, { $setOnInsert: cursor }, { upsert: true });
   if (inserted.upsertedCount) {
     notifyChat(scope);
     return;
   }
   const advanced = await ChatMember.updateOne({ ...member, $or: [
-    { readAt: null },
-    { readAt: { $lt: message.createdAt } },
-    { readAt: message.createdAt, readMessage: { $lt: message._id } },
-  ] }, { $set: { readAt: message.createdAt, readMessage: message._id } });
+    { [at]: null },
+    { [at]: { $lt: message.createdAt } },
+    { [at]: message.createdAt, [id]: { $lt: message._id } },
+  ] }, { $set: cursor });
   if (advanced.modifiedCount) notifyChat(scope);
 }
 

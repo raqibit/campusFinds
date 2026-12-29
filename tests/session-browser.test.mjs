@@ -242,8 +242,29 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   await page.getByLabel("Public preview").waitFor();
   assert.equal(await page.getByText(evidence).count(), 0);
   assert.equal(requests.length, 0, "No media leaves the device before publishing");
-  const submitted = Promise.all([status("uploads", "POST"), status("reports", "POST")]);
+  const duplicateCheck = "**/api/reports/mine?*";
+  await page.route(duplicateCheck, route => {
+    const query = new URL(route.request().url()).searchParams;
+    if (query.get("type") !== "found" || query.get("category") !== "Bag") return route.continue();
+    return route.fulfill({ json: { data: [{ _id: "012345678901234567890123", title: item, type: "found", category: "Bag",
+      location: { label: "Library" }, status: "open" }], meta: { limit: 50, page: 1, total: 1 } } });
+  });
   await button("Publish report").click();
+  await button("Update this report").waitFor();
+  assert.equal(requests.length, 0, "Duplicate warning must precede upload");
+  await page.unroute(duplicateCheck);
+  let uploads = 0;
+  await page.route("**/api/uploads", route => {
+    if (route.request().method() === "POST" && ++uploads === 2) return route.abort("failed");
+    return route.continue();
+  });
+  await button("Report another item").click();
+  await page.getByText(/resume from photo 2/).waitFor();
+  assert.equal(requests.length, 2);
+  requests.pop(); // The intercepted request did not reach storage.
+  await page.unroute("**/api/uploads");
+  const submitted = Promise.all([status("uploads", "POST"), status("reports", "POST")]);
+  await button("Report another item").click();
   assert.deepEqual(await submitted, [201, 201]);
   assert.equal(requests.length, 2);
   await page.getByRole("heading", { name: item, exact: true }).first().waitFor();

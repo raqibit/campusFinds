@@ -13,6 +13,7 @@ import { FoundCamera } from "./found-camera";
 import { VisionPhotoAssistant } from "./vision-photo-assistant";
 import { LostReportMedia, type LostPhoto } from "./lost-report-media";
 import { LostReportPhotoEditor } from "./lost-report-photo-editor";
+import { usePhotoPrivacy } from "./use-photo-privacy";
 import { usePhotoPreviews } from "./use-photo-previews";
 import "./lost-report-wizard.css";
 import { ReportSuggestions } from "@/components/report-suggestions";
@@ -99,6 +100,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
   const heading = useRef<HTMLHeadingElement>(null);
   const files = useMemo(() => photos.map(photo => photo.file), [photos]);
   const urls = usePhotoPreviews(files);
+  const privacy = usePhotoPrivacy(files);
   const sharingPhotos = draft.category !== "Identity card" || includeIdPhotos;
   const publicPhotos = sharingPhotos ? photos : [];
   const step = draft.step;
@@ -189,7 +191,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
   }
 
   async function publish(confirmed = false) {
-    if (posting.current || waiting || navigator.onLine === false) return;
+    if ((publicPhotos.length && privacy.blocked) || posting.current || waiting || navigator.onLine === false) return;
     for (const stage of [1, 2, 3, 4]) {
       const message = stepError(stage, draft, photos, includeIdPhotos);
       if (message) { setEditing(true); go(stage); setError(message); return; }
@@ -263,7 +265,8 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
             onSelect={selectPhotos} onNone={() => { setCamera(false); change({ photoChoice: "none" }); }}
             onKind={(index, kind) => { if (index === 0 && kind !== "actual") clearPhotoSuggestions(); setPhotos(photos.map((photo, i) => index === i ? { ...photo, kind } : photo)); setError(""); }}
             onEdit={setEditPhoto} onRemove={removePhoto} onIncludeIdPhotos={v => { setIncludeIdPhotos(v); setError(""); }} onConsent={setConsent} />}
-          {step === 1 && accountId !== "guest" && !camera && photos[0]?.kind === "actual" && urls[0] && draft.category !== "Identity card" &&
+          {step === 1 && !camera && privacy.notice}
+          {step === 1 && privacy.allowAI && accountId !== "guest" && !camera && photos[0]?.kind === "actual" && urls[0] && draft.category !== "Identity card" &&
             <VisionPhotoAssistant key={urls[0]} url={urls[0]} type="lost" onAccept={hint => {
               if (draft.category && draft.category !== hint.category) {
                 setError("The suggested category differs from your selection. Check the item details manually.");
@@ -320,6 +323,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
               </select></label>
           </div>}
           {step === 5 && <>
+            {sharingPhotos && privacy.notice}
             <h3 className="lost-preview-label">Public preview</h3>
             <ReportSuggestions draft={draft} waiting={waiting} />
             <article className="lost-preview">
@@ -354,7 +358,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
         <div className="create-footer">
           {step < 5 ? <button key="continue" disabled={preparing} type="submit" className="primary-app-button">
             {editing ? "Save and return to review" : step === 4 ? "Review lost report" : "Continue"} <ArrowRight size={18} /></button>
-            : <button key="publish" type="button" className="primary-app-button" disabled={busy || waiting}
+            : <button key="publish" type="button" className="primary-app-button" disabled={busy || waiting || (sharingPhotos && privacy.blocked)}
               onClick={() => void publish(duplicates.length > 0 || checkFailed)}>
               {busy ? (pending === "checking" ? "Checking…" : "Publishing…") : waiting ? "Waiting for connection" : duplicates.length ? "Report another item" :
                 checkFailed ? "Publish anyway" : publishLabel || "Publish lost report"} <ArrowRight size={18} /></button>}
