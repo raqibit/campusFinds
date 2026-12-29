@@ -80,6 +80,8 @@ For a deployment check set `CHECK_PROVIDERS_UNTIL` to a UTC ISO timestamp a few 
 
 ## Roles, backup and recovery
 
+For a local rehearsal, start a disposable MongoDB instance on loopback port 27439 or set `DRILL_PORT` to its port. With MongoDB Database Tools in PATH, run `node scripts/restore-drill.mjs`. It ignores application URLs, restores synthetic records into a second generated database, compares documents and indexes, and removes its own fixtures. This does not verify a live Atlas or media backup.
+
 Before database changes, pause writes and background jobs. Back up the private bucket alongside Atlas and retain a manifest with object keys and counts. Run MongoDB Database Tools on an encrypted volume. Use restricted configuration files outside the repository containing the source read-only URI and an isolated restore URI. Confirm the database name and use an empty restore destination.
 
 ```sh

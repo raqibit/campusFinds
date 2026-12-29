@@ -58,6 +58,13 @@ export function RecoveryOverview({ token, onQueue }: { token: string; onQueue: (
           <span>Open claim queue <ArrowUpRight size={16} aria-hidden="true" /></span>
         </button>
       </div>
+      {data.operations && <section className="trend-panel">
+        <h3>Needs attention now</h3>
+        <p>{data.operations.overdue} claims waiting over 48 hours · {data.operations.awaitingEvidence} awaiting evidence · {data.operations.openFlags} open community reports</p>
+        <h3>API health</h3>
+        <p>{data.operations.health.requests} requests · {data.operations.health.errors} server errors · {data.operations.health.slow} took at least 2 seconds</p>
+        <p className="trend-subtitle">Last 15 minutes on this server. Counts reset on restart.</p>
+      </section>}
       {data.cohort && <section className="trend-panel">
         <h3>Recovery within {data.cohort.followUpDays} days</h3>
         <p>{data.cohort.eligible

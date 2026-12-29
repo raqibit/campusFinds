@@ -330,8 +330,8 @@ export function AdminView({
                   <section className="admin-evidence">
                     {claim.assessment && (
                       <p>
-                        <strong>Preliminary checks</strong> · {claim.assessment.clueAgreement} ·{" "}
-                        {claim.assessment.categoryAgreement ? "Categories agree" : "Conflicting categories"}
+                        <strong>Review hints only</strong> · {claim.assessment.clueAgreement} ·{" "}
+                        {claim.assessment.categoryAgreement == null ? "Direct claim, no independent category" : claim.assessment.categoryAgreement ? "Categories agree" : "Conflicting categories"}
                         {claim.assessment.privateMark && <span> · Claimed mark: {claim.assessment.privateMark}</span>}
                       </p>
                     )}

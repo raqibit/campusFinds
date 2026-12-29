@@ -6,6 +6,7 @@ import { Claim } from "../models/claim.js";
 import { CampusStatus } from "../models/campus-status.js";
 import { AuditEvent } from "../models/audit-event.js";
 import { Handover } from "../models/handover.js";
+import { requestHealth } from "../services/request-health.js";
 import { ForumFlag } from "../models/forum-flag.js";
 import { ForumReply } from "../models/forum-reply.js";
 import { ForumThread } from "../models/forum-thread.js";
@@ -39,15 +40,24 @@ export const getOverview = asyncRoute(async (request, response) => {
   const end = new Date();
   end.setUTCHours(24, 0, 0, 0);
   const start = new Date(end.getTime() - query.days * 86400000);
-  const [summary, queue, selfRecovered, cohort] = await Promise.all([
+  const overdueBefore = new Date(Date.now() - 48 * 3600_000);
+  const [summary, queue, selfRecovered, cohort, openFlags] = await Promise.all([
     campusReturnStats(Report.db.db!, university, start, end),
-    Claim.aggregate([{ $match: { status: "pending" } },
+    Claim.aggregate([{ $match: { status: { $in: ["pending", "more_evidence"] } } },
       { $lookup: { from: "matches", localField: "match", foreignField: "_id", as: "pair" } },
-      { $match: { "pair.university": university } }, { $count: "total" }]),
+      { $match: { "pair.university": university } },
+      { $group: { _id: null,
+        total: { $sum: { $cond: [{ $eq: ["$status", "pending"] }, 1, 0] } },
+        overdue: { $sum: { $cond: [{ $and: [{ $eq: ["$status", "pending"] }, { $lt: ["$updatedAt", overdueBefore] }] }, 1, 0] } },
+        awaitingEvidence: { $sum: { $cond: [{ $eq: ["$status", "more_evidence"] }, 1, 0] } },
+      } }]),
     Report.countDocuments({ university, resolution: "self_recovered", isSample: { $ne: true } }),
     recoveryCohort(Report.db.db!, university, start, end),
+    ForumFlag.countDocuments({ university, status: "open" }),
   ]);
-  response.json({ data: { ...summary, pending: queue[0]?.total ?? 0, selfRecovered, cohort, stations: reportingStations() } });
+  response.json({ data: { ...summary, pending: queue[0]?.total ?? 0,
+    operations: { overdue: queue[0]?.overdue ?? 0, awaitingEvidence: queue[0]?.awaitingEvidence ?? 0, openFlags, health: requestHealth.snapshot() },
+    selfRecovered, cohort, stations: reportingStations() } });
 });
 
 export const getHandoverAgenda = asyncRoute(async (request, response) => {
@@ -126,15 +136,17 @@ export const listForumFlags = asyncRoute(async (request, response) => {
   const statusIds = flags.filter(flag => flag.targetType === "status").map(flag => flag.targetId);
   const messageIds = flags.filter(flag => flag.targetType === "room_message").map(flag => flag.targetId);
   const [threads, replies, statuses, messages] = await Promise.all([
-    ForumThread.find({ _id: { $in: threadIds } }).populate("author", "fullName").populate("topic", "title slug").lean(),
-    ForumReply.find({ _id: { $in: replyIds } }).populate("author", "fullName").lean(),
+    ForumThread.find({ _id: { $in: threadIds }, university: request.auth!.universityId }).populate("author", "fullName").populate("topic", "title slug").lean(),
+    ForumReply.find({ _id: { $in: replyIds } })
+      .populate("thread", "_id", undefined, { university: request.auth!.universityId })
+      .populate("author", "fullName").lean(),
     CampusStatus.find({ _id: { $in: statusIds }, university: request.auth!.universityId, hiddenAt: null, expiresAt: { $gt: new Date() } })
       .select("body +imageKey").lean(),
     RoomMessage.find({ _id: { $in: messageIds }, university: request.auth!.universityId, hiddenAt: null }).select("body room").lean(),
   ]);
   const targetById = new Map<string, unknown>([
     ...threads.map((thread) => [thread._id.toString(), thread] as const),
-    ...replies.map((reply) => [reply._id.toString(), reply] as const),
+    ...replies.filter(reply => reply.thread).map(reply => [reply._id.toString(), { ...reply, thread: reply.thread._id }] as const),
     ...statuses.map(status => [status._id.toString(), { id: status._id, body: status.body, hasPhoto: Boolean(status.imageKey) }] as const),
     ...messages.map(message => [message._id.toString(), { id: message._id, body: message.body, room: message.room }] as const),
   ]);
@@ -155,9 +167,9 @@ export const reviewForumFlag = asyncRoute(async (request, response) => {
   }
   if (input.action === "hide") {
     if (flag.targetType === "thread") {
-      const current = await ForumThread.findById(flag.targetId).select("status");
+      const current = await ForumThread.findOne({ _id: flag.targetId, university: request.auth!.universityId }).select("status");
       if (!current) throw new AppError(404, "The reported forum content no longer exists.", "FORUM_CONTENT_NOT_FOUND");
-      if (current.status !== "hidden") await ForumThread.updateOne({ _id: flag.targetId, status: { $ne: "hidden" } }, { status: "hidden" });
+      if (current.status !== "hidden") await ForumThread.updateOne({ _id: flag.targetId, university: request.auth!.universityId, status: { $ne: "hidden" } }, { status: "hidden" });
     } else if (flag.targetType === "status") {
       await CampusStatus.updateOne({ _id: flag.targetId, university: request.auth!.universityId, hiddenAt: null },
         { $set: { hiddenAt: new Date() } });
@@ -167,14 +179,16 @@ export const reviewForumFlag = asyncRoute(async (request, response) => {
       if (message) notifyChat({ university: request.auth!.universityId, kind: "room", conversation: message.room });
     } else {
       const current = await ForumReply.findById(flag.targetId).select("thread status");
-      if (!current) throw new AppError(404, "The reported forum content no longer exists.", "FORUM_CONTENT_NOT_FOUND");
+      if (!current || !await ForumThread.exists({ _id: current.thread, university: request.auth!.universityId })) {
+        throw new AppError(404, "The reported forum content no longer exists.", "FORUM_CONTENT_NOT_FOUND");
+      }
       if (current.status === "visible") {
-        const hidden = await ForumReply.findOneAndUpdate({ _id: flag.targetId, status: "visible" }, { status: "hidden" }).select("thread");
+        const hidden = await ForumReply.findOneAndUpdate({ _id: flag.targetId, thread: current.thread, status: "visible" }, { status: "hidden" }).select("thread");
         if (hidden) await ForumThread.updateOne({ _id: hidden.thread, replyCount: { $gt: 0 } }, { $inc: { replyCount: -1 } });
       }
     }
   } else if (input.action === "lock") {
-    const locked = await ForumThread.findByIdAndUpdate(flag.targetId, { status: "locked" });
+    const locked = await ForumThread.findOneAndUpdate({ _id: flag.targetId, university: request.auth!.universityId, status: { $ne: "hidden" } }, { status: "locked" });
     if (!locked) throw new AppError(404, "The reported discussion no longer exists.", "FORUM_CONTENT_NOT_FOUND");
   }
   flag.status = input.action === "dismiss" ? "dismissed" : "resolved";

@@ -15,6 +15,8 @@ const chatMemberSchema = new Schema({
   readReceipts: { type: Boolean, default: defaultChatPreferences.readReceipts },
   shareProfile: { type: Boolean, default: defaultChatPreferences.shareProfile },
   muted: { type: Boolean, default: defaultChatPreferences.muted },
+  deliveredAt: Date,
+  deliveredMessage: Types.ObjectId,
   readAt: Date,
   readMessage: Types.ObjectId,
 }, { timestamps: true });
