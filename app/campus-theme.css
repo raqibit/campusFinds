@@ -228,15 +228,19 @@
 
 .home-alert-action svg { width: 20px; height: 20px; }
 
-.alert-badge-dot {
+.unread-total {
   position: absolute;
-  top: 7px;
-  right: 8px;
-  width: 9px;
-  height: 9px;
+  top: -4px;
+  right: -5px;
+  min-width: 21px;
+  padding: 1px 4px;
   border: 2px solid var(--surface);
-  border-radius: 50%;
-  background: var(--red);
+  border-radius: 99px;
+  background: #ab293f;
+  color: white;
+  font-size: .72rem;
+  font-weight: 700;
+  line-height: 1.35;
 }
 
 /* Main Page Containers */
@@ -452,16 +456,6 @@
 .phone-stage .browse-card .browse-card-image { width: 100%; height: auto; aspect-ratio: 4 / 3; border-radius: 0; }
 .browse-card :is(h3, p, small) { max-width: 100%; padding-inline: 13px; }
 .browse-card h3 { overflow: visible; white-space: normal; font-weight: 650; line-height: 1.35; margin-top: 11px; }
-.browse-card-excerpt {
-  margin: 2px 0 8px;
-  color: var(--muted);
-  font-size: var(--text-caption);
-  line-height: 1.45;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
 .browse-card small { margin-top: auto; color: var(--soft); }
 
 @media (min-width: 980px) {
@@ -1155,9 +1149,16 @@
 .lost-published p { color: var(--muted); line-height: 1.5; margin: 0 0 8px; }
 
 .mobile-app :is(button, a, input, textarea, select, summary, [tabindex]):focus-visible {
-  outline: 3px solid currentColor;
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
   scroll-margin-block: 6rem;
 }
 .mobile-app .lost-duplicates { overflow-wrap: anywhere; }
 .mobile-app .lost-duplicates label { display: block; padding-block: .75rem; }
+
+.phone-stage .app-bottom-nav > button.post-fab { background: #f4cf80; color: #15392e; box-shadow: none; }
+.phone-stage .app-bottom-nav > button.post-fab:hover { background: #ffdf9e; }
+.mobile-app :is(.workflow-error, .workflow-note, .alert-card) { overflow-wrap: anywhere; }
+@media (max-width: 899px) {
+  .mobile-app :is(input:not([type="checkbox"], [type="radio"]), textarea, select) { font-size: max(16px, 1rem); }
+}

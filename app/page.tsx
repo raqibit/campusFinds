@@ -4,12 +4,15 @@ import { webConfig } from "@/lib/client-config";
 
 export default function Home() {
   if (webConfig.mode === "configuration" || webConfig.mode === "maintenance") {
+    const unconfigured = webConfig.mode === "configuration";
     return (
       <main className="phone-stage">
         <div className="mobile-app">
           <section className="mobile-empty" aria-labelledby="service-title">
             <h1 id="service-title">CampusFind is temporarily unavailable</h1>
-            <p>The lost-and-found service for {campusName} will be available once service is restored.</p>
+            <p>{unconfigured
+              ? "This build has no API connection configured. Please contact the CampusFind team."
+              : `The ${campusName} service is undergoing maintenance. Please try again later.`}</p>
             <form action="/" method="get">
               <button className="secondary-app-button" type="submit">Try again</button>
             </form>

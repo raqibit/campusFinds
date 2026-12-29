@@ -118,6 +118,7 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
   useEffect(() => {
     const controller = new AbortController();
     const scope = { kind, id };
+    let typingActive = false;
     let loading = false;
     let queued = false;
     let blocked = false;
@@ -131,6 +132,7 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
           queued = false;
           const result = await listChatMessages(token, scope, before, controller.signal);
           if (controller.signal.aborted) return;
+          typingActive = result.meta.typingCount > 0;
           setFeed({ ...result, page });
           setLoadIssue("");
         } while (queued && !controller.signal.aborted);
@@ -149,8 +151,9 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
     stream.onmessage = refreshRef.current;
     stream.onerror = refreshRef.current;
     let ticks = 0;
+    // A lost typing-stop event must not leave the indicator visible until the next poll.
     const fallback = window.setInterval(() => {
-      if (!document.hidden && (stream.readyState !== EventSource.OPEN || ++ticks % 6 === 0)) void refresh();
+      if (!document.hidden && !loading && (typingActive || stream.readyState !== EventSource.OPEN || ++ticks % 6 === 0)) void refresh();
     }, 8000);
     window.addEventListener("online", refreshRef.current);
     document.addEventListener("visibilitychange", refreshRef.current);

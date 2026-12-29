@@ -1,3 +1,4 @@
+import { interactiveQueryMs } from "../config/database-policy.js";
 import { Types } from "mongoose";
 import { Claim } from "../models/claim.js";
 import { Match } from "../models/match.js";
@@ -18,7 +19,7 @@ export async function recoverySummaries(items: { _id: Types.ObjectId; university
     { $unwind: "$reports" }, { $match: { reports: { $in: ids } } },
     { $group: { _id: { report: "$reports", claimant: "$claimant" }, approved: { $max: "$approved" } } },
     { $group: { _id: "$_id.report", claimants: { $sum: 1 }, approved: { $max: "$approved" } } },
-  ]);
+  ]).option({ maxTimeMS: interactiveQueryMs });
   const byReport = new Map(rows.map(row => [String(row._id), row]));
   for (const item of items) {
     const entry = byReport.get(String(item._id));
