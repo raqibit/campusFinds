@@ -113,8 +113,13 @@ export function createBackendReadiness(options: {
       const wake = () => backoff.abort();
       interrupt = wake;
       signal.addEventListener("abort", wake, { once: true });
-      await pause(Math.min(Math.max(0, deadline - Date.now()), delay * (0.8 + Math.random() * 0.4)), backoff.signal);
+      const remaining = Math.max(0, deadline - Date.now());
+      const retryDelay = delay * (0.8 + Math.random() * 0.4);
+      await pause(Math.min(remaining, retryDelay), backoff.signal);
       signal.removeEventListener("abort", wake);
+      // A timer capped at the deadline can wake a millisecond early. Only an
+      // explicit retry should start a new probe in that final interval.
+      if (remaining <= retryDelay && !backoff.signal.aborted) break;
       delay = Math.min(delay * 2, 8_000);
     }
     if (!signal.aborted) {
