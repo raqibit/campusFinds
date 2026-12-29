@@ -561,7 +561,7 @@ export function DetailView({
     }).catch(() => {});
     return () => controller.abort();
   }, [report.id, report.isSample, ownReport, token]);
-  const mine = ownReport || (ownerCheck?.id === report.id && ownerCheck.token === token && ownerCheck.mine);
+  const mine = ownReport || Boolean(ownerCheck && ownerCheck.id === report.id && ownerCheck.token === token && ownerCheck.mine);
   const pin = reportPin(report);
   const images = report.images?.length ? report.images : report.image ? [report.image] : [];
   const attrPairs = [

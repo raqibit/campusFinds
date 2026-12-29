@@ -7,7 +7,7 @@ test("safe API reads recover and writes are sent once after an ambiguous timeout
     configurable: true,
     value: { location: { hostname: "127.0.0.1", href: "http://127.0.0.1:3000/" } },
   });
-  const { register, searchReports } = await import("../../lib/api");
+  const { getPublicReport, register, searchReports } = await import("../../lib/api");
   const { backend } = await import("../../lib/connection");
   t.after(() => backend.offline());
   const requests: string[] = [];
@@ -24,6 +24,7 @@ test("safe API reads recover and writes are sent once after an ambiguous timeout
       if (++reads === 1) return new Response("Render restart", { status: 502 });
       return Response.json({ data: [], meta: { total: 0 } });
     }
+    if (path === "/api/reports/report-id") return Response.json({ data: [] });
     if (path === "/api/auth/register") {
       writes++;
       assert.equal(options?.method, "POST");
@@ -36,6 +37,7 @@ test("safe API reads recover and writes are sent once after an ambiguous timeout
   assert.equal(reads, 2);
   assert.deepEqual(requests, ["/api/reports", "/ready", "/api/reports"],
     "Public browsing skips the initial probe but checks availability before retrying a failed read");
+  await assert.rejects(getPublicReport("report-id"), { code: "INVALID_RESPONSE" });
   await assert.rejects(register({ fullName: "Test Account", email: "test@ui.edu.ng", password: "fixture password" }), { code: "API_UNAVAILABLE" });
   await backend.ensure();
   assert.equal(writes, 1);

@@ -51,6 +51,7 @@ jobs:
       - run: npm run test:web
       - run: npm run test:proxy
       - name: Verify Community sessions with third-party cookies blocked
+        timeout-minutes: 8
         if: github.event_name == 'pull_request'
         env:
           NODE_ENV: test

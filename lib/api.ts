@@ -1164,7 +1164,12 @@ export function getReportOwnership(token: string, id: string, signal: AbortSigna
 }
 
 export async function getPublicReport(id: string, signal?: AbortSignal) {
-  return (await request<{ data: ApiReport }>("/reports/" + encodeURIComponent(id), { signal })).data;
+  const result = await request<{ data: ApiReport }>("/reports/" + encodeURIComponent(id), { signal });
+  const report = result?.data;
+  if (typeof report?._id !== "string" || report._id.toLowerCase() !== id.toLowerCase()) {
+    throw new ApiRequestError("This report couldn’t be loaded. Try again.", 502, "INVALID_RESPONSE");
+  }
+  return report;
 }
 
 export interface BelongingInput {

@@ -1425,6 +1425,20 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     assert.deepEqual((await transcript(finder)).data[0]?.sender, { label: "Owner" });
   });
 
+  test("a chat tab closed during authorisation never opens an event stream", async () => {
+    const { openChatStream, notifyChat } = await import("../src/services/chat-state.js");
+    const { IncomingMessage, ServerResponse } = await import("node:http");
+    const { Socket } = await import("node:net");
+    const socket = new Socket();
+    const response = new ServerResponse(new IncomingMessage(socket)) as import("express").Response;
+    response.destroy();
+    socket.destroy();
+    const scope = { kind: "room", university: "test", conversation: "campus-life" } as const;
+    for (let count = 0; count < 10; count++) openChatStream(scope, "closed-tab", response);
+    notifyChat(scope);
+    assert.equal(response.headersSent, false);
+  });
+
   test("campus rooms count unread messages, protect profiles and send reports to moderation", async () => {
     const { owner, finder, admin } = await createFixture();
     const path = "/api/chat-rooms";
