@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowRight, BellOff, BookOpen, Flag, MapPin, MessageCircle, PackageSearch, Send, Settings2, ShieldCheck, UsersRound } from "lucide-react";
 import { CompactHeader } from "@/components/campusfind-ui";
 import { ReportImage } from "@/components/report-ui";
@@ -9,7 +9,7 @@ import {
 } from "@/lib/api";
 import { campusTimeZone } from "@/lib/campus";
 import { campusProfileLink } from "@/lib/campus-profile-link";
-import { defaultChatPreferences, type ChatPreferences } from "@/server/src/config/chat";
+import { campusRooms, defaultChatPreferences, type ChatPreferences } from "@/server/src/config/chat";
 
 const clock = new Intl.DateTimeFormat("en-GB", { timeZone: campusTimeZone, hour: "numeric", minute: "2-digit" });
 const day = new Intl.DateTimeFormat("en-GB", { timeZone: campusTimeZone, dateStyle: "medium" });
@@ -74,10 +74,11 @@ function ChatSubject({ item, onPickup }: { item: NonNullable<ApiChatMeta["subjec
   </section>;
 }
 
-function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
+function LiveChat({ session, address, room, onBack, onPickup, showToast, navigation }: {
+  navigation?: ReactNode;
   session: ApiSession;
   address: ChatAddress;
-  room?: ApiChatRoom;
+  room?: Pick<ApiChatRoom, "title" | "description">;
   onBack: () => void;
   onPickup?: (id: string) => void;
   showToast: (message: string) => void;
@@ -253,11 +254,11 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
     } finally { setFlagBusy(false); }
   }
 
-  return <main className="mobile-page live-chat-page">
-    <CompactHeader title={room?.title || "Recovery chat"} onBack={onBack} />
+  return <main className={navigation ? "mobile-page live-chat-page public-room" : "mobile-page live-chat-page"}>
+    {navigation || <CompactHeader title={room?.title || "Recovery chat"} onBack={onBack} />}
     {subject && <ChatSubject item={subject} onPickup={onPickup} />}
     <div className="live-chat-toolbar">
-      <p>{room ? <><UsersRound size={16} aria-hidden="true" /> Campus members</> : <><ShieldCheck size={16} aria-hidden="true" /> Private conversation</>}
+      <p>{room ? <><UsersRound size={16} aria-hidden="true" /> {navigation ? "Campus Life · All members" : "Campus members"}</> : <><ShieldCheck size={16} aria-hidden="true" /> Private conversation</>}
         {preferences.muted && <BellOff size={15} aria-label="Muted" />}</p>
       {!closed && <details className="chat-settings">
         <summary><Settings2 size={16} aria-hidden="true" /> Chat settings</summary>
@@ -325,9 +326,9 @@ function LiveChat({ session, address, room, onBack, onPickup, showToast }: {
         </div>}
         <form className="chat-compose" onSubmit={event => void send(event)}>
           <label className="sr-only" htmlFor="live-chat-draft">Write a message</label>
-          <textarea id="live-chat-draft" rows={2} maxLength={2000} value={draft} onBlur={typing.stop}
+          <textarea id="live-chat-draft" rows={navigation ? 1 : 2} maxLength={2000} value={draft} onBlur={typing.stop}
             onChange={event => { setDraft(event.target.value); typing.update(preferences.typing && Boolean(event.target.value.trim())); }}
-            placeholder="Write a message…" required disabled={sendBusy} />
+            placeholder={navigation ? "Message Campus Life…" : "Write a message…"} required disabled={sendBusy} />
           <button type="submit" className="primary-app-button" aria-label="Send message" disabled={sendBusy || !draft.trim()}>
             {sendBusy ? "Sending…" : <Send size={18} aria-hidden="true" />}
           </button>
@@ -345,6 +346,11 @@ export function ChatView({ session, matchId, onBack, onPickup, showToast }: {
       <p className="workflow-note">Open a match alert or active claim to chat privately.</p></main>;
   }
   return <LiveChat key={matchId} session={session} address={{ kind: "case", id: matchId }} onBack={onBack} onPickup={onPickup} showToast={showToast} />;
+}
+
+export function CampusLifeChat(props: Pick<Parameters<typeof LiveChat>[0], "session" | "onBack" | "showToast" | "navigation">) {
+  const room = campusRooms.find(entry => entry.id === "campus-life")!;
+  return <LiveChat {...props} address={{ kind: "room", id: room.id }} room={room} />;
 }
 
 export function CampusRoomsView({ session, onBack, showToast }: { session: ApiSession; onBack: () => void; showToast: (message: string) => void }) {

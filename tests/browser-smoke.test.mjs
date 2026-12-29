@@ -36,13 +36,18 @@ async function checkFoundCamera(page, web) {
   await button(/I found an item/).waitFor();
   assert.equal(await page.evaluate(() => window.requests.length), 0);
   await button(/I lost an item/).click();
-  await page.getByRole("heading", { name: "Add a photo of your item" }).waitFor();
+  await page.getByRole("dialog", { name: "Item camera" }).waitFor();
   await page.waitForFunction(() => document.querySelector("video")?.videoWidth > 0);
   const picker = page.getByLabel("Add item photos");
   const choosing = page.waitForEvent("filechooser");
   assert.equal(await page.locator(".app-toast").count(), 0, "Old report alerts must not cover camera controls");
   await button("Gallery").click({ trial: true });
   const rect = await page.locator("video").boundingBox();
+  const viewport = page.viewportSize();
+  assert.equal(rect.width, viewport.width);
+  assert.equal(rect.height, viewport.height);
+  const galleryButton = await button("Gallery").boundingBox();
+  assert.ok(galleryButton.x < viewport.width / 4 && galleryButton.y > viewport.height / 2);
   const input = await page.context().newCDPSession(page);
   const point = y => [{ x: rect.x + rect.width / 2, y: rect.y + y }];
   try {
@@ -332,7 +337,22 @@ test("guest browsing and reporting fit mobile and desktop layouts", { timeout: 3
 
         // An old profile setting must not suppress report images after an upgrade.
         await page.evaluate(() => localStorage.setItem("campusfind.data-saver", "on"));
-        await page.reload({ waitUntil: "domcontentloaded" });
+        // The public list must work even while both health-check routes are pending.
+        const probePath = /\/ready(?:\?|$)/;
+        const gate = Promise.withResolvers();
+        await page.route(probePath, async route => {
+          await gate.promise;
+          await route.continue().catch(() => undefined);
+        });
+        try {
+          const feed = page.waitForResponse(res => new URL(res.url()).pathname === "/api/reports");
+          await page.reload({ waitUntil: "domcontentloaded" });
+          assert.equal((await feed).status(), 200);
+          await page.getByRole("heading", { name: "No matching campus reports" }).waitFor();
+        } finally {
+          gate.resolve();
+          await page.unroute(probePath);
+        }
         await page.getByRole("button", { name: "Show map" }).waitFor();
         assert.equal(await page.getByRole("button", { name: "Data saver" }).count(), 0);
         assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");

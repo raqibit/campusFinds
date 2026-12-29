@@ -63,7 +63,7 @@ export function FoundReportPhotos({ photos, previews, tool, onTool, onPhotos, on
   return <section className={styles.photos} aria-label="Found item photos">
     <p className={styles.hint}>{photo ? "Cover names, numbers and faces before sharing." :
       "Keep names, ID numbers and faces out of the frame."}</p>
-    {tool === "camera" ? <FoundCamera onGallery={canAdd ? () => document.getElementById("found-report-gallery")?.click() : undefined} onCancel={() => onTool(null)}
+    {tool === "camera" ? <FoundCamera onSkip={photo ? undefined : () => { onTool(null); onNext(); }} onGallery={canAdd ? () => document.getElementById("found-report-gallery")?.click() : undefined} onCancel={() => onTool(null)}
       onCapture={file => select([file], replace)}
       onError={message => { onTool(null); setError(message); }} />
       : photo ? <PhotoTray urls={previews} active={active} alt="Found item photo" onActive={setActive}

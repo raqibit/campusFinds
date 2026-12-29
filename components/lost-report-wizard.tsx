@@ -1,3 +1,4 @@
+import { noticedMissing } from "@/lib/report-mapping";
 import { ReportDescriptionAssistant } from "./report-description-assistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, PackageOpen } from "lucide-react";
@@ -251,7 +252,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
       : <form noValidate onSubmit={event => { event.preventDefault(); if (step < 5) advance(); }}>
         <section className="create-step lost-step">
           <h2 ref={heading} tabIndex={-1}>{headings[step - 1]}</h2>
-          {step === 1 && camera && <FoundCamera onGallery={() => document.getElementById("lost-report-gallery")?.click()}
+          {step === 1 && camera && <FoundCamera onSkip={photos.length ? undefined : () => { setCamera(false); change({ photoChoice: "none", step: editing ? 5 : 2 }); }} onGallery={() => document.getElementById("lost-report-gallery")?.click()}
             onCapture={file => selectPhotos([file])} onCancel={() => setCamera(false)}
             onError={message => { setCamera(false); setError(message); }} />}
           {step === 1 && <LostReportMedia camera={camera} onCamera={() => setCamera(true)} photos={photos} urls={urls} noPhoto={draft.photoChoice === "none"}
@@ -336,7 +337,7 @@ export function LostReportWizard({ accountId, waiting, prefill, onBack, onPublis
               <h3>{report.title}</h3><p>{report.description}</p>
               <p>{[report.category, draft.colour, draft.brand, draft.model].filter(Boolean).join(" · ")}</p>
               <p>{draft.locationUnknown ? "Last-seen location unknown" : `Last seen at ${report.location}`}
-                {report.noticedAt && <><br />Noticed missing at {report.noticedAt}</>}</p>
+                {report.noticedAt && <><br />{noticedMissing(report.noticedAt)}</>}</p>
               <p>{[report.date, report.timeWindow].filter(Boolean).join(" · ")}</p>
             </article>
             <div className="lost-actions">{stages.slice(0, 4).map((stage, i) => <button type="button" key={stage} disabled={busy}

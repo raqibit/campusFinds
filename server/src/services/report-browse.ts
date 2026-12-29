@@ -7,6 +7,7 @@ import { reportFieldsForDisplay } from "../presenters/report.js";
 import type { reportQuerySchema } from "../validation/reports.js";
 import { activeCampusId } from "./campus-workspace.js";
 import { interpretReportSearch, reportPageTotal } from "./report-search.js";
+import { recoverySummaries } from "./recovery-summary.js";
 import { publicReportFilter } from "./report-visibility.js";
 
 export async function browseReports(query: z.infer<typeof reportQuerySchema>) {
@@ -38,6 +39,9 @@ export async function browseReports(query: z.infer<typeof reportQuerySchema>) {
     .skip((query.page - 1) * query.limit)
     .limit(query.limit)
     .lean();
-  const total = await reportPageTotal(query.page, query.limit, items.length, () => Report.countDocuments(filter).maxTimeMS(interactiveQueryMs).exec());
-  return { items, meta: { page: query.page, limit: query.limit, total } };
+  const [total, summary] = await Promise.all([
+    reportPageTotal(query.page, query.limit, items.length, () => Report.countDocuments(filter).maxTimeMS(interactiveQueryMs).exec()),
+    recoverySummaries(items),
+  ]);
+  return { items, summary, meta: { page: query.page, limit: query.limit, total } };
 }

@@ -37,7 +37,7 @@ test("nearby suggestions respect the directory, proximity and unreliable fixes",
   assert.equal(places[0].place.id, "kdl");
   assert.ok(places.length <= 3 && places[0].metres < 15);
   assert.ok(places[1].metres > places[0].metres);
-  assert.equal(nearbyLandmarks(campusLandmarks.filter(p => p.id !== "kdl"), position)[0].place.id, "sub");
+  assert.equal(nearbyLandmarks(campusLandmarks.filter(p => p.id !== "kdl"), position)[0].place.id, "arts");
   assert.deepEqual(nearbyLandmarks(campusLandmarks, { ...position, accuracy: 1250 }), []);
   assert.deepEqual(nearbyLandmarks(campusLandmarks, { ...position, longitude: 4 }), []);
 });

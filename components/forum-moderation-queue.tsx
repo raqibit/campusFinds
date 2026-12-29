@@ -57,7 +57,7 @@ export default function ForumModerationQueue({ session, showToast }: { session: 
       const reporter = typeof flag.reporter === "string" ? "CampusFind student" : flag.reporter.fullName;
       return <article className="forum-flag-card" key={flag._id}>
         <div className="forum-flag-heading"><span><AlertTriangle size={16} /></span><div><strong>{flag.reason.replaceAll("_", " ")}</strong><small>Reported by {reporter} · {new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" }).format(new Date(flag.createdAt))}</small></div></div>
-        {thread ? <><h2>{thread.title}</h2><p>{thread.body}</p></> : reply ? <p>{reply.body}</p> : status ? <>
+        {thread ? <>{thread.title && <h2>{thread.title}</h2>}<p>{thread.body}</p></> : reply ? <p>{reply.body}</p> : status ? <>
           <h3>Campus status</h3>
           {status.body && <p>{status.body}</p>}
           {status.hasPhoto && (

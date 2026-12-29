@@ -95,10 +95,10 @@ export const listThreads = asyncRoute(async (request, response) => {
 
 export const createThread = asyncRoute(async (request, response) => {
   const input = z.object({
-    title: z.string().trim().min(5).max(120),
-    body: z.string().trim().min(10).max(3000),
+    title: z.string().trim().min(5).max(120).optional(),
+    body: z.string().trim().min(1).max(3000),
   }).parse(request.body);
-  assertNoContactDetails(`${input.title}\n${input.body}`);
+  assertNoContactDetails(`${input.title ?? ""}\n${input.body}`);
   const topic = await findTopic(String(request.params.slug));
   const thread = await ForumThread.create({
     university: request.auth!.universityId,

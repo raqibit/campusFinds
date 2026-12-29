@@ -5,19 +5,19 @@ export async function installWalletCamera(page) {
     navigator.mediaDevices.getUserMedia = async ({ audio, video }) => {
       if (audio !== false || video.facingMode.ideal !== "environment") throw new Error("Expected a rear camera");
       const scene = document.createElement("canvas");
-      scene.width = 1280;
-      scene.height = 960;
+      scene.width = 720;
+      scene.height = 1440;
       const context = scene.getContext("2d");
       function draw() {
         context.fillStyle = "#dedcd4";
-        context.fillRect(0, 0, 1280, 960);
+        context.fillRect(0, 0, scene.width, scene.height);
         context.fillStyle = "#171818";
         context.beginPath();
-        context.roundRect(220, 180, 840, 600, 28);
+        context.roundRect(110, 540, 500, 360, 18);
         context.fill();
         context.strokeStyle = "#363633";
         context.lineWidth = 6;
-        context.strokeRect(240, 200, 800, 560);
+        context.strokeRect(125, 555, 470, 330);
       }
       draw();
       const stream = scene.captureStream(10);

@@ -78,6 +78,9 @@ export function notifyChat(scope: ChatScope) {
 }
 
 export function openChatStream(scope: ChatScope, userId: string, response: Response) {
+  // A tab can leave while the room or case permissions are still resolving.
+  // Its close event may already have fired, so do not reserve a stream or timer.
+  if (response.destroyed || response.closed || response.writableEnded) return;
   const current = streamCounts.get(userId) ?? 0;
   if (current >= 8) throw new AppError(429, "Close a chat tab to reconnect live updates.", "CHAT_STREAM_LIMIT");
   streamCounts.set(userId, current + 1);
@@ -91,7 +94,7 @@ export function openChatStream(scope: ChatScope, userId: string, response: Respo
   // SSE comments keep proxies alive without triggering database reads on idle clients.
   const heartbeat = setInterval(() => response.write(": keepalive\n\n"), 15_000);
   const expiry = setTimeout(() => response.end(), 60000);
-  response.on("close", () => {
+  response.once("close", () => {
     clearInterval(heartbeat);
     clearTimeout(expiry);
     updates.off(key, wake);

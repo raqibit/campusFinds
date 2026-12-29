@@ -135,6 +135,10 @@ test("email verification and cookie sessions remain consistent across retries", 
   assert.deepEqual(refreshed.map(response => response.status).sort(), [204, 401]);
   const renewed = cookies(refreshed.find(response => response.status === 204)!);
   assert.notEqual(first, renewed);
+  const refreshOnly = renewed.split("; ").filter(part => part.startsWith("campusfind_refresh=")).join("");
+  const pending = await read("/me?optional=true", refreshOnly);
+  assert.equal(pending.status, 401);
+  assert.equal(pending.headers.getSetCookie().length, 0);
   assert.equal((await write("/refresh", {}, first)).status, 401);
   assert.equal((await read("/me", renewed)).status, 200);
   assert.equal(await UserSession.countDocuments({ user: account.id }), 1);
@@ -147,6 +151,15 @@ test("email verification and cookie sessions remain consistent across retries", 
   const second = cookies(login);
   assert.equal((await write("/logout-all", {}, renewed)).status, 204);
   assert.equal((await read("/me", second)).status, 401);
+  for (const stale of [second, refreshOnly]) {
+    const guest = await read("/me?optional=true", stale);
+    assert.equal(guest.status, 204);
+    assert.match(guest.headers.get("cache-control") ?? "", /no-store/);
+    const cleared = guest.headers.getSetCookie();
+    assert.equal(cleared.length, 2);
+    assert.ok(cleared.some(value => value.startsWith("campusfind_access=; Path=/;")));
+    assert.ok(cleared.some(value => value.startsWith("campusfind_refresh=; Path=/api/auth;")));
+  }
   assert.equal((await write("/refresh", {}, renewed)).status, 401);
   assert.equal(await PushDevice.countDocuments({ user: account.id }), 0);
 

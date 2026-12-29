@@ -21,3 +21,26 @@ test("older reports remain readable and managed images follow the active proxy",
   assert.equal(unknown.category, "Other");
   assert.equal(unknown.title, "Campus item");
 });
+
+test("report labels separate when the item went missing from when it was posted", async () => {
+  const { mapApiReport, displayReportLocation, noticedMissing } = await import("../../lib/report-mapping");
+  const item = mapApiReport({
+    _id: "unknown", type: "lost", category: "Keys", title: "Keys", status: "open", publicDescription: "",
+    location: { label: "Location unknown", unknown: true, noticedAt: "In the lecture room" },
+    happenedAt: null, createdAt: "2026-12-21T23:30:00Z",
+  });
+  assert.equal(displayReportLocation(item), "Noticed missing in the lecture room");
+  assert.equal(noticedMissing("KDL"), "Noticed missing at KDL");
+  assert.equal(item.date, "Posted 22 Dec");
+  assert.equal(item.happenedAt, null);
+});
+
+test("only known landmark names receive fallback pins and explicit pins take precedence", async () => {
+  const { reportPin } = await import("../../lib/nearby-landmarks");
+  assert.equal(reportPin({ location: "Law Faculty" })?.landmark, true);
+  assert.equal(reportPin({ location: "Faculty of Arts" })?.landmark, true);
+  assert.equal(reportPin({ location: "KDL", locationUnknown: true }), null);
+  assert.equal(reportPin({ location: "Near a lecture hall" }), null);
+  assert.deepEqual(reportPin({ location: "KDL", latitude: 7.441, longitude: 3.899 }),
+    { latitude: 7.441, longitude: 3.899, landmark: false });
+});

@@ -1,7 +1,8 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, BookOpen, Flag, LayoutGrid, LockKeyhole, MessageCircle, Plus, Send, UsersRound, X } from "lucide-react";
+import { ArrowLeft, BookOpen, Flag, LayoutGrid, LockKeyhole, MessageCircle, Plus, Send, X } from "lucide-react";
 import { CompactHeader, Pagination } from "@/components/campusfind-ui";
 import { CampusStatusView } from "@/components/campus-status-view";
 import { CampusFollowButton, CampusPeopleView } from "@/components/campus-people-view";
@@ -91,15 +92,17 @@ function TopicIcon({ kind, size = 18 }: { kind: ApiForumTopic["kind"]; size?: nu
   return kind === "studies" ? <BookOpen size={size} aria-hidden="true" /> : <MessageCircle size={size} aria-hidden="true" />;
 }
 
+const CampusLifeChat = dynamic(() => import("./chat-view").then(module => module.CampusLifeChat));
+
 function ForumBanner({ guest, onAction }: { guest: boolean; onAction: () => void }) {
   return <header className="forum-banner">
     <div>
       <h1>Campus <em>community</em></h1>
-      <p>Share an update, start a discussion or find people to study with.</p>
+      <p>Chat with students, share campus updates or find a study group.</p>
     </div>
     <button type="button" className="forum-banner-action" onClick={onAction}>
       {guest ? <LockKeyhole size={17} aria-hidden="true" /> : <Plus size={18} aria-hidden="true" />}
-      {guest ? "Sign in to join" : "New discussion"}
+      {guest ? "Sign in to join" : "New post"}
     </button>
   </header>;
 }
@@ -179,25 +182,25 @@ export default function ForumView({
   const [selectedId, setSelectedId] = useState(initialThreadId ?? null);
   const [discussion, setDiscussion] = useState<OpenDiscussion>();
   const [campusProfileId, setCampusProfileId] = useState(initialProfileId ?? null);
-  const [communityView, setCommunityView] = useState<"feed" | "people">("feed");
+  const [communityView, setCommunityView] = useState<"chat" | "feed" | "people" | "status">(token !== undefined && !initialThreadId && !initialProfileId ? "chat" : "feed");
   const [peopleQuery, setPeopleQuery] = useState<CampusPeopleQuery>({ q: "", page: 1, scope: "campus" });
   const [statusScope, setStatusScope] = useState<CampusMemberScope>("campus");
   const [composeOpen, setComposeOpen] = useState(false);
   const [composeTopic, setComposeTopic] = useState("");
-  const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [replyBody, setReplyBody] = useState("");
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
   const [flagTarget, setFlagTarget] = useState<FlagTarget | null>(null);
-  const composerTitle = useRef<HTMLInputElement>(null);
+  const composerBody = useRef<HTMLTextAreaElement>(null);
   const forumHeading = useRef<HTMLHeadingElement>(null);
   const communityPage = useRef<HTMLElement>(null);
   const currentKey = `${filter ?? ""}/${page}/${revision}`;
+  const feedVisible = communityView === "feed" && !campusProfileId;
   const peopleVisible = token !== undefined && communityView === "people";
 
   useEffect(() => {
-    if (token === undefined) return;
+    if (token === undefined || !feedVisible) return;
     const controller = new AbortController();
     void listForumTopics(token, controller.signal).then(topics => {
       if (!controller.signal.aborted) setDirectory({ topics });
@@ -205,10 +208,10 @@ export default function ForumView({
       if (!controller.signal.aborted) setDirectory({ topics: [], error: issue instanceof Error ? issue.message : "Topics could not be loaded." });
     });
     return () => controller.abort();
-  }, [token, revision]);
+  }, [token, revision, feedVisible]);
 
   useEffect(() => {
-    if (token === undefined || peopleVisible || selectedId || campusProfileId) return;
+    if (token === undefined || !feedVisible || selectedId) return;
     const controller = new AbortController();
     void listForumThreads(token, { slug: filter ?? undefined, page, signal: controller.signal }).then(result => {
       if (!controller.signal.aborted) setFeed({ key: currentKey, data: result.data, total: result.meta.total });
@@ -216,7 +219,7 @@ export default function ForumView({
       if (!controller.signal.aborted) setFeed({ key: currentKey, data: [], total: 0, error: issue instanceof Error ? issue.message : "Discussions could not be loaded." });
     });
     return () => controller.abort();
-  }, [token, filter, page, currentKey, peopleVisible, selectedId, campusProfileId]);
+  }, [token, filter, page, currentKey, feedVisible, selectedId]);
 
   useEffect(() => {
     if (token === undefined || !selectedId) return;
@@ -250,7 +253,7 @@ export default function ForumView({
   }, [readyThreadId]);
 
   useEffect(() => {
-    if (!selectedId && composeOpen && topics.length) composerTitle.current?.focus();
+    if (!selectedId && composeOpen && topics.length) composerBody.current?.focus();
   }, [selectedId, composeOpen, topics.length]);
 
   function selectFilter(slug: TopicFilter) {
@@ -260,7 +263,7 @@ export default function ForumView({
 
   function openComposer() {
     setCommunityView("feed");
-    setComposeTopic(activeTopic?.slug ?? "");
+    setComposeTopic(activeTopic?.slug ?? "fun-and-interests");
     setFormError("");
     setComposeOpen(true);
   }
@@ -290,11 +293,11 @@ export default function ForumView({
   async function submitThread(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const topic = topics.find(item => item.slug === composeTopic);
-    if (!topic || !title.trim() || !body.trim() || busy) return;
+    if (!topic || !body.trim() || busy) return;
     setBusy(true);
     setFormError("");
     try {
-      const input = { title: title.trim(), body: body.trim() };
+      const input = { body: body.trim() };
       const now = new Date().toISOString();
       const thread: ApiForumThread = token !== undefined ? await createForumThread(token, topic.slug, input) : {
         ...input, _id: `demo-thread-${crypto.randomUUID()}`, topic: topic._id,
@@ -304,12 +307,11 @@ export default function ForumView({
       if (previewMode) setLocalThreads(items => [thread, ...items]);
       closeComposer();
       setComposeTopic("");
-      setTitle("");
       setBody("");
       setPage(1);
       refresh(value => value + 1);
       openThread(thread._id);
-      showToast("Discussion posted");
+      showToast("Post published");
     } catch (issue) {
       setFormError(issue instanceof Error ? issue.message : "Your discussion could not be posted.");
     } finally {
@@ -396,16 +398,26 @@ export default function ForumView({
   if (campusProfileId && token !== undefined && session) return <ForumMemberProfile key={campusProfileId} id={campusProfileId}
     viewerId={session.user.id} token={token} onBack={() => setCampusProfileId(null)} />;
 
+  const navigation = token !== undefined && <nav className="campus-tabs" aria-label="Community views">
+    <button type="button" aria-pressed={communityView === "chat"} onClick={() => setCommunityView("chat")}>Chat</button>
+    <button type="button" aria-pressed={feedVisible} onClick={() => setCommunityView("feed")}>Posts</button>
+    <button type="button" aria-pressed={communityView === "status"} onClick={() => setCommunityView("status")}>Status</button>
+    <button type="button" aria-pressed={peopleVisible} onClick={openPeople}>People</button>
+    <button type="button" onClick={onRooms}>Rooms</button>
+  </nav>;
+  if (communityView === "chat" && session && token !== undefined) {
+    return <CampusLifeChat session={session} navigation={navigation} onBack={() => setCommunityView("feed")} showToast={showToast} />;
+  }
   const detailTopic = detail && (typeof detail.thread.topic === "object"
     ? detail.thread.topic : topics.find(topic => topic._id === detail.thread.topic));
   const formTopic = topics.find(topic => topic.slug === composeTopic);
   return <main ref={communityPage} className={`mobile-page forum-page${selectedId ? " forum-reading" : ""}`}>
     {selectedId ? <>
-      <button type="button" className="forum-back" disabled={busy} onClick={closeThread}><ArrowLeft size={17} aria-hidden="true" />Back to discussions</button>
+      <button type="button" className="forum-back" disabled={busy} onClick={closeThread}><ArrowLeft size={17} aria-hidden="true" />Back to posts</button>
       {detail ? <section className="forum-detail" aria-labelledby="forum-thread-title">
         <article className="forum-original-post">
           {detailTopic && <span className="forum-topic-tag"><TopicIcon kind={detailTopic.kind} size={14} />{topicLabel(detailTopic)}</span>}
-          <h1 id="forum-thread-title" ref={forumHeading} tabIndex={-1}>{detail.thread.title}</h1>
+          <h1 id="forum-thread-title" ref={forumHeading} tabIndex={-1} className={detail.thread.title ? undefined : "sr-only"}>{detail.thread.title || "Campus post"}</h1>
           <div className="forum-thread-author">{authorLabel(detail.thread.author)} <time dateTime={detail.thread.createdAt}>{dateLabel(detail.thread.createdAt)}</time></div>
           <p>{detail.thread.body}</p>
           {token !== undefined && <button type="button" className="forum-report-button" onClick={() => setFlagTarget({ type: "thread", id: detail.thread._id })}><Flag size={15} aria-hidden="true" />Report discussion</button>}
@@ -428,18 +440,16 @@ export default function ForumView({
       </section> : detailResult?.error ? <div className="forum-empty"><p role="alert">{detailResult.error}</p><button type="button" className="secondary-app-button" onClick={() => refresh(value => value + 1)}>Try again</button></div>
         : <p className="workflow-note" role="status">Opening discussion…</p>}
     </> : <>
-      {token !== undefined && <nav className="community-views" aria-label="Community views">
-        <button type="button" aria-pressed={!peopleVisible} onClick={() => setCommunityView("feed")}><MessageCircle size={18} aria-hidden="true" /> Feed</button>
-        <button type="button" aria-pressed={peopleVisible} onClick={openPeople}><UsersRound size={18} aria-hidden="true" /> People</button>
-        <button type="button" onClick={onStudyGroups}><BookOpen size={18} aria-hidden="true" /> Study groups</button>
-        <button type="button" onClick={onRooms}><MessageCircle size={18} aria-hidden="true" /> Rooms</button>
-      </nav>}
-      {peopleVisible && token !== undefined ? <CampusPeopleView token={token} query={peopleQuery} onQuery={setPeopleQuery} onProfile={setCampusProfileId} /> : <>
-        <ForumBanner guest={false} onAction={openComposer} />
-        {token !== undefined && session && (
-          <CampusStatusView token={token} memberId={session.user.id} scope={statusScope} onScope={setStatusScope} onPeople={openPeople} onProfile={setCampusProfileId}
-            onReport={id => setFlagTarget({ type: "status", id })} onGroup={onOpenGroup} showToast={showToast} />
-        )}
+      {navigation}
+      {peopleVisible && token !== undefined ? <CampusPeopleView token={token} query={peopleQuery} onQuery={setPeopleQuery} onProfile={setCampusProfileId} />
+      : communityView === "status" && token !== undefined && session ? (
+        <CampusStatusView token={token} memberId={session.user.id} scope={statusScope} onScope={setStatusScope} onPeople={openPeople} onProfile={setCampusProfileId}
+          onReport={id => setFlagTarget({ type: "status", id })} onGroup={onOpenGroup} showToast={showToast} />
+      ) : <>
+        {token !== undefined ? <div className="community-heading">
+          <button type="button" className="forum-text-button" onClick={onStudyGroups}><BookOpen size={16} aria-hidden /> Study groups</button>
+          <button className="forum-banner-action" type="button" onClick={openComposer}><Plus size={16} aria-hidden /> New post</button>
+        </div> : <ForumBanner guest={false} onAction={openComposer} />}
         {previewMode && <p className="forum-preview-note">Preview mode. New posts and replies stay in this session.</p>}
         <div className="forum-workspace">
           <nav className="forum-topics" aria-label="Discussion topics">
@@ -454,38 +464,36 @@ export default function ForumView({
             </div>}
             {directory?.error && <p className="workflow-error" role="alert">{directory.error} <button className="forum-text-button" type="button" onClick={() => refresh(value => value + 1)}>Retry</button></p>}
             {composeOpen && <form className="forum-compose-card" onSubmit={submitThread} aria-labelledby="forum-compose-title">
-              <h2 id="forum-compose-title">New discussion</h2>
+              <h2 id="forum-compose-title">New post</h2>
               <div className="forum-field"><label htmlFor="forum-compose-topic">Topic</label><select id="forum-compose-topic" value={composeTopic} onChange={event => setComposeTopic(event.target.value)} required>
                 <option value="">{topics.length ? "Choose a topic" : "Topics unavailable"}</option>
                 {topics.map(topic => <option key={topic.slug} value={topic.slug}>{topicLabel(topic)}</option>)}
               </select></div>
-              <label><span>Title</span><input ref={composerTitle} value={title} onChange={event => setTitle(event.target.value)} minLength={5} maxLength={120} required /></label>
-              <label><span>Message</span><textarea value={body} onChange={event => setBody(event.target.value)} minLength={10} maxLength={3000} rows={4} required /></label>
+              <label><span className="sr-only">Message</span><textarea ref={composerBody} placeholder="What’s happening on campus?" value={body} onChange={event => setBody(event.target.value)} maxLength={3000} rows={3} required /></label>
               <span className="forum-form-note">Keep phone numbers and email addresses out of the forum.</span>
               {formError && <p className="workflow-error" role="alert">{formError}</p>}
-              <div className="forum-form-actions"><button type="button" className="secondary-app-button" disabled={busy} onClick={closeComposer}>Cancel</button><button type="submit" className="primary-app-button" disabled={busy || !formTopic}>{busy ? "Posting…" : "Post discussion"}<Send size={16} aria-hidden="true" /></button></div>
+              <div className="forum-form-actions"><button type="button" className="secondary-app-button" disabled={busy} onClick={closeComposer}>Cancel</button><button type="submit" className="primary-app-button" disabled={busy || !formTopic || !body.trim()}>{busy ? "Posting…" : "Publish post"}<Send size={16} aria-hidden="true" /></button></div>
             </form>}
             <header className="forum-feed-heading">
-              <h2 id="forum-feed-title">{activeTopic ? topicLabel(activeTopic) : "Recent discussions"}</h2>
-              {!loading && !currentFeed?.error && total > 0 && <span>{total} {total === 1 ? "discussion" : "discussions"}</span>}
+              <h2 id="forum-feed-title">{activeTopic ? topicLabel(activeTopic) : "Recent posts"}</h2>
+              {!loading && !currentFeed?.error && total > 0 && <span>{total} {total === 1 ? "post" : "posts"}</span>}
             </header>
-            {loading ? <p className="workflow-note" role="status">Loading discussions…</p> :
+            {loading ? <p className="workflow-note" role="status">Loading posts…</p> :
               currentFeed?.error ? <div className="forum-empty"><p role="alert">{currentFeed.error}</p><button type="button" className="secondary-app-button" onClick={() => refresh(value => value + 1)}>Try again</button></div> :
               visibleThreads.length ? <div className="forum-thread-list">{visibleThreads.map(thread => {
                 const topic = typeof thread.topic === "object" ? thread.topic : topics.find(item => item._id === thread.topic);
                 return <article className="forum-thread-card" key={thread._id}>
                   <button type="button" className="forum-thread-open" onClick={() => openThread(thread._id)}>
                     {topic && <span className="forum-topic-tag"><TopicIcon kind={topic.kind} size={14} />{topicLabel(topic)}</span>}
-                    <strong>{thread.title}</strong>
+                    {thread.title && <strong>{thread.title}</strong>}
                     <span className="forum-thread-excerpt">{thread.body}</span>
                     <span className="forum-thread-foot"><span className="forum-thread-author">{authorName(thread.author)} <time dateTime={thread.lastActivityAt}>{dateLabel(thread.lastActivityAt)}</time></span><ThreadMeta thread={thread} /></span>
                   </button>
                 </article>;
               })}</div> : <div className="forum-empty">
                 <span className="forum-topic-icon studies"><MessageCircle size={21} aria-hidden="true" /></span>
-                <h3>{page > 1 ? "No more discussions" : "Start the first discussion"}</h3>
+                <h3>{page > 1 ? "No more posts" : "Share the first post"}</h3>
                 {page === 1 && <p>Ask a question or invite other students to study.</p>}
-                {page === 1 && !composeOpen && <button type="button" className="secondary-app-button" onClick={openComposer}><Plus size={17} aria-hidden="true" />New discussion</button>}
               </div>}
             {!loading && !currentFeed?.error && <Pagination label="Discussion pages" page={page} pageCount={Math.min(500, Math.ceil(total / forumPageSize))} onPage={setPage} />}
           </section>

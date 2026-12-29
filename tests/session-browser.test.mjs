@@ -55,7 +55,7 @@ async function registerRegularStudent(t, browser, web) {
   assert.equal(user.email, address);
   assert.equal(user.studentType, "regular");
   assert.equal(user.matricNumber, "219888");
-  await button("New discussion").waitFor();
+  await button("Chat").waitFor();
 }
 
 test(`Community and report uploads using ${direct ? "direct localhost" : "the Next proxy"}, refresh and logout`, { timeout: 300_000 }, async t => {
@@ -118,7 +118,7 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   await button("Log in with school email").click();
   await page.getByLabel("School email", { exact: true }).fill(user.email);
   await page.getByLabel("Password", { exact: true }).fill(password);
-  const endpoints = ["auth/login", "auth/me", "forum/topics", "forum/threads", "statuses"];
+  const endpoints = ["auth/login", "auth/me", "chat-rooms/campus-life/messages"];
   const checks = Promise.all(endpoints.map(path => status(path)));
   await button("Sign in").click();
   assert.deepEqual(await checks, endpoints.map(() => 200));
@@ -150,18 +150,33 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   await page.reload({ waitUntil: "domcontentloaded" });
   assert.equal(await refreshed, 204);
   await button("Community").click();
-  await button("New discussion").waitFor();
-  await page.getByText("Study group at the library", { exact: true }).waitFor();
+  await button("Chat").waitFor();
+  await page.getByRole("log").waitFor();
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("campusfind_session"))), hint);
   for (const width of [320, 360, 375, 390, 414, 768, 1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: 852 });
-    const overflow = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll(".app-scroll, .community-views")]
+    const overflow = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll(".app-scroll, .campus-tabs")]
       .filter(element => element.scrollWidth > element.clientWidth + 1)
       .map(element => [element.className, element.clientWidth, element.scrollWidth]));
     assert.deepEqual(overflow, [], `Community overflows at ${width}px`);
   }
   await page.setViewportSize({ width: 393, height: 852 });
   const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: "#4683cf" } }).png().toBuffer();
+  const quick = page.getByRole("textbox", { name: "Write a message" });
+  await quick.fill("  ");
+  assert.ok(await button("Send message").isDisabled());
+  const message = "Does anyone know the library hours today?";
+  await quick.fill(message);
+  const sent = status("chat-rooms/campus-life/messages", "POST");
+  await button("Send message").click();
+  assert.equal(await sent, 201);
+  await page.getByRole("log").getByText(message, { exact: true }).waitFor();
+  await button("Status").click();
+  await page.getByText("Study group at the library", { exact: true }).waitFor();
+  await button("Chat").click();
+  await page.getByRole("log").getByText(message, { exact: true }).waitFor();
+  assert.equal(await page.getByRole("log").getByText(message, { exact: true }).count(), 1);
+  await button("Status").click();
   await button("Add status").click();
   const statusPhoto = page.getByAltText("Selected status photo");
   await page.getByLabel("Add a photo", { exact: true }).setInputFiles({ name: "blue.png", mimeType: "image/png", buffer: png });
@@ -177,19 +192,21 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   const statusImage = page.locator(".status-card img").first();
   await statusImage.scrollIntoViewIfNeeded();
   await statusImage.evaluate(img => img.decode());
-  await button("New discussion").click();
-  await page.locator("#forum-compose-topic").selectOption("fun-and-interests");
-  const title = "Library collection desk";
-  await page.locator(".forum-compose-card input").fill(title);
-  await page.locator(".forum-compose-card textarea").fill("What time does collection start at the library?");
-  await button("Post discussion").click();
-  await page.getByRole("heading", { name: title, exact: true }).waitFor();
+  const forum = Promise.all(["forum/topics", "forum/threads"].map(path => status(path)));
+  await button("Posts").click();
+  assert.deepEqual(await forum, [200, 200]);
+  await button("New post").click();
+  assert.equal(await page.locator(".forum-compose-card input").count(), 0);
+  const postBody = "Open today?";
+  await page.locator(".forum-compose-card textarea").fill(postBody);
+  await button("Publish post").click();
+  await page.locator(".forum-original-post").getByText(postBody, { exact: true }).waitFor();
   const reply = "I will check with the desk today.";
   await page.locator("#forum-reply").fill(reply);
   await button("Reply").click();
   await page.locator(".forum-reply-card").getByText(reply).waitFor();
-  await button("Back to discussions").click();
-  await page.getByText(title, { exact: true }).first().waitFor();
+  await button("Back to posts").click();
+  await page.getByText(postBody, { exact: true }).first().waitFor();
   const people = status("profiles");
   await button("People").click();
   assert.equal(await people, 200);
@@ -327,7 +344,7 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   assert.deepEqual(await picture.evaluate(async img => {
     await img.decode();
     return [img.naturalWidth, img.naturalHeight];
-  }), [1280, 960]);
+  }), [Math.round(1440 * 393 / 852), 1440], "The saved photo matches the visible portrait crop");
   await button("Use suggested details").click();
   assert.equal(await page.getByLabel("Item name", { exact: true }).inputValue(), "Black wallet");
   assert.equal(await page.getByRole("combobox", { name: "Category", exact: true }).inputValue(), "Wallet");
@@ -414,7 +431,7 @@ test(`Community and report uploads using ${direct ? "direct localhost" : "the Ne
   await second.getByLabel("School email", { exact: true }).fill(claimant.email);
   await second.getByLabel("Password", { exact: true }).fill(password);
   await click("Sign in");
-  await second.getByRole("button", { name: "New discussion", exact: true }).waitFor();
+  await second.getByRole("button", { name: "Chat", exact: true }).waitFor();
   await second.goto(web + "/?report=" + foundData._id, { waitUntil: "domcontentloaded" });
   await second.getByRole("heading", { name: "Black wallet", exact: true }).first().waitFor();
   await click("This may be mine");

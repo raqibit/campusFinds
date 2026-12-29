@@ -72,6 +72,15 @@ export async function createLoginSession(user: { id: string; universityId: strin
   return setSessionCookies(response, user.id, user.universityId, session.id, refreshToken);
 }
 
+// An absent access cookie can still belong to a live refresh session.
+export async function hasLiveRefresh(request: Request) {
+  const token = cookieValue(request, refreshCookie);
+  if (!token) return false;
+  return Boolean(await UserSession.exists({
+    refreshTokenHash: hash(token), revokedAt: null, expiresAt: { $gt: new Date() },
+  }));
+}
+
 export async function rotateLoginSession(request: Request, response: Response) {
   const refreshToken = cookieValue(request, refreshCookie);
   if (!refreshToken) throw new AppError(401, "Sign in to continue.", "AUTH_REQUIRED");

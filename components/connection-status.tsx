@@ -28,7 +28,7 @@ export function useConnectionStatus() {
 }
 
 const copy = {
-  connecting: ["Connection is taking longer than usual", "We’ll keep trying. You can also check again now."],
+  connecting: ["Connecting to CampusFind…", "After a quiet period the server can take about a minute to wake up. You can keep drafting."],
   configuration: ["Can't reach the CampusFind API", "The service address did not return the expected response. Please contact support if this continues."],
   access: ["Service access restricted", "Check your access to this site, then retry the connection."],
   offline: ["You’re offline", "Keep your report open to keep editing. CampusFind will reconnect when your network returns."],

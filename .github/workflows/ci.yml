@@ -51,6 +51,7 @@ jobs:
       - run: npm run test:web
       - run: npm run test:proxy
       - name: Verify Community sessions with third-party cookies blocked
+        timeout-minutes: 8
         if: github.event_name == 'pull_request'
         env:
           NODE_ENV: test
@@ -69,14 +70,9 @@ jobs:
           RUN_API_INTEGRATION_TESTS: "1"
           JWT_SECRET: campusfind-ci-test-only-signing-key
         run: node --import tsx --test tests/staff-browser.test.mjs
-      - name: Verify connection recovery, drafts and report layouts in Chromium
-        if: github.event_name == 'pull_request'
-        env:
-          CAMPUSFIND_TEST_BROWSER: chromium
-        run: npm run test:browser
 
   browser-smoke:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

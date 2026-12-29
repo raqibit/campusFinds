@@ -26,6 +26,7 @@ import { getReportOwnership, searchReports, type ReportWatchInput } from "@/lib/
 import { backend } from "@/lib/connection";
 import type { CreatePrefill, ItemCategory, ItemReport, ReportType } from "@/lib/types";
 import { categories, LocationMapPreview, ReportImage, ReportKind, ReportStatusBadge } from "@/components/report-ui";
+import { reportPin } from "@/lib/nearby-landmarks";
 import { displayReportLocation, mapApiReport } from "@/lib/report-mapping";
 
 const pageSize = 18;
@@ -151,9 +152,9 @@ export function BrowseView({
     if (!mapVisible) return null;
     if (selectedMapId) {
       const explicit = filtered.find((item) => item.id === selectedMapId);
-      if (explicit) return explicit;
+      if (explicit && reportPin(explicit)) return explicit;
     }
-    return filtered.find((item) => item.latitude != null && item.longitude != null) || null;
+    return filtered.find(reportPin) || null;
   }, [filtered, mapVisible, selectedMapId]);
 
   const activeChips: { label: string; clear: () => void }[] = [];
@@ -421,7 +422,7 @@ export function BrowseView({
                   </div>
                   <div className="map-preview-info">
                     <strong>{selectedMapReport.title}</strong>
-                    <span>{selectedMapReport.type === "lost" ? "Lost" : "Found"} · {selectedMapReport.location}</span>
+                    <span>{selectedMapReport.type === "lost" ? "Lost" : "Found"} · {selectedMapReport.location}{reportPin(selectedMapReport)?.landmark && " · Landmark centre"}</span>
                     <span>{selectedMapReport.date}</span>
                   </div>
                   <div className="map-preview-actions">
@@ -560,7 +561,8 @@ export function DetailView({
     }).catch(() => {});
     return () => controller.abort();
   }, [report.id, report.isSample, ownReport, token]);
-  const mine = ownReport || (ownerCheck?.id === report.id && ownerCheck.token === token && ownerCheck.mine);
+  const mine = ownReport || Boolean(ownerCheck && ownerCheck.id === report.id && ownerCheck.token === token && ownerCheck.mine);
+  const pin = reportPin(report);
   const images = report.images?.length ? report.images : report.image ? [report.image] : [];
   const attrPairs = [
     report.attributes?.colour ? { label: "Colour", value: report.attributes.colour } : null,
@@ -601,7 +603,7 @@ export function DetailView({
           </div>
           <h1 id="report-detail-title">{report.title}</h1>
           <div className="detail-meta">
-            <span><MapPin size={15} /><b>{report.type === "found" ? "Found at" : "Last seen"} · {displayReportLocation(report)}</b></span>
+            <span><MapPin size={15} /><b>{!report.locationUnknown && (report.type === "found" ? "Found at · " : "Last seen · ")}{displayReportLocation(report)}</b></span>
             <span><Clock3 size={15} /><b>{report.date}</b></span>
           </div>
         </div>
@@ -618,9 +620,10 @@ export function DetailView({
               </div>
             )}
 
-            {report.latitude !== undefined && report.longitude !== undefined && (
-              <LocationMapPreview latitude={report.latitude} longitude={report.longitude} label={report.location} />
-            )}
+            {pin && <>
+              <LocationMapPreview latitude={pin.latitude} longitude={pin.longitude} label={report.location} />
+              <small>{pin.landmark ? "Approximate landmark centre" : "Approximate report location"}</small>
+            </>}
 
             {!report.isSample && (
               <div className="reporter-row">

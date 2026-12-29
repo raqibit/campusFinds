@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { z } from "zod";
 import { env } from "./config/env.js";
 import { embedText, embedImage, localVersion } from "./services/local-ai.js";
-import { scoreLocalReports, scoreReports } from "./services/matching.js";
+import { ambiguousLeaders, scoreLocalReports, scoreReports } from "./services/matching.js";
 import { fingerprintPhoto, type PhotoFingerprint } from "./services/photo-fingerprint.js";
 
 const splitSchema = z.enum(["validation", "held-out"]);
@@ -61,32 +61,36 @@ for (const split of splits) {
   const found = subset.filter(report => report.type === "found");
   const lost = subset.filter(report => report.type === "lost");
   if (!lost.length || !found.length) throw new Error("Each evaluated split needs lost and found reports.");
-  for (const version of (values.local ? ["baseline-v1", "available-evidence-v2", "local"] as const : ["baseline-v1", "available-evidence-v2"] as const)) {
+  for (const version of (values.local ? ["baseline-v1", "available-evidence-v2", "context-v3", "local"] as const : ["baseline-v1", "available-evidence-v2", "context-v3"] as const)) {
     for (const photo of ["all", "with-photo", "without-photo"]) {
       const queries = lost.filter(report => photo === "all" || Boolean(version === "local"
         ? report.localFeatures?.photos.length
         : report.imageEmbedding?.length || report.photoFingerprints.length) === (photo === "with-photo"));
       if (!queries.length) continue;
-      let hits = 0, returned = 0, relevant = 0, falseAlerts = 0;
+      let trueAlerts = 0, hits = 0, returned = 0, relevant = 0, falseAlerts = 0;
       for (const query of queries) {
         const candidates = found.filter(report => Math.abs(Date.parse(query.happenedAt) - Date.parse(report.happenedAt)) <= 90 * 86400000);
         const ranked = candidates.map(report => {
           const local = version === "local" ? scoreLocalReports(query, report) : null;
-          const score = version === "local" ? local!.score : scoreReports(query, report, version).score;
-          return { correct: report.item === query.item, score, mayAlert: local?.corroborated ?? true };
+          const result = version === "local" ? local! : scoreReports(query, report, version);
+          return { correct: report.item === query.item, score: result.score, mayAlert: result.corroborated };
         }).sort((a, b) => b.score - a.score);
         const top = ranked.filter(result => result.score >= env.MATCH_CANDIDATE_THRESHOLD).slice(0, 3);
         hits += top.filter(result => result.correct).length;
         returned += top.length;
         relevant += found.filter(report => report.item === query.item).length;
-        falseAlerts += ranked.filter(result => result.mayAlert && result.score >= env.MATCH_ALERT_THRESHOLD && !result.correct).length;
+        const tied = version === "context-v3" && ambiguousLeaders(ranked[0]?.score, ranked[1]?.score);
+        const alerts = ranked.filter(result => result.mayAlert && result.score >= env.MATCH_ALERT_THRESHOLD &&
+          !tied);
+        trueAlerts += alerts.filter(result => result.correct).length;
+        falseAlerts += alerts.filter(result => !result.correct).length;
       }
       console.log(JSON.stringify({
         split, version, photo, queries: queries.length, returned, relevant,
         candidateThreshold: env.MATCH_CANDIDATE_THRESHOLD, alertThreshold: env.MATCH_ALERT_THRESHOLD,
         precisionAmongTop3: returned ? hits / returned : null,
         recallAt3: relevant ? hits / relevant : null,
-        falseAlertsPerReport: falseAlerts / queries.length,
+        trueAlerts, falseAlertsPerReport: falseAlerts / queries.length,
       }));
     }
   }

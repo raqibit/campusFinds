@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cosineSimilarity, scoreReports, tokenSimilarity, type MatchableReport } from "../src/services/matching.js";
+import { ambiguousLeaders, cosineSimilarity, scoreReports, tokenSimilarity, type MatchableReport } from "../src/services/matching.js";
 import { actualPhotoForMatching } from "../src/services/matching-queue.js";
 
 const lost: MatchableReport = {
@@ -85,4 +85,36 @@ test("a dissimilar category receives a weaker score", () => {
     imageEmbedding: [-0.2, 0.8, 0.1],
   };
   assert.ok(scoreReports(lost, unrelated).score < scoreReports(lost, found).score);
+});
+
+test("tied leaders are ambiguous while one result or a clear leader is not", () => {
+  assert.equal(ambiguousLeaders(83, 83), true);
+  assert.equal(ambiguousLeaders(83, 66), false);
+  assert.equal(ambiguousLeaders(83), false);
+  assert.equal(ambiguousLeaders(), false);
+});
+
+test("context scoring needs evidence beyond a common item, place and date", () => {
+  const key = { ...lost, category: "Keys", title: "Keys", publicDescription: "My keys", attributes: {},
+    imageEmbedding: undefined, location: { label: "KDL" } };
+  const other = { ...key, type: "found" as const, location: { label: "Kenneth Dike Library" } };
+  const generic = scoreReports(key, other, "context-v3");
+  assert.equal(generic.factors.location, 100);
+  assert.ok(generic.score < 60);
+  assert.equal(generic.corroborated, false);
+  const specific = scoreReports({ ...key, publicDescription: "Brass keys with a striped cord" },
+    { ...other, publicDescription: "Striped cord with brass keys" }, "context-v3");
+  assert.ok(specific.score >= 75 && specific.corroborated);
+});
+
+test("strong visual similarity cannot override conflicting model or category evidence", () => {
+  const a = { ...lost, attributes: { model: "Mini", colour: "grey" } };
+  const b = { ...found, attributes: { model: "Max", colour: "gray" } };
+  for (const conflict of [b, { ...found, category: "Books" }]) {
+    const result = scoreReports(a, conflict, "context-v3");
+    assert.ok(result.score < 60);
+    assert.equal(result.corroborated, false);
+  }
+  const compatible = scoreReports(a, { ...b, attributes: { colour: "gray", model: " MINI " } }, "context-v3");
+  assert.ok(compatible.score >= 75 && compatible.corroborated);
 });
