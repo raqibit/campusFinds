@@ -343,9 +343,23 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
 
     const forumFlags = await request("/api/admin/forum-flags", { headers: auth(fixture.admin) });
     assert.equal(forumFlags.response.status, 200);
+    const ops = await request("/api/admin/overview", { headers: auth(fixture.admin) });
+    const metrics = (ops.body?.data as { operations: { openFlags: number; health: { requests: number } } }).operations;
+    assert.equal(metrics.openFlags, 1);
+    assert.ok(metrics.health.requests > 0);
     const securityForumFlags = await request("/api/admin/forum-flags", { headers: auth(fixture.security) });
     assert.equal(securityForumFlags.response.status, 403);
     const forumFlagId = String(((forumFlags.body?.data as Array<Record<string, unknown>>)[0])?._id);
+    const { ForumThread } = await import("../src/models/forum-thread.js");
+    const original = await ForumThread.findById(threadId).orFail();
+    await ForumThread.updateOne({ _id: threadId }, { university: "1234567890abcdef12345678" });
+    const scoped = await request("/api/admin/forum-flags", { headers: auth(fixture.admin) });
+    assert.equal((scoped.body?.data as { target: unknown }[])[0].target, null);
+    const blocked = await request(`/api/admin/forum-flags/${forumFlagId}`, {
+      method: "PATCH", headers: auth(fixture.admin), body: JSON.stringify({ action: "hide", reviewNote: "Cross-campus test" }),
+    });
+    assert.equal(blocked.response.status, 404);
+    await ForumThread.updateOne({ _id: threadId }, { university: original.university });
     const moderated = await request(`/api/admin/forum-flags/${forumFlagId}`, {
       method: "PATCH",
       headers: auth(fixture.admin),
@@ -1289,6 +1303,15 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
       handoverPoint: "Library desk", scheduledFor: new Date(Date.now() + 3600000).toISOString() });
     assert.equal(approval.response.status, 200);
     assert.deepEqual(((await request("/api/reports/" + foundId)).body?.data as Record<string, unknown>).recoverySummary, { claimants: 1, phase: "awaiting_delivery" });
+    const handover = await Handover.findOne({ claim: claimId }).orFail();
+    const confirm = "/api/handovers/" + handover.id + "/confirm";
+    assert.ok([403, 404].includes((await call(confirm, fixture.owner, "PATCH", { party: "owner" })).response.status));
+    assert.equal((await call(confirm, fixture.outsider, "PATCH", { party: "owner" })).response.status, 200);
+    assert.equal(await Report.countDocuments({ _id: foundId, status: "returned" }), 0);
+    assert.equal((await call(confirm, fixture.finder, "PATCH", { party: "finder" })).response.status, 200);
+    assert.equal(await Report.countDocuments({ _id: foundId, status: "returned" }), 1);
+    assert.equal(await Handover.countDocuments({ claim: claimId, completedAt: { $ne: null } }), 1);
+    assert.ok([403, 404, 409].includes((await call(path, fixture.finder)).response.status));
   });
 
   test("case chat keeps identities private, respects mute and typing, and records mutual read receipts", async () => {
@@ -1307,7 +1330,7 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     const path = "/api/chats/" + matchId;
     const messages = path + "/messages";
     type ChatEntry = { _id: string; mine: boolean; sender: { label: string; profileId?: string } };
-    type State = { typingCount: number; seen: { _id: string } | null; readThrough: { _id: string } | null };
+    type State = { typingCount: number; delivered: { _id: string } | null; seen: { _id: string } | null; readThrough: { _id: string } | null };
     async function transcript(who: Session) {
       const result = await call(messages, who);
       assert.equal(result.response.status, 200);
@@ -1330,6 +1353,15 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     assert.equal((await transcript(finder)).data[0]?.sender.profileId, owner.userId);
     await call(path + "/typing", owner, "PUT", { active: true });
     assert.equal((await transcript(finder)).meta.typingCount, 0);
+    const ack = { messageId: id, deliveredOnly: true };
+    assert.equal((await call(path + "/read", outsider, "PUT", ack)).response.status, 403);
+    assert.equal((await call(path + "/read", owner, "PUT", ack)).response.status, 400);
+    assert.equal((await call(path + "/read", finder, "PUT", ack)).response.status, 204);
+    assert.equal((await transcript(owner)).meta.delivered, null);
+    await call(path + "/preferences", finder, "PATCH", { readReceipts: true });
+    assert.equal((await transcript(owner)).meta.delivered?._id, id);
+    assert.equal((await transcript(owner)).meta.seen, null);
+    await call(path + "/preferences", finder, "PATCH", { readReceipts: false });
     assert.equal((await call(path + "/read", finder, "PUT", { messageId: id })).response.status, 204);
     assert.equal((await transcript(owner)).meta.seen, null);
     await call(path + "/preferences", finder, "PATCH", { readReceipts: true });

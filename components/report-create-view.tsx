@@ -14,7 +14,7 @@ export interface CreateViewProps {
   onPublish: (report: ItemReport, happenedAt: string | null, privateDetails: string, photos: File[], consentImageAnalysis: boolean, submissionId: string, onProgress?: (message: string) => void, belongingId?: string) => Promise<void | false>;
   onBrowseSimilar: (type: ReportType) => void;
   onEditExisting?: (id: string) => void;
-  onCheckDuplicates?: (category: ItemCategory, title: string) => Promise<ItemReport[]>;
+  onCheckDuplicates?: (category: ItemCategory, title: string, type?: "lost" | "found") => Promise<ItemReport[]>;
   publishLabel?: string;
 }
 

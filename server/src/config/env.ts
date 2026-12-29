@@ -28,6 +28,7 @@ const schema = z.object({
   MONGODB_URI: z.string().trim(),
   JWT_SECRET: z.string().min(32),
   CLIENT_ORIGIN: z.string().default("http://localhost:5173,http://localhost:3000,http://127.0.0.1:3000"),
+  FEATURE_PRIVATE_CLUE_AI: z.enum(["true", "false"]).default("false").transform(value => value === "true"),
   LOCAL_AI_URL: z.string().url().optional().or(z.literal("")),
   LOCAL_AI_MODE: z.enum(["shadow", "live"]).default("shadow"),
   IMAGE_EMBEDDING_API_URL: z.string().url().optional().or(z.literal("")),

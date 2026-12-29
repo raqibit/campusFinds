@@ -13,6 +13,7 @@ import { FoundReportPhotos, type PhotoTool } from "./found-report-photos";
 import type { CreateViewProps } from "./report-create-view";
 import { ReportSuggestions } from "./report-suggestions";
 import { categories } from "./report-ui";
+import { usePhotoPrivacy } from "./use-photo-privacy";
 import { usePhotoPreviews } from "./use-photo-previews";
 import styles from "./found-report.module.css";
 
@@ -29,7 +30,7 @@ function detailsError(draft: ReportDraft) {
   return "";
 }
 
-export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish, publishLabel, openCamera }: CreateViewProps & { openCamera: boolean }) {
+export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish, publishLabel, onCheckDuplicates, onEditExisting, openCamera }: CreateViewProps & { openCamera: boolean }) {
   // Responding to a specific lost item must never repurpose another item's draft.
   const [initial] = useState(() => prefill?.openCamera
     ? { draft: newReportDraft("found", prefill), restored: false }
@@ -41,9 +42,13 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
   const [storageAvailable, setStorageAvailable] = useState(true);
   const [photos, setPhotos] = useState<File[]>([]);
   const photoUrls = usePhotoPreviews(photos);
+  const privacy = usePhotoPrivacy(photos);
   const [includeIdPhotos, setIncludeIdPhotos] = useState(false);
   const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [duplicates, setDuplicates] = useState<ItemReport[]>([]);
+  const [checkFailed, setCheckFailed] = useState(false);
+  const retrySubmission = useRef(false);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
@@ -75,6 +80,9 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
       if (key in fields) delete suggested.current[key];
     }
     const next = { ...draft, ...fields };
+    setDuplicates([]);
+    setCheckFailed(false);
+    retrySubmission.current = false;
     updateDraft(next);
     setError("");
     try { saveReportDraft(accountId, next); setStorageAvailable(true); }
@@ -133,8 +141,8 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
     go(3);
   }
 
-  async function publish() {
-    if (posting.current || waiting || navigator.onLine === false || !draft.category) return;
+  async function publish(confirmed = false) {
+    if ((visiblePhotos.length && privacy.blocked) || posting.current || waiting || navigator.onLine === false || !draft.category) return;
     posting.current = true;
     setSubmitting(true);
     setProgress("");
@@ -153,6 +161,15 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
       initials: draft.title.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase(),
     };
     try {
+      if (onCheckDuplicates && !confirmed && !retrySubmission.current) {
+        setProgress("Checking your open reports…");
+        try {
+          const similar = await onCheckDuplicates(draft.category, report.title, "found");
+          setCheckFailed(false);
+          if (similar.length) { setDuplicates(similar); return; }
+        } catch { setCheckFailed(true); return; }
+      }
+      retrySubmission.current = true;
       const published = await onPublish(report, new Date(draft.date).toISOString(), draft.privateDetails.trim(),
         visiblePhotos, visiblePhotos.length > 0 && consent, draft.submissionId, setProgress);
       if (published !== false) clearReportDraft(accountId, "found", draft.submissionId);
@@ -183,7 +200,8 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
 
     {step === 1 && <FoundReportPhotos photos={photos} previews={photoUrls} tool={tool} onTool={setTool} onPhotos={changePhotos}
       onNext={() => { change({ photoChoice: photos.length ? "photos" : "none" }); go(2); }}>
-      {accountId !== "guest" && photoUrls[0] && !isId && <VisionPhotoAssistant key={"vision-" + photoUrls[0]} url={photoUrls[0]} type="found" onAccept={acceptDetails} />}
+      {!tool && privacy.notice}
+      {privacy.allowAI && accountId !== "guest" && photoUrls[0] && !isId && <VisionPhotoAssistant key={"vision-" + photoUrls[0]} url={photoUrls[0]} type="found" onAccept={acceptDetails} />}
       {photoUrls[0] && <PhotoAssistant key={photoUrls[0]} url={photoUrls[0]} waiting={waiting} date={draft.date} onAccept={acceptDetails} />}
     </FoundReportPhotos>}
 
@@ -252,6 +270,7 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
           onChange={event => { setIncludeIdPhotos(event.target.checked); setConsent(false); }} />
         I covered all names, numbers, faces and barcodes. Include these photos in the public ID report.
       </label>}
+      {visiblePhotos.length > 0 && privacy.notice}
       {visiblePhotos.length > 0 && <label className={styles.check}>
         <input type="checkbox" disabled={submitting} checked={consent} onChange={event => setConsent(event.target.checked)} />
         Use these photos to look for matching lost reports.
@@ -260,9 +279,15 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
         <p>Your private clue and contact details stay out of the public report.</p>
       </div>
       <ReportSuggestions draft={draft} waiting={waiting || submitting} />
+      {(duplicates.length > 0 || checkFailed) && <div className="lost-duplicates" role="status">
+        <strong>{checkFailed ? "Couldn’t check for duplicates." : "Have you already reported this item?"}</strong>
+        {duplicates.map(existing => <div key={existing.id}><p>{existing.title} · {existing.location} · {existing.date}</p>
+          {onEditExisting && <button type="button" disabled={submitting} onClick={() => onEditExisting(existing.id)}>Update this report</button>}</div>)}
+        {checkFailed && <button type="button" disabled={submitting} onClick={() => void publish()}>Retry check</button>}
+      </div>}
       {error && <p className="workflow-error" role="alert">{error}</p>}
-      <button type="button" className="primary-app-button" disabled={submitting || waiting} onClick={() => void publish()}>
-        {submitting ? progress || "Publishing…" : waiting ? "Waiting for connection" : publishLabel || "Publish report"}
+      <button type="button" className="primary-app-button" disabled={submitting || waiting || (visiblePhotos.length > 0 && privacy.blocked)} onClick={() => void publish(duplicates.length > 0 || checkFailed)}>
+        {submitting ? progress || "Publishing…" : waiting ? "Waiting for connection" : duplicates.length ? "Report another item" : checkFailed ? "Publish anyway" : publishLabel || "Publish report"}
         <ArrowRight size={18} aria-hidden />
       </button>
     </section>}

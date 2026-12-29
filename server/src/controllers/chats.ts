@@ -51,7 +51,7 @@ async function getCaseChat(request: Request) {
 
 export const controls = makeChatControls(
   async request => (await getCaseChat(request)).scope,
-  (scope, id) => ChatMessage.findOne({ match: scope.conversation, _id: id }).select("createdAt").lean().exec(),
+  (scope, id) => ChatMessage.findOne({ match: scope.conversation, _id: id }).select("createdAt sender").lean().exec(),
 );
 
 export const listMessages = asyncRoute(async (request, response) => {
