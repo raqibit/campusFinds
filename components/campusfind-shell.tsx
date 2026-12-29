@@ -2,15 +2,8 @@ import { campusName } from "@/lib/campus";
 import Image from "next/image";
 import { useEffect, useRef } from "react";
 import {
-  BellIcon,
-  ChatBubbleLeftRightIcon,
-  ClipboardDocumentListIcon,
-  MagnifyingGlassIcon,
-  PlusIcon,
-  ShieldCheckIcon,
-  UserCircleIcon,
-} from "@heroicons/react/24/outline";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+  ArrowLeft, ArrowRight, Bell, CircleUserRound, ClipboardList, MessagesSquare, Plus, Search, ShieldCheck,
+} from "lucide-react";
 import type { Screen } from "@/lib/types";
 import { CampusEmblem } from "@/components/campusfind-ui";
 
@@ -130,9 +123,9 @@ export function OnboardingScreen({
 }
 
 const navigation = [
-  { screen: "reports", label: "Browse", icon: MagnifyingGlassIcon },
-  { screen: "cases", label: "Activity", icon: ClipboardDocumentListIcon },
-  { screen: "forum", label: "Community", icon: ChatBubbleLeftRightIcon },
+  { screen: "reports", label: "Browse", icon: Search },
+  { screen: "cases", label: "Activity", icon: ClipboardList },
+  { screen: "forum", label: "Community", icon: MessagesSquare },
 ] as const;
 
 export function CampusHeader({
@@ -184,13 +177,13 @@ export function CampusHeader({
         {screen !== "create" && <nav className="app-bottom-nav" aria-label="Primary navigation">
           {navigation.slice(0, 1).map(tab)}
           <button type="button" className="post-fab" onClick={onPost} aria-label="Post an item">
-            <PlusIcon aria-hidden="true" /><span>Post</span>
+            <Plus aria-hidden /><span>Post</span>
           </button>
           {navigation.slice(1).map(tab)}
         </nav>}
 
         <div className="masthead-actions">
-          <button type="button" className="round-icon" aria-label="Your profile" onClick={() => onNavigate("profile")}><UserCircleIcon width={22} /></button>
+          <button type="button" className="round-icon" aria-label="Your profile" onClick={() => onNavigate("profile")}><CircleUserRound size={22} aria-hidden /></button>
           {isStaff && (
             <button
               type="button"
@@ -199,7 +192,7 @@ export function CampusHeader({
               aria-label="Staff review console"
               onClick={() => onNavigate("admin")}
             >
-              <ShieldCheckIcon width={18} height={18} aria-hidden="true" />
+              <ShieldCheck size={18} aria-hidden />
               <span>Staff</span>
             </button>
           )}
@@ -209,8 +202,8 @@ export function CampusHeader({
             aria-label={unread > 0 ? `Alerts, ${unread} unread` : "Alerts"}
             onClick={onAlerts}
           >
-            <BellIcon aria-hidden="true" />
-            {unread > 0 && <span className="alert-badge-dot" aria-hidden="true" />}
+            <Bell size={21} aria-hidden />
+            {unread > 0 && <span className="unread-total" aria-hidden>{unread > 99 ? "99+" : unread}</span>}
           </button>
         </div>
       </div>

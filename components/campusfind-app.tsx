@@ -38,7 +38,7 @@ import {
   getMyClaim,
   getMyProfile,
   listMyMatches,
-  listMyReports,
+  checkReportDuplicates,
   logout,
   publishReport,
   readSessionHint,
@@ -143,7 +143,7 @@ export default function CampusFindApp() {
   const [forumThreadId, setForumThreadId] = useState<string | null>(null);
   const [forumProfileId, setForumProfileId] = useState<string | null>(null);
   const [studyGroupView, setStudyGroupView] = useState<{ mine: boolean; id?: string; origin: Screen }>({ mine: false, origin: "forum" });
-  const notifications = useNotifications(session, connectionRevision);
+  const notifications = useNotifications(session, connectionRevision, alertsPanel || screen === "notifications");
   const [selectedReport, setSelectedReport] = useState<ItemReport | null>(null);
   const [detailOrigin, setDetailOrigin] = useState<"home" | "reports" | "my-reports">("home");
   const [editingReportId, setEditingReportId] = useState<string | null>(null);
@@ -193,15 +193,25 @@ export default function CampusFindApp() {
 
   useEffect(() => {
     if (!apiConfigured || !accountId || accountToken === undefined || accountToken === "campusfind-demo-session") return;
-    let alive = true;
+    const controller = new AbortController();
+    let loading = false;
     const refresh = () => {
-      if (document.visibilityState !== "visible") return;
-      void getCaseAttention(accountToken).then((needed) => { if (alive) setCaseAttention({ accountId, needed }); }).catch(() => undefined);
+      if (loading || document.hidden) return;
+      loading = true;
+      void getCaseAttention(accountToken, controller.signal)
+        .then(needed => { if (!controller.signal.aborted) setCaseAttention({ accountId, needed }); })
+        .catch(() => { /* Keep the previous indicator until the next successful refresh. */ })
+        .finally(() => { loading = false; });
     };
     refresh();
     const timer = window.setInterval(refresh, 60_000);
-    return () => { alive = false; window.clearInterval(timer); };
-  }, [accountId, accountToken, screen, connectionRevision]);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [accountId, accountToken, connectionRevision, reportListVersion]);
 
   useEffect(() => {
     if (!toast) return;
@@ -421,11 +431,16 @@ export default function CampusFindApp() {
         refreshing = false;
       }
     }
-    void refreshAccountData();
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void refreshAccountData();
-    }, 15_000);
-    return () => { active = false; controller.abort(); window.clearInterval(timer); };
+    const refreshVisible = () => { if (!document.hidden) void refreshAccountData(); };
+    refreshVisible();
+    const timer = window.setInterval(refreshVisible, 60_000);
+    document.addEventListener("visibilitychange", refreshVisible);
+    return () => {
+      active = false;
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshVisible);
+    };
   }, [session, connectionRevision, reportListVersion]);
 
   const demoMode = demoEnabled;
@@ -511,21 +526,7 @@ export default function CampusFindApp() {
 
   const checkOwnReports = useCallback(async (category: ItemCategory, title: string, type: "lost" | "found" = "lost") => {
     if (!accountId || accountToken === undefined || accountToken === "campusfind-demo-session") return [];
-    const words = (name: string) => new Set(name.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
-    const target = words(title);
-    const results: ItemReport[] = [];
-    let page = 1;
-    while (results.length < 3) {
-      const response = await listMyReports(accountToken, { category, type, active: true, page, limit: 50 });
-      for (const candidate of response.data) {
-        const tokens = words(candidate.title);
-        const overlap = [...target].filter(word => tokens.has(word)).length;
-        if (overlap && overlap / new Set([...target, ...tokens]).size >= 0.5) results.push(mapApiReport(candidate));
-      }
-      if (page * response.meta.limit >= response.meta.total || page >= 500) break;
-      page++;
-    }
-    return results.slice(0, 3);
+    return checkReportDuplicates(accountToken, type, category, title);
   }, [accountId, accountToken]);
 
   function finishOnboarding() {

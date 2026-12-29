@@ -1,7 +1,12 @@
-import { campusName, campusShortName } from "@/lib/campus";
+import { campusShortName } from "@/lib/campus";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
+  BellPlus,
+  CalendarDays,
+  ChevronDown,
+  SlidersHorizontal,
+  Map as MapIcon,
   ArrowRight,
   BadgeCheck,
   Bookmark,
@@ -22,6 +27,8 @@ import { backend } from "@/lib/connection";
 import type { CreatePrefill, ItemCategory, ItemReport, ReportType } from "@/lib/types";
 import { categories, LocationMapPreview, ReportImage, ReportKind, ReportStatusBadge } from "@/components/report-ui";
 import { displayReportLocation, mapApiReport } from "@/lib/report-mapping";
+
+const pageSize = 18;
 
 export function BrowseView({
   connectionRevision,
@@ -90,7 +97,7 @@ export function BrowseView({
         type: type === "all" ? undefined : type,
         category: category === "All" ? undefined : category,
         page: 1,
-        limit: 18,
+        limit: pageSize,
         signal: controller.signal,
       })
         .then((result) => {
@@ -173,11 +180,16 @@ export function BrowseView({
         type: type === "all" ? undefined : type,
         category: category === "All" ? undefined : category,
         page: nextPage,
-        limit: 18,
+        limit: pageSize,
         signal: controller.signal,
       });
       if (version !== requestVersion.current) return;
-      setRemoteReports((items) => [...items, ...result.data.map(mapApiReport)]);
+      setRemoteReports(items => {
+        // New reports can shift page boundaries while someone browses.
+        const merged = new Map(items.map(item => [item.id, item]));
+        for (const item of result.data) merged.set(item._id, mapApiReport(item));
+        return [...merged.values()];
+      });
       setRemoteTotal(result.meta.total);
       setPage(nextPage);
     } catch (issue) {
@@ -192,15 +204,15 @@ export function BrowseView({
     <main className="mobile-page browse-page">
       <header className="discover-title">
         <div className="discover-intro">
-          <p>{campusName}</p>
           <h1>Find an item on campus</h1>
           <div className="browse-search">
-            <Search size={18} />
+            <Search size={20} aria-hidden />
             <input
               aria-label="Search item names, descriptions or campus locations"
+              maxLength={100} enterKeyHint="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search items or campus landmarks"
+              placeholder="Search items or landmarks"
             />
             {query && (
               <button type="button" aria-label="Clear search" onClick={() => setQuery("")}>
@@ -216,12 +228,13 @@ export function BrowseView({
         {(["all", "found", "lost"] as const).map((item) => (
           <button
             type="button"
+            data-kind={item}
             key={item}
             className={type === item ? "active" : ""}
             aria-pressed={type === item}
             onClick={() => setType(item)}
           >
-            {item === "all" ? "All reports" : item === "lost" ? "Lost by someone" : "Found by someone"}
+            {item === "all" ? "All reports" : item === "lost" ? "Lost" : "Found"}
           </button>
         ))}
       </div>
@@ -242,7 +255,8 @@ export function BrowseView({
       </div>
 
       <details className="browse-filters">
-        <summary>Filters {Object.values(filters).filter(Boolean).length || ""}</summary>
+        <summary><SlidersHorizontal size={17} aria-hidden />Filters {Object.values(filters).filter(Boolean).length || ""}
+          <ChevronDown size={15} aria-hidden /></summary>
         <div className="mobile-form">
           <label>
             Landmark
@@ -289,7 +303,7 @@ export function BrowseView({
 
       {onSavedSearches && <div className="watch-actions">
         <button type="button" className="secondary-app-button" onClick={() => onSavedSearches()}><Bookmark size={16} /> Saved searches</button>
-        {(query.trim() || category !== "All" || filters.landmark.trim()) && <button type="button" className="secondary-app-button" onClick={() => onSavedSearches({ q: query.trim(), landmark: filters.landmark.trim(), category: category === "All" ? undefined : category, type })}>Watch this search</button>}
+        {(query.trim() || category !== "All" || filters.landmark.trim()) && <button type="button" className="secondary-app-button" onClick={() => onSavedSearches({ q: query.trim(), landmark: filters.landmark.trim(), category: category === "All" ? undefined : category, type })}><BellPlus size={16} aria-hidden /> Watch this search</button>}
       </div>}
 
       <div className="result-count">
@@ -300,7 +314,7 @@ export function BrowseView({
           aria-pressed={mapVisible}
           onClick={() => setMapVisible(!mapVisible)}
         >
-          <MapPin size={16} aria-hidden="true" />
+          <MapIcon size={16} aria-hidden />
           {mapVisible ? "Hide map" : "Show map"}
         </button>
       </div>
@@ -316,7 +330,10 @@ export function BrowseView({
         </div>
       )}
 
-      {error && filtered.length > 0 && <p className="workflow-error" role="alert">{error}</p>}
+      {error && filtered.length > 0 && <div className="workflow-error browse-retry" role="alert">
+        <span>{error}</span>
+        <button type="button" className="secondary-app-button" onClick={() => setSearchRevision(value => value + 1)}>Retry search</button>
+      </div>}
       <p className="sr-only" role="status">{loading ? "Searching campus reports." : ""}</p>
 
       </div>
@@ -376,7 +393,7 @@ export function BrowseView({
             </div>
           )}
 
-          {apiMode && remoteReports.length < remoteTotal && (
+          {apiMode && page * pageSize < remoteTotal && page < 500 && (
             <button
               type="button"
               className="secondary-app-button load-more-button"
@@ -454,16 +471,17 @@ function BrowseCard({ report, selected, onClick }: { report: ItemReport; selecte
         <ReportImage report={report} alt="" illustrate lazy />
         <div className="browse-card-labels">
           <ReportKind report={report} />
-          {!report.isSample && <ReportStatusBadge status={report.status} />}
+          {!report.isSample && (!report.recoverySummary || report.recoverySummary.phase === "none") &&
+            <ReportStatusBadge status={report.status} />}
         </div>
-        {report.recoverySummary && report.recoverySummary.phase !== "none" && <span className="recovery-card-tag" data-phase={report.recoverySummary.phase}>
+      </div>
+      {report.recoverySummary && report.recoverySummary.phase !== "none" && <span className="recovery-card-tag" data-phase={report.recoverySummary.phase}>
           {report.recoverySummary.phase === "returned" ? "Returned" : report.recoverySummary.phase === "awaiting_delivery" ? "Awaiting pickup" : "In talks"}
           {report.recoverySummary.claimants > 0 && <> · {report.recoverySummary.claimants} {report.recoverySummary.claimants === 1 ? "claim" : "claims"}</>}
-        </span>}
-      </div>
+      </span>}
       <h3>{report.title}</h3>
       <p><MapPin size={13} aria-hidden="true" /><span>{displayReportLocation(report)}</span></p>
-      <small>{report.date}</small>
+      <small><CalendarDays size={13} aria-hidden />{report.date}</small>
     </button>
   );
 }

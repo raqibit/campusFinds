@@ -40,6 +40,10 @@ export const getAttention = asyncRoute(async (request, response) => {
   const user = new Types.ObjectId(request.auth!.userId);
   const university = new Types.ObjectId(request.auth!.universityId);
   const reportIds = await Report.find({ reporter: user, university, status: { $nin: ["archived", "returned", "rejected"] } }).distinct("_id");
+  if (!reportIds.length) {
+    response.json({ data: { needsAttention: false, ...(request.query.detail === "true" && { next: null }) } });
+    return;
+  }
   const [active] = await Match.aggregate([
     { $match: { university, $nor: [{ scoringVersion: "direct-claim", status: "suggested" }], status: { $ne: "rejected" }, $or: [{ lostReport: { $in: reportIds } }, { foundReport: { $in: reportIds } }] } },
     { $lookup: { from: Report.collection.name, localField: "lostReport", foreignField: "_id", pipeline: [{ $project: { reporter: 1, university: 1, status: 1, title: 1 } }], as: "lost" } },

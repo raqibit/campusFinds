@@ -7,14 +7,14 @@ import {
   Package,
   PackageOpen,
   PlugZap,
-  SlidersHorizontal,
+  LayoutGrid,
   WalletCards,
   type LucideIcon,
 } from "lucide-react";
 import type { ItemCategory, ItemReport } from "@/lib/types";
 
 export const categories: { label: ItemCategory | "All"; icon: LucideIcon }[] = [
-  { label: "All", icon: SlidersHorizontal },
+  { label: "All", icon: LayoutGrid },
   { label: "Identity card", icon: IdCard },
   { label: "Wallet", icon: WalletCards },
   { label: "Electronics", icon: Headphones },

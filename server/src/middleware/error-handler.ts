@@ -1,4 +1,5 @@
 import type { ErrorRequestHandler, RequestHandler } from "express";
+import { isTransientDatabaseError } from "../config/database-policy.js";
 import { ZodError } from "zod";
 import { AppError } from "../lib/errors.js";
 
@@ -58,7 +59,9 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, request, respo
     return;
   }
 
-  const statusCode = error instanceof AppError ? error.statusCode : 500;
+  const transient = isTransientDatabaseError(error);
+  const statusCode = transient ? 503 : error instanceof AppError ? error.statusCode : 500;
+  if (transient) response.set("Retry-After", "2");
   if (statusCode >= 500) {
     console.error("CampusFind API request failed", {
       requestId: request.id,
@@ -70,8 +73,8 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, request, respo
   }
   response.status(statusCode).json({
     error: {
-      code: error instanceof AppError ? error.code : "INTERNAL_ERROR",
-      message: error instanceof AppError ? error.message : "An unexpected error occurred.",
+      code: transient ? "DATABASE_UNAVAILABLE" : error instanceof AppError ? error.code : "INTERNAL_ERROR",
+      message: transient ? "The database is reconnecting. Check your last action before retrying." : error instanceof AppError ? error.message : "An unexpected error occurred.",
       ...(statusCode >= 500 && request.id ? { requestId: request.id } : {}),
     },
   });

@@ -25,13 +25,13 @@ test("migrations retry incomplete work, preserve records, and stamp a version on
     await db.collection("matches").insertOne({ _id: match, lostReport, foundReport });
     await db.collection("forumthreads").insertOne({ title: "Legacy campus discussion" });
 
-    assert.equal((await pendingMigrations(db)).length, 4);
+    assert.equal((await pendingMigrations(db)).length, 5);
     await assert.rejects(runMigrations(db), /HANDOVER_RECONCILIATION_REQUIRED/);
-    assert.equal((await pendingMigrations(db)).length, 4);
+    assert.equal((await pendingMigrations(db)).length, 5);
 
     await reports.insertOne({ _id: foundReport, title: "Legacy found report" });
     const runs = await Promise.all([runMigrations(db), runMigrations(db)]);
-    assert.deepEqual(runs.flat(), ["001-recovery-baseline", "002-belongings-and-report-media", "003-staff-grants", "004-student-review"]);
+    assert.deepEqual(runs.flat(), ["001-recovery-baseline", "002-belongings-and-report-media", "003-staff-grants", "004-student-review", "005-member-activity-indexes"]);
     assert.deepEqual(await runMigrations(db), []);
     assert.deepEqual(await verifyMigrations(db, "UI"), { pending: [], missingIndexes: [], campusBound: true });
     const legacy = await reports.findOne({ _id: lostReport });
@@ -49,6 +49,11 @@ test("migrations retry incomplete work, preserve records, and stamp a version on
       visible, { ...visible, reporter: new Types.ObjectId() },
       { ...visible, status: "archived" }, { ...visible, trashedAt: new Date() },
     ]);
+    const plan = await reports.find({ university: campus._id, reporter }).sort({ createdAt: -1, _id: -1 })
+      .hint({ university: 1, reporter: 1, createdAt: -1, _id: -1 }).explain("queryPlanner");
+    const stages = JSON.stringify(plan.queryPlanner.winningPlan);
+    assert.match(stages, /IXSCAN/);
+    assert.doesNotMatch(stages, /"stage":"SORT"/);
     assert.deepEqual(await inspectReportVisibility(db), {
       public: 2, samples: 0, trash: 1, archivedOrRejected: 1, outsideBinding: 2, missingReporter: 1,
     });

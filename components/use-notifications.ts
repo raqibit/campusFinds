@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { apiConfigured, listNotifications, markAllNotificationsRead, markNotificationRead, type ApiNotification, type ApiPageMeta, type ApiSession } from "@/lib/api";
+import { apiConfigured, getNotificationSummary, listNotifications, markAllNotificationsRead, markNotificationRead, type ApiNotification, type ApiPageMeta, type ApiSession } from "@/lib/api";
 import { demoEnabled } from "@/lib/client-config";
 import { enableAlertAudio, getAlertSound, playAlertChime } from "@/lib/alert-sounds";
 import { seedNotifications } from "@/lib/demo-data";
@@ -26,8 +26,9 @@ function mapApiNotification(item: ApiNotification): NotificationItem {
   };
 }
 
-export function useNotifications(session: ApiSession | null, connectionRevision: number) {
+export function useNotifications(session: ApiSession | null, connectionRevision: number, inboxOpen: boolean) {
   const [localItems, setLocalItems] = useState(demoEnabled ? seedNotifications : []);
+  const [badge, setBadge] = useState<{ accountId: string; unread: number } | null>(null);
   const [feed, setFeed] = useState<NotificationFeed | null>(null);
   const [kind, setKind] = useState<AlertFilter>("all");
   const [page, setPage] = useState(1);
@@ -55,14 +56,17 @@ export function useNotifications(session: ApiSession | null, connectionRevision:
     const { token, user } = remoteSession;
     let active = true;
     let refreshing = false;
+    const controller = new AbortController();
 
     async function refresh() {
-      if (refreshing) return;
+      if (refreshing || document.hidden) return;
       refreshing = true;
       try {
-        const result = await listNotifications(token, page, kind);
+        const result = inboxOpen ? await listNotifications(token, page, kind, controller.signal) : null;
+        const meta = result?.meta ?? (await getNotificationSummary(token, controller.signal)).data;
         if (active) {
-          const next = result.meta.chime;
+          setBadge({ accountId: user.id, unread: meta.unread });
+          const next = meta.chime;
           const previous = lastChime.current;
           if (next && previous?.accountId === user.id) {
             const preference = getAlertSound(user.id);
@@ -71,11 +75,11 @@ export function useNotifications(session: ApiSession | null, connectionRevision:
             lastChime.current = { accountId: user.id, personal: next.personal > previous.personal ? next.personal : previous.personal,
               reports: next.reports > previous.reports ? next.reports : previous.reports };
           } else if (next) lastChime.current = { accountId: user.id, ...next };
-          setFeed({ kind, accountId: user.id, items: result.data.map(mapApiNotification), meta: result.meta });
+          if (result) setFeed({ kind, accountId: user.id, items: result.data.map(mapApiNotification), meta: result.meta });
           setFailure(null);
         }
       } catch (issue) {
-        if (active) setFailure({
+        if (active && inboxOpen) setFailure({
           accountId: user.id,
           page, kind,
           message: issue instanceof Error ? issue.message : "Alerts could not be loaded.",
@@ -86,11 +90,15 @@ export function useNotifications(session: ApiSession | null, connectionRevision:
     }
 
     void refresh();
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void refresh();
-    }, 15_000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [remoteSession, page, revision, kind, connectionRevision]);
+    const timer = window.setInterval(refresh, inboxOpen ? 15_000 : 30_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      active = false;
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [remoteSession, page, revision, kind, connectionRevision, inboxOpen]);
 
   function reload() {
     setRevision((current) => current + 1);
@@ -123,6 +131,7 @@ export function useNotifications(session: ApiSession | null, connectionRevision:
     setKind("all");
     setLocalItems(demoEnabled ? seedNotifications : []);
     setFeed(null);
+    setBadge(null);
     setFailure(null);
     lastChime.current = null;
     setPage(1);
@@ -132,7 +141,7 @@ export function useNotifications(session: ApiSession | null, connectionRevision:
     items: remoteSession ? pageFeed?.items ?? [] : localItems.filter(item => kind === "all" || (kind === "watched" ? item.watched : item.kind === kind)),
     kind,
     changeKind: (next: AlertFilter) => { setPage(1); setKind(next); },
-    unread: remoteSession ? currentFeed?.meta.unread ?? 0 : localItems.filter((item) => !item.read).length,
+    unread: remoteSession ? (badge?.accountId === remoteSession.user.id ? badge.unread : 0) : localItems.filter((item) => !item.read).length,
     page,
     pageCount: currentFeed ? Math.min(500, Math.ceil(currentFeed.meta.total / currentFeed.meta.limit)) : 0,
     loading: Boolean(remoteSession && !pageFeed && !error),

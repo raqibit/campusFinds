@@ -1,3 +1,4 @@
+import { validateInputShape } from "./middleware/input-shape.js";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import mongoose from "mongoose";
@@ -30,7 +31,7 @@ export function createApp({ started = () => true, workspaceReady }: {
   app.get(["/ready", "/api/ready"], async (_request, response) => {
     const reason = await availability();
     if (reason) {
-      response.status(503).json({ status: "not_ready", service: "campusfind-api", reason });
+      response.set("Retry-After", "2").status(503).json({ status: "not_ready", service: "campusfind-api", reason });
       return;
     }
     response.json({ status: "ready", service: "campusfind-api" });
@@ -39,7 +40,7 @@ export function createApp({ started = () => true, workspaceReady }: {
   app.use("/api", async (_request, response, next) => {
     const issue = await availability();
     if (issue === "database") {
-      response.status(503).json({ error: { code: "DATABASE_UNAVAILABLE", message: "CampusFind is waiting for its database connection." } });
+      response.set("Retry-After", "2").status(503).json({ error: { code: "DATABASE_UNAVAILABLE", message: "CampusFind is waiting for its database connection." } });
     } else if (issue === "starting") {
       response.status(503).json({ error: { code: "BACKEND_STARTING", message: "CampusFind is starting. Please try again shortly." } });
     } else next();
@@ -56,6 +57,7 @@ export function createApp({ started = () => true, workspaceReady }: {
   });
   app.use("/api/auth", authenticationLimiter, express.json({ limit: "32kb" }));
   app.use("/api", express.json({ limit: "2mb" }), express.urlencoded({ extended: false, limit: "32kb", parameterLimit: 100 }));
+  app.use("/api", validateInputShape);
   mountApiRoutes(app);
   app.use(notFound);
   app.use(errorHandler);
