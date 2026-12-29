@@ -1,3 +1,6 @@
+import { reportPageTotal } from "../services/report-search.js";
+import { Types } from "mongoose";
+import { interactiveQueryMs } from "../config/database-policy.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { asyncRoute, AppError } from "../lib/errors.js";
@@ -51,6 +54,25 @@ export const unsubscribe = asyncRoute(async (request, response) => {
   response.status(204).end();
 });
 
+// An idle page needs only a count and two cursors. Do not fetch message bodies.
+async function unreadSummary(user: string) {
+  type Cursor = { at: Date; id: Types.ObjectId };
+  const [summary] = await Notification.aggregate<{ unread: number; personal?: Cursor; reports?: Cursor }>([
+    { $match: { user: new Types.ObjectId(user), readAt: null } },
+    { $group: {
+      _id: null, unread: { $sum: 1 },
+      personal: { $max: { $cond: [{ $in: ["$kind", ["match", "claim", "handover"]] }, { at: "$createdAt", id: "$_id" }, null] } },
+      reports: { $max: { $cond: [{ $in: ["$kind", ["lost", "found"]] }, { at: "$createdAt", id: "$_id" }, null] } },
+    } },
+  ]).option({ maxTimeMS: interactiveQueryMs });
+  const cursor = (item?: Cursor) => item?.at ? item.at.toISOString() + "/" + item.id : "";
+  return { unread: summary?.unread ?? 0, chime: { personal: cursor(summary?.personal), reports: cursor(summary?.reports) } };
+}
+
+export const getNotificationSummary = asyncRoute(async (request, response) => {
+  response.json({ data: await unreadSummary(request.auth!.userId) });
+});
+
 export const listNotifications = asyncRoute(async (request, response) => {
   const query = z.object({
     page: z.coerce.number().int().positive().max(500).default(1),
@@ -61,18 +83,16 @@ export const listNotifications = asyncRoute(async (request, response) => {
   const user = request.auth!.userId;
   const filter = { user, ...(query.kind === "watched" ? { watched: true } : query.kind !== "all" ? { kind: query.kind } : {}),
     ...(query.unreadOnly === "true" ? { readAt: null } : {}) };
-  const unreadTotal = Notification.countDocuments({ user, readAt: null }).exec();
-  const totalCount = query.kind === "all" && query.unreadOnly === "true"
-    ? unreadTotal : Notification.countDocuments(filter).exec();
-  const [notifications, total, unread, personal, reports] = await Promise.all([
-    Notification.find(filter).select("kind title message actionPath watched readAt createdAt updatedAt").sort({ ...(query.kind === "all" && { watchPriority: -1 }), createdAt: -1, _id: -1 }).skip((query.page - 1) * query.limit).limit(query.limit).lean(),
-    totalCount, unreadTotal,
-    Notification.findOne({ user, readAt: null, kind: { $in: ["match", "claim", "handover"] } }).sort({ createdAt: -1, _id: -1 }).select("createdAt").lean(),
-    Notification.findOne({ user, readAt: null, kind: { $in: ["lost", "found"] } }).sort({ createdAt: -1, _id: -1 }).select("createdAt").lean(),
+  const [notifications, summary] = await Promise.all([
+    Notification.find(filter).select("kind title message actionPath watched readAt createdAt updatedAt")
+      .sort({ ...(query.kind === "all" && { watchPriority: -1 }), createdAt: -1, _id: -1 })
+      .skip((query.page - 1) * query.limit).limit(query.limit).maxTimeMS(interactiveQueryMs).lean(),
+    unreadSummary(user),
   ]);
-  const cursor = (notice: typeof reports) => notice ? `${notice.createdAt.toISOString()}/${notice._id}` : "";
-  response.set("Cache-Control", "private, no-store");
-  response.json({ data: notifications, meta: { page: query.page, limit: query.limit, total, unread, chime: { personal: cursor(personal), reports: cursor(reports) } } });
+  const total = query.kind === "all" && query.unreadOnly === "true" ? summary.unread :
+    await reportPageTotal(query.page, query.limit, notifications.length,
+      () => Notification.countDocuments(filter).maxTimeMS(interactiveQueryMs).exec());
+  response.json({ data: notifications, meta: { page: query.page, limit: query.limit, total, ...summary } });
 });
 
 export const markAllRead = asyncRoute(async (request, response) => {

@@ -1,3 +1,4 @@
+import { interactiveQueryMs } from "../config/database-policy.js";
 import type { z } from "zod";
 import { env } from "../config/env.js";
 import { AppError } from "../lib/errors.js";
@@ -30,13 +31,13 @@ export async function browseReports(query: z.infer<typeof reportQuerySchema>) {
     filter.$text = { $search: search.text };
   }
 
-  const items = await Report.find(filter)
+  const items = await Report.find(filter).maxTimeMS(interactiveQueryMs)
     .select(reportFieldsForDisplay)
     .populate("reporter", "verified")
     .sort({ createdAt: -1, _id: -1 })
     .skip((query.page - 1) * query.limit)
     .limit(query.limit)
     .lean();
-  const total = await reportPageTotal(query.page, query.limit, items.length, () => Report.countDocuments(filter).exec());
+  const total = await reportPageTotal(query.page, query.limit, items.length, () => Report.countDocuments(filter).maxTimeMS(interactiveQueryMs).exec());
   return { items, meta: { page: query.page, limit: query.limit, total } };
 }

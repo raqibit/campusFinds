@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import type { Types } from "mongoose";
 import type { Request, Response } from "express";
 import { AppError } from "../lib/errors.js";
 import { PushDevice } from "../models/push-device.js";
@@ -77,12 +78,13 @@ export async function rotateLoginSession(request: Request, response: Response) {
   const refreshTokenHash = hash(refreshToken);
   const session = await UserSession.findOne({ refreshTokenHash, revokedAt: null, expiresAt: { $gt: new Date() } });
   if (!session) throw new AppError(401, "Your session has expired. Please sign in again.", "INVALID_REFRESH_TOKEN");
-  const user = await User.findById(session.user).select("+restriction").populate("university", "_id name shortName active");
+  const user = await User.findById(session.user).select("+restriction")
+    .populate<{ university: { _id: Types.ObjectId; active: boolean; shortName: string } | null }>("university", "_id shortName active");
   if (!user || user.suspendedAt || !user.verified || studentAccessPaused(user.restriction?.until)) {
     throw new AppError(401, "This account cannot continue its session.", "ACCOUNT_UNAVAILABLE");
   }
   if (user.role === "student" || user.role === "finder") memberIdentity(user.email);
-  const university = user.university as unknown as { _id: { toString(): string }; active: boolean; shortName: string };
+  const { university } = user;
   if (!university || university.shortName !== env.CAMPUS_SHORT_NAME) throw new AppError(403, "Use your institution’s workspace.", "UNIVERSITY_OUT_OF_SCOPE");
   if (!university.active) throw new AppError(403, "This university workspace is inactive.", "UNIVERSITY_INACTIVE");
   const nextRefresh = randomBytes(48).toString("base64url");
@@ -95,7 +97,7 @@ export async function rotateLoginSession(request: Request, response: Response) {
   return setSessionCookies(response, user.id, university._id.toString(), session.id, nextRefresh);
 }
 
-export async function revokeAccountSessions(user: string | import("mongoose").Types.ObjectId) {
+export async function revokeAccountSessions(user: string | Types.ObjectId) {
   const now = new Date();
   await UserSession.updateMany({ user, revokedAt: null }, { revokedAt: now, expiresAt: now });
   await PushDevice.deleteMany({ user });

@@ -9,6 +9,7 @@ function photoFormat(bytes: Uint8Array) {
   if (header.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
   if (header.startsWith("RIFF") && header.endsWith("WEBP")) return "image/webp";
   if (/^ftyp(heic|heix|hevc|hevx|mif1|avif)$/.test(header.slice(4))) return "convert";
+  return undefined;
 }
 
 async function resize(image: HTMLImageElement, file: File, maxSide: number, convert: boolean) {

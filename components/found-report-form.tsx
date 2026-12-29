@@ -10,7 +10,7 @@ import { DraftConnectionNote } from "./draft-connection-note";
 import { CampusLocationField } from "./campus-location-field";
 import { CompactHeader } from "./campusfind-ui";
 import { FoundReportPhotos, type PhotoTool } from "./found-report-photos";
-import type { CreateViewProps } from "./report-create-view";
+import type { CreateViewProps, DuplicateReport } from "./report-create-view";
 import { ReportSuggestions } from "./report-suggestions";
 import { categories } from "./report-ui";
 import { usePhotoPrivacy } from "./use-photo-privacy";
@@ -46,7 +46,7 @@ export function FoundReportForm({ accountId, waiting, prefill, onBack, onPublish
   const [includeIdPhotos, setIncludeIdPhotos] = useState(false);
   const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [duplicates, setDuplicates] = useState<ItemReport[]>([]);
+  const [duplicates, setDuplicates] = useState<DuplicateReport[]>([]);
   const [checkFailed, setCheckFailed] = useState(false);
   const retrySubmission = useRef(false);
   const [progress, setProgress] = useState("");

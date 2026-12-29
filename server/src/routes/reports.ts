@@ -24,6 +24,10 @@ const descriptionLimiter = rateLimit({
 });
 
 router.get("/", actions.listReports);
+router.post("/check-duplicates", requireAuth, rateLimit({
+  windowMs: 60_000, limit: 30, keyGenerator: request => request.auth!.userId,
+  standardHeaders: "draft-8", legacyHeaders: false,
+}), actions.checkDuplicates);
 router.post("/assist-description", requireAuth, descriptionLimiter, actions.assistDescription);
 router.post("/assist-photo", requireAuth, descriptionLimiter, actions.assistPhoto);
 router.post("/", requireAuth, reportWriteLimiter, actions.createReport);

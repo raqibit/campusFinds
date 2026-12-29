@@ -275,6 +275,8 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     const outOfRangePage = await request("/api/reports?page=501");
     assert.equal(outOfRangePage.response.status, 422);
 
+    assert.equal((await request("/api/notifications/summary")).response.status, 401);
+    assert.equal((await request("/api/reports/check-duplicates", { method: "POST" })).response.status, 401);
     const unauthorized = await request("/api/notifications");
     assert.equal(unauthorized.response.status, 401);
     assert.equal((await request("/api/cases/mine")).response.status, 401);
@@ -499,6 +501,9 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     assert.equal(notifications.response.status, 200);
     assert.equal((notifications.body?.data as Array<unknown>).length >= 1, true);
     assert.equal((notifications.body?.meta as Record<string, unknown>).unread, 3);
+    const badge = await request("/api/notifications/summary", { headers: auth(fixture.finder) });
+    assert.deepEqual(badge.body?.data, { unread: 3, chime: (notifications.body?.meta as Record<string, unknown>).chime });
+    assert.match(JSON.stringify(badge.body?.data), /"personal":"[0-9]{4}-/);
     assert.ok((notifications.body?.data as Array<Record<string, unknown>>).some(item => item.actionPath === "/chats/" + fixture.matchId));
 
     const handovers = await request("/api/handovers/my", { headers: auth(fixture.owner) });
@@ -1271,6 +1276,16 @@ if (process.env.RUN_API_INTEGRATION_TESTS !== "1") {
     const foundId = String(match.foundReport);
     const call = (route: string, who: Session, method = "GET", body?: object) =>
       request(route, { method, headers: auth(who), ...(body && { body: JSON.stringify(body) }) });
+    const duplicate = { type: "found", title: "Wallet found near LIBRARY", category: "Wallet" };
+    const found = await Report.findById(foundId).orFail();
+    await Report.updateOne({ _id: foundId }, { status: "open" });
+    const lookup = "/api/reports/check-duplicates";
+    assert.deepEqual((await call(lookup, fixture.outsider, "POST", duplicate)).body?.data, []);
+    const matches = (await call(lookup, fixture.finder, "POST", duplicate)).body?.data as Record<string, unknown>[];
+    assert.equal(matches[0]?.id, foundId);
+    assert.deepEqual(Object.keys(matches[0]).sort(), ["happenedAt", "id", "location", "title"]);
+    assert.equal((await call(lookup, fixture.finder, "POST", { ...duplicate, category: { invalid: true } })).response.status, 422);
+    await Report.updateOne({ _id: foundId }, { status: found.status });
     const before = await request("/api/reports?limit=50");
     const start = () => call("/api/matches/direct-claim", fixture.outsider, "POST", { foundId });
     assert.equal((await call("/api/matches/direct-claim", fixture.finder, "POST", { foundId })).response.status, 404);

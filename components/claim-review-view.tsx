@@ -320,7 +320,7 @@ export function AdminView({
                         Submitted <time dateTime={claim.createdAt}>{submissionTime.format(new Date(claim.createdAt))}</time> campus time
                       </small>
                       <h3>{itemTitle}</h3>
-                      <p>{claim.claimant.fullName} · {claim.claimant.matricNumber} · Match score {claim.match.score}/100</p>
+                      <p>{claim.claimant.fullName} · {claim.claimant.matricNumber} · {claim.match.scoringVersion === "direct-claim" ? "Direct claim" : "Match score " + claim.match.score + "/100"}</p>
                     </span>
                     <span className={claim.status === "pending" ? "case-state action" : "case-state"}>
                       {claim.status === "pending" ? "Needs review" : claim.status === "more_evidence" ? "Awaiting evidence" : claim.status}
